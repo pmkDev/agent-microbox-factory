@@ -1,0 +1,83 @@
+"""T2: the controller's container next to a real AMP, whose upstream is the mock model.
+
+Needs Docker, the image and an AMP in full mode, reachable at AMP_URL (http://127.0.0.1:8080 when
+not set). Only GitHub is a fake. Nothing here costs money: it fails when the upstream is not the
+mock model.
+
+    FACTORY_IMAGE=factory uv run --locked pytest packages/factory/tests/t2_amp.py
+
+pytest does not collect this file by itself, because of its name.
+"""
+
+import json
+import os
+import shutil
+import subprocess
+import urllib.request
+from pathlib import Path
+
+import pytest
+from container import container
+from fake_github import FakeGitHub
+
+EXAMPLES = Path(__file__).parent / "examples"
+AMP_URL = os.environ.get("AMP_URL", "http://127.0.0.1:8080")
+# A box has to start, twice when images are fetched first.
+PATIENCE = 600.0
+
+# The task of a scripted agent is a shell script, and the worker's prompt is where it begins. It
+# answers with what only the pull request's commit holds.
+SCRIPT = """\
+set -eu
+price=$(sed -n 's/^price = //p' price.py)
+mkdir .factory
+cat > .factory/findings.json <<END
+{"schemaVersion": 1, "findings": [{"file": "price.py", "line": 1, "mustFix": true,
+  "problem": "The price is $price.", "consequence": "Nobody buys."}]}
+END
+echo changed >> price.py
+exit 0
+"""
+
+
+@pytest.fixture(autouse=True)
+def mock_model() -> None:
+    with urllib.request.urlopen(f"{AMP_URL}/v1/upstream", timeout=30) as answer:  # noqa: S310
+        assert json.load(answer)["name"] == "mock"
+
+
+def review_by(
+    agent: str, model: str, prompt: str, github: FakeGitHub, key_file: Path, folder: Path
+) -> str:
+    factory = shutil.copytree(EXAMPLES / "review", folder / "factory")
+    worker = factory / "workers/reviewer/worker.md"
+    worker.write_text(
+        f"---\nworkerRole: foreman\nmodel: {model}\nx-amp:\n  agent: {agent}\n---\n{prompt}"
+    )
+    pull = github.open_pull({"price.py": "price = 4711\n"}, "ready-for-review")
+    name, controller = container(factory, key_file, github, AMP_URL, folder / "container.log")
+    try:
+        with controller:
+            controller.wait_until(lambda: pull.reviews, patience=PATIENCE)
+    finally:
+        subprocess.run(["docker", "rm", "--force", name], capture_output=True, check=True)  # noqa: S607
+    (review,) = pull.reviews
+    assert (review["commit_id"], review["event"]) == (pull.head, "COMMENT")
+    return review["body"]
+
+
+def test_findings_from_a_box_become_a_review(
+    github: FakeGitHub, key_file: Path, tmp_path: Path
+) -> None:
+    review = review_by("scripted", "none", SCRIPT, github, key_file, tmp_path)
+    assert "**1. Must fix**" in review, review
+    assert "price.py:1\nThe price is 4711.\n\nNobody buys." in review
+
+
+def test_claude_code_gets_its_task_and_the_mock_model_finds_nothing(
+    github: FakeGitHub, key_file: Path, tmp_path: Path
+) -> None:
+    """The mock model answers with a sentence and writes no file, so the run succeeds without
+    findings: it says that Claude Code started, was given a prompt and heard from the model."""
+    review = review_by("claude-code", "claude-haiku-5-5", "You review.", github, key_file, tmp_path)
+    assert "The run left no findings.\n\n```text\nit changed no file\n```" in review

@@ -1,0 +1,10 @@
+# Only what is named here gets into the build, so that no key lying around does.
+*
+!pyproject.toml
+!uv.lock
+!.python-version
+!packages/factory/pyproject.toml
+!packages/factory/src/factory/**/*.py
+!packages/factory/src/factory/py.typed
+!packages/factory/src/factory/schemas/**/*.json
+!packages/factory/src/factory/schemas/**/LICENSE
