@@ -164,6 +164,10 @@ class FakeGitHub:
         self._push(head, f"refs/pull/{pull.number}/head")
         pull.head, pull.updated_at = head, self.now()
 
+    def push_main(self, files: dict[str, str]) -> None:
+        self.main = self._commit("main", files)
+        self._push("main", "refs/heads/main")
+
     def label(self, item: Item, name: str, by: str = "maintainer", kind: str = "User") -> None:
         now = self.now()
         event = {
