@@ -17,6 +17,7 @@ SERVICES = {
         "amp_microbox_runs",
         "amp_microbox_denials",
         "amp_microbox_secret_violations",
+        "amp_exporter_parse_errors",
     ],
     "amp-rag-agent": ["amp_rag_model_call_errors"],
 }

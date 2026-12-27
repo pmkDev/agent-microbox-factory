@@ -32,17 +32,15 @@ class Cost:
 
 def cost_of(runs: Iterable[dict[str, Any]]) -> Cost | None:
     """What these runs of an evidence record cost together. None before one of them has ended."""
-    ended = [
-        _cost_of_run(run["usage"])
-        for run in runs
-        if run["endedAt"] is not None and run["status"] != NOT_STARTED
-    ]
+    over = [run for run in runs if run["endedAt"] is not None]
+    ended = [_cost_of_run(run["usage"]) for run in over if run["status"] != NOT_STARTED]
     if not ended:
         return None
     known = [cost.usd for cost in ended if cost.usd is not None]
     return Cost(
         usd=round(math.fsum(known), _DIGITS) if len(known) == len(ended) else None,
-        incomplete=any(cost.incomplete for cost in ended),
+        # AMP may have started a run without an answer, and have forgotten it in a restart.
+        incomplete=len(ended) < len(over) or any(cost.incomplete for cost in ended),
     )
 
 

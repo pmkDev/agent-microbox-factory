@@ -34,7 +34,7 @@ stages/<name>.md                           # prompts that the blueprint refers t
 
 - Any other file is refused, and so is a worker that is neither the foreman nor in a stage. A skill is its one `SKILL.md`: the controller puts it into the task text, so further files could not reach the agent.
 - Symbolic links in the directory are refused and not followed.
-- YAML is read strictly: a key that is there twice, a key that is not text (write `"on"`, not `on`), aliases (`*name`) and tags (`!!name`) are errors. A file may have 1 MiB and nest 50 levels.
+- YAML is read strictly: a key that is there twice, a key that is not text (write `"on"`, not `on`), aliases (`*name`), tags (`!!name`) and numbers that are not finite (`.nan`, `.inf`) are errors. A file may have 1 MiB and nest 50 levels.
 - For each worker its prompt, its skills, the longest prompt of its stages and the longest prompt of an automation must stay below 64 KiB together, which is what AMP takes as a task. The issue or pull request comes on top, so stay well below.
 
 ## Supported and refused
@@ -105,7 +105,7 @@ x-amp:
 | `limits.workItemsAtOnce` | 3 | Work items that have a run at the same time. |
 | `limits.workItemsPerDay` | 10 | Work items started per UTC day. |
 | `limits.runsPerWorkItem` | 10 | Runs for one work item, retries and [the foreman's](controller.md#the-foreman) included, the baseline not. |
-| `limits.dollarsPerWorkItem` | no limit | What its runs may [cost](controller.md#cost), in US dollars, before no other one starts. |
+| `limits.dollarsPerWorkItem` | no limit | What its runs may [cost](controller.md#cost), in US dollars, before no other one starts. More than 0. |
 | `limits.reworkRounds` | 2 | Rounds of rework after a review. |
 | `testPaths` | none; required when a stage has a proof other than `none` | Where the target repositories keep their tests. |
 | `protectedPaths` | none | Files no patch may touch, in addition to those that are always protected: `.github/`, `.amp.toml`, `.microbox.toml`, lockfiles and dependency manifests. |

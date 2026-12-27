@@ -54,7 +54,7 @@ class Interface:
         records: str,
         github_url: str,
         amp: Amp,
-        monitoring: Monitoring | None,
+        monitoring: Monitoring,
         say: Callable[[str], None],
     ) -> None:
         self._factories = [_factory(plan, allowed) for plan in plans]
@@ -85,7 +85,7 @@ class Interface:
         if url.path == "/v1/overview":
             return self._overview()
         if url.path == "/v1/platform":
-            return self._monitoring.state() if self._monitoring else {"status": "off"}
+            return self._monitoring.state()
         if match := _LOG.fullmatch(url.path):
             first = parse_qs(url.query).get("from", ["1"])[-1]
             if not re.fullmatch(r"[1-9][0-9]{0,8}", first):

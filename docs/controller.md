@@ -187,7 +187,7 @@ AMP says [what a run used and what that cost](https://github.com/pmkDev/agent-mi
 - **It is AMP's estimate** at list prices, not a bill. [What it leaves out](https://github.com/pmkDev/agent-microbox-platform/blob/main/docs/limits.md#limits-of-a-runs-cost) can make a run cost more.
 - **"At least"** stands before a cost when AMP may have missed something.
 - **"Unknown"** is the cost of a run when AMP has no price for a model, does not know what answered, or no longer knows the run. It makes the whole sum unknown, never 0.
-- **A start of which AMP knows no run** costs nothing here.
+- **A start of which AMP knows no run** makes the sum an "at least": AMP forgets its runs when it restarts, so there may have been one.
 
 **The limit in dollars** is off until a factory or the operator sets it. Before each run of a work item the controller looks at what its runs have cost so far:
 
@@ -286,7 +286,7 @@ docker run --rm --name factory --network host \
 | `--github-api-url`, `--github-url` | GitHub's | For the tests, and for a GitHub of your own. |
 | `--interface` | none | The socket to make for [the page](page.md). Without it there is no page. |
 | `--prometheus-url` | none | AMP's Prometheus, for [the state of AMP](page.md#the-state-of-amp) on the page. |
-| `--grafana-url`, `--langfuse-url` | `http://localhost:3001`, `http://localhost:3000` | Where the page's links to them lead. The controller asks neither. |
+| `--grafana-url`, `--langfuse-url` | with `--prometheus-url`: `http://localhost:3001`, `http://localhost:3000`; else none | Where the page's links to them lead. The controller asks neither. |
 | `--poll-seconds` | 60 | The time between two looks. |
 | `--state-dir` | `/var/lib/factory` | See [Restart and stop](#restart-and-stop). |
 | `--max-…` | | See [Limits](#limits). |

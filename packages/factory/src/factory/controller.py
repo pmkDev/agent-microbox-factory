@@ -401,7 +401,10 @@ class Controller:
             what = f"No further run was started. {reason}"
             self._finish(item, _instead(item.assignment, READY_FOR_HUMAN, what))
         else:
-            self._without_run(item, reason)
+            # The baseline has run, or a run that came to nothing.
+            what = "No further run was started."
+            self._say(f"{item}: no further run: {reason}")
+            self._finish(item, _nothing(item, what, reason))
         return True
 
     def _out_of_runs(self, item: WorkItem, assignment: Assignment) -> Outcome:

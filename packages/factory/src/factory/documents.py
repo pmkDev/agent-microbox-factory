@@ -2,7 +2,8 @@
 
 Stricter than YAML itself. A key that is there twice, or that YAML reads as something other than
 text, is an error (Open Factory Spec, section 3). So is an alias, because what a file says has to
-stand where a reviewer reads it, and a tag, because it changes what a value means.
+stand where a reviewer reads it, and a tag, because it changes what a value means. So is a number
+that is not finite, because a limit of that size would never be reached.
 """
 
 import math

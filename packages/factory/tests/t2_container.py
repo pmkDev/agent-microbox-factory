@@ -163,7 +163,7 @@ def test_the_page_shows_a_run_and_its_log_as_text(
 ) -> None:
     amp.still_running = 1_000_000
     pull = github.open_pull({"price.py": "price = 2\n"}, "ready-for-review", title=ATTACK)
-    amp.usage = {"cost_usd": 0.42, "incomplete": None}
+    amp.usage = {"cost_usd": 0.4996, "incomplete": None}
     prometheus = FakePrometheus()
     prometheus.samples.append(("amp_pii_detections_total", {"entity_type": ATTACK}, "4711"))
     alert = {"labels": {"alertname": ATTACK}, "annotations": {"summary": f"It says {ATTACK}"}}
@@ -210,8 +210,8 @@ def test_the_page_shows_a_run_and_its_log_as_text(
     assert f"It says {AS_TEXT}" in overview
     assert f"4711 {AS_TEXT}" in overview
     assert 'amp-pii-service</span> <span class="state good">up' in overview
-    assert "$0.42" not in overview
-    assert "$0.42" in reviewed
+    assert "$0.4996" not in overview
+    assert "$0.4996" in reviewed
     assert f"I say {AS_TEXT}" in followed
     assert "of a later AMP" in followed
     assert ">Live</p>" in followed

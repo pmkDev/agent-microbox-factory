@@ -36,7 +36,7 @@ The picture shows made-up work items and numbers.
    k3s kubectl port-forward --namespace amp-monitoring svc/amp-langfuse-web 3000:3000 &
    ```
 
-   Without this the page shows everything else. `--grafana-url` and `--langfuse-url` name other addresses for the links.
+   Without this the page shows everything else. `--grafana-url` and `--langfuse-url` name other addresses for the links, and give the page these links without a Prometheus too.
 
 `docker compose --file packages/page/compose.yaml down` ends it; it needs the two variables of step 2 too. It starts again with Docker, and it does not matter whether the page or the controller starts first.
 
@@ -62,12 +62,13 @@ The controller asks AMP's Prometheus at most every 15 seconds, and only while so
 |---|---|
 | Whether the PII service, the exporter and the RAG agent are up. AMP's other services have no metrics, so the page says nothing about them | now |
 | Active alerts | now |
-| Runs that did not succeed, by status; denied connections and DNS queries; secrets that were sent to a wrong host and blocked | all runs that AMP has stored, also those that others started |
+| Runs that did not succeed, by status; denied connections and DNS queries; secrets that were sent to a wrong host and blocked; runs whose files the exporter could not read, by reason | all runs that AMP has stored, also those that others started |
 | Failed model calls of the RAG agent, requests that the PII service refused, and personal data that it found, by kind | the time since that service started |
 
 - **"No data" is not 0.** AMP does not promise the names of its metrics, so each number stands alone: one that Prometheus does not have is shown as missing. 0 is shown when AMP says so: with a sample, or because a service that is up lists the counter and has no sample for it yet.
+- **A run that the exporter could not read** is in none of the other numbers about runs, so these can be too low.
 - **While a service is down** its numbers are missing, and so are alerts that rest on them.
-- **Personal data is counted, not shown.** The page gets the number and the kind, such as `EMAIL_ADDRESS`. Alerts are shown as AMP words them.
+- **Personal data is counted, not shown.** The page gets the number and the kind, such as `EMAIL_ADDRESS`. A text that the service sees twice, once for the model and once for the traces, counts twice. Alerts are shown as AMP words them.
 - **A Prometheus that is slow or gone** holds up neither the work nor the rest of the page. One request at a time waits for it, at most 5 seconds without a word for each of three questions.
 
 ## What it cannot do

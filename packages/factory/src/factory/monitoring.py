@@ -47,22 +47,27 @@ _NUMBERS = (
     _Number("secretViolations", "amp_microbox_secret_violations"),
     # Counts and kinds. The data itself is in no metric.
     _Number("personalData", "amp_pii_detections", by="entity_type"),
+    # They are missing in every other number about runs.
+    _Number("unreadableRuns", "amp_exporter_parse_errors", by="reason"),
 )
 
 
 @dataclass(frozen=True)
 class Links:
-    """Where the operator opens the details."""
+    """Where the operator opens the details. None for one that the page does not name."""
 
-    grafana: str
-    langfuse: str
+    grafana: str | None
+    langfuse: str | None
 
 
 class Monitoring:
-    def __init__(self, url: str, links: Links) -> None:
-        self._prometheus = Service(
-            "AMP's Prometheus", url, through_proxy=False, timeout=_PATIENCE_SECONDS
-        )
+    def __init__(self, url: str | None, links: Links) -> None:
+        """Without the address of a Prometheus there are only the links."""
+        self._prometheus = None
+        if url is not None:
+            self._prometheus = Service(
+                "AMP's Prometheus", url, through_proxy=False, timeout=_PATIENCE_SECONDS
+            )
         self._links = {"grafana": links.grafana, "langfuse": links.langfuse}
         self._last: Json = {"status": "asking", "links": self._links}
         self._asked = -math.inf
@@ -70,26 +75,28 @@ class Monitoring:
 
     def state(self) -> Json:
         """What Prometheus said last. One caller at a time waits for it, however slow it is."""
+        if self._prometheus is None:
+            return {"status": "off", "links": self._links}
         if self._asking.acquire(blocking=False):
             try:
                 if time.monotonic() - self._asked > _FRESH_SECONDS:
-                    self._last = self._look()
+                    self._last = self._look(self._prometheus)
                     self._asked = time.monotonic()
             finally:
                 self._asking.release()
         return self._last
 
-    def _look(self) -> Json:
+    def _look(self, prometheus: Service) -> Json:
         names = "|".join(["up", *(f"{number.metric}_total" for number in _NUMBERS)])
         query = f'{{__name__=~"{names}",namespace="{_NAMESPACE}"}}'
         troubles: list[str] = []
 
         def ask[T](path: str, read: Callable[[Any], T]) -> T | None:
             try:
-                return read(self._prometheus.ask_json("GET", path)["data"])
+                return read(prometheus.ask_json("GET", path)["data"])
             except ServiceError as error:
                 troubles.append(str(error))
-            except (KeyError, TypeError, ValueError, AttributeError):
+            except (LookupError, TypeError, ValueError, AttributeError):
                 troubles.append("AMP's Prometheus answered something that the factory cannot read")
             return None
 

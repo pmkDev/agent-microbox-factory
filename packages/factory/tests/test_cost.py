@@ -158,6 +158,7 @@ def test_with_a_limit_in_dollars_an_unknown_cost_ends_the_work(
     with start(limited_attempts(tmp_path, "dollarsPerWorkItem: 5")) as controller:
         controller.wait_until(lambda: "ready-for-human" in issue.labels)
     (said,) = issue.said()
+    assert "No further run was started." in said
     assert "AMP does not know what its runs cost so far" in said
     assert "allows $5.00 for one work item" in said
     assert len(amp.runs) == 1
@@ -185,9 +186,10 @@ def test_a_result_is_posted_whatever_it_cost(
     assert "No findings." in pull.reviews[0]["body"]
 
 
-def test_a_start_of_which_no_run_came_costs_nothing(
+def test_a_start_of_which_amp_knows_no_run_may_have_cost_something(
     github: FakeGitHub, amp: FakeAmp, start: Start, state_dir: Path, tmp_path: Path
 ) -> None:
+    """AMP forgets its runs when it restarts, so it may have been one. The work goes on."""
     amp.agent, amp.usage, amp.faults_before_start = leaves(), costs(0.25), 1
     pull = github.open_pull({"price.py": "price = 2\n"}, "ready-for-review")
     with start(review_factory(tmp_path, limits="{dollarsPerWorkItem: 1}")) as controller:
@@ -195,7 +197,7 @@ def test_a_start_of_which_no_run_came_costs_nothing(
     assert "No findings." in pull.reviews[0]["body"]
     kept = record(state_dir)
     assert [run["status"] for run in kept["runs"]] == ["not_started", "succeeded"]
-    assert kept["cost"] == {"usd": 0.25, "incomplete": False}
+    assert kept["cost"] == {"usd": 0.25, "incomplete": True}
 
 
 def test_what_it_cost_is_known_after_a_restart(

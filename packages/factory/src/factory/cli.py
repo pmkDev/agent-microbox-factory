@@ -27,6 +27,8 @@ from factory.trial import Trial, TrialError, Verdict, read_cases, summary
 
 # In the state directory.
 _RECORDS = "records"
+# Where docs/page.md makes them reachable.
+_DETAILS = {"grafana": "http://localhost:3001", "langfuse": "http://localhost:3000"}
 _INTERRUPTS = (signal.SIGTERM, signal.SIGINT, signal.SIGALRM)
 # Cleaning up is rarely this slow. When it is, it can leave a scratch folder behind.
 _INTERRUPT_AGAIN_SECONDS = 1.0
@@ -166,9 +168,10 @@ def _describe_run(run: argparse.ArgumentParser) -> None:
         type=_url,
         help="AMP's Prometheus, for the state of AMP on the page; not shown without it",
     )
-    for name, port in (("grafana", 3001), ("langfuse", 3000)):
+    for name, address in _DETAILS.items():
         what = f"AMP's {name.capitalize()}, for the page's link to it"
-        run.add_argument(f"--{name}-url", type=_url, default=f"http://localhost:{port}", help=what)
+        what += f"; {address} with --prometheus-url"
+        run.add_argument(f"--{name}-url", type=_url, help=what)
     run.add_argument(
         "--poll-seconds", type=_seconds, default=60.0, help="the time between two looks"
     )
@@ -259,10 +262,13 @@ def _run(options: argparse.Namespace) -> int:
     records = Records(options.state_dir / _RECORDS)
     controller = Controller(plans, allowed, state, records, github, options.github_url, amp, _say)
     if options.interface is not None:
-        monitoring = None
-        if options.prometheus_url is not None:
-            links = Links(grafana=options.grafana_url, langfuse=options.langfuse_url)
-            monitoring = Monitoring(options.prometheus_url, links)
+        # Without its Prometheus nothing says that AMP has any monitoring to link to.
+        usual = _DETAILS if options.prometheus_url else {}
+        links = Links(
+            grafana=options.grafana_url or usual.get("grafana"),
+            langfuse=options.langfuse_url or usual.get("langfuse"),
+        )
+        monitoring = Monitoring(options.prometheus_url, links)
         interface = Interface(
             plans, allowed, options.state_dir, _RECORDS, options.github_url, amp, monitoring, _say
         )

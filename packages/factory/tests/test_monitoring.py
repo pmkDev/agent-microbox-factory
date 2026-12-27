@@ -54,6 +54,7 @@ NOTHING_KNOWN = {
     "denials": None,
     "secretViolations": None,
     "personalData": None,
+    "unreadableRuns": None,
 }
 
 
@@ -76,6 +77,7 @@ def test_it_shows_services_numbers_and_alerts(
         ("amp_pii_detections_total", {"entity_type": "PERSON", "language": "en"}, "6"),
         ("amp_pii_refusals_total", {"reason": "unauthenticated"}, "1"),
         ("amp_rag_model_call_errors_total", {"status": "529"}, "7"),
+        ("amp_exporter_parse_errors_total", {"reason": "schema_version"}, "1"),
     ]
     prometheus.alerts = [
         {
@@ -101,6 +103,7 @@ def test_it_shows_services_numbers_and_alerts(
         "denials": 7,
         "secretViolations": 1,
         "personalData": 11,
+        "unreadableRuns": 1,
     }
     parts = {number["id"]: number["parts"] for number in answer["numbers"]}
     assert parts["runsWithoutSuccess"] == [
@@ -160,20 +163,33 @@ def test_a_number_that_is_none_takes_no_other_one_along(
     [(503, "Service Unavailable"), (200, "<html>"), (200, "[]"), (200, '{"data": {"x": 1}}')],
     ids=["refused", "no JSON", "a list", "other fields"],
 )
+@pytest.mark.parametrize("path", ["/api/v1/alerts", "/api/v1/targets/metadata"])
 def test_each_answer_of_prometheus_stands_alone(
-    instead: tuple[int, str], start: Start, interface: Interface, prometheus: FakePrometheus
+    path: str,
+    instead: tuple[int, str],
+    start: Start,
+    interface: Interface,
+    prometheus: FakePrometheus,
 ) -> None:
-    prometheus.instead["/api/v1/alerts"] = instead
+    prometheus.instead[path] = instead
     answer = platform(start, interface, prometheus)
-    assert (answer["status"], answer["alerts"]) == ("answers", None)
+    assert (answer["status"], answer["alerts"] is None) == ("answers", "alerts" in path)
     assert "AMP's Prometheus answered" in answer["trouble"]
     assert answer["services"][0]["up"] is True
 
 
+@pytest.mark.parametrize(
+    "instead",
+    [
+        (400, '{"status": "error", "error": "no"}'),
+        (200, '{"data": {"result": [{"metric": {}, "value": []}]}}'),
+    ],
+    ids=["refused", "a sample without a value"],
+)
 def test_numbers_that_cannot_be_read_leave_the_alerts(
-    start: Start, interface: Interface, prometheus: FakePrometheus
+    instead: tuple[int, str], start: Start, interface: Interface, prometheus: FakePrometheus
 ) -> None:
-    prometheus.instead["/api/v1/query"] = 400, '{"status": "error", "error": "no"}'
+    prometheus.instead["/api/v1/query"] = instead
     answer = platform(start, interface, prometheus)
     assert (answer["status"], answer["alerts"]) == ("answers", [])
     assert totals(answer) == NOTHING_KNOWN
@@ -187,7 +203,8 @@ def test_without_monitoring_everything_else_is_there(
     github.open_pull({"price.py": "price = 2\n"}, "ready-for-review")
     with start(REVIEW, "--interface", str(interface.path)) as controller:
         controller.wait_until(lambda: any(i["endedAt"] for i in interface.items()))
-        assert interface.ask("/v1/platform") == (200, {"status": "off"})
+        nowhere = {"grafana": None, "langfuse": None}
+        assert interface.ask("/v1/platform") == (200, {"status": "off", "links": nowhere})
     prometheus.close()
     with start(REVIEW, *options(interface, prometheus)) as controller:
         controller.wait_until(lambda: "the page can read" in controller.output())
@@ -195,6 +212,15 @@ def test_without_monitoring_everything_else_is_there(
         assert answer["status"] == "unreachable"
         assert "cannot be reached" in answer["trouble"]
         assert len(interface.items()) == 1
+
+
+def test_a_link_needs_no_prometheus(start: Start, interface: Interface) -> None:
+    address = "https://langfuse.example"
+    options = ["--interface", str(interface.path), "--langfuse-url", address]
+    with start(REVIEW, *options) as controller:
+        controller.wait_until(lambda: "the page can read" in controller.output())
+        _, answer = interface.ask("/v1/platform")
+    assert answer == {"status": "off", "links": {"grafana": None, "langfuse": address}}
 
 
 def test_a_prometheus_that_hangs_holds_up_nothing(

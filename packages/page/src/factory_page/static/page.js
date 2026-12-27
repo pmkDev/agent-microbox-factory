@@ -34,7 +34,8 @@ const NUMBERS = {
   refusals: ["Requests that the PII service refused", STARTED],
   denials: ["Denied connections and DNS queries of runs", STORED],
   secretViolations: ["Secrets sent to a wrong host, and blocked", STORED],
-  personalData: ["Personal data found in model requests", STARTED],
+  personalData: ["Personal data that the PII service found", STARTED],
+  unreadableRuns: ["Runs that the exporter could not read, missing above", STORED],
 };
 const ENTRIES = {
   system_prompt: "Instructions",
@@ -98,8 +99,8 @@ function tick(element) {
 const time = (moment) => (moment ? new Date(moment).toLocaleString([], { dateStyle: "short", timeStyle: "short" }) : "");
 const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
-/** With all its digits below a cent, so that no cost looks like none. */
-const dollars = (usd) => `$${usd === 0 || usd >= 0.01 ? usd.toFixed(2) : usd.toFixed(6).replace(/0+$/, "")}`;
+/** With all its digits, but two at least, as the controller writes it on GitHub. */
+const dollars = (usd) => `$${usd.toFixed(6).replace(/0{1,4}$/, "")}`;
 
 /** What AMP says it cost. What is not known is never shown as 0. */
 function costOf(cost) {
@@ -179,7 +180,7 @@ function drawFactory(factory, items) {
     make("strong", "foreign", factory.name),
     make("span", "note foreign", factory.repositories.join(", ")),
     make("div", "counts", ...counts),
-    make("span", "note", `Limits: ${workItemsAtOnce} at once, ${workItemsPerDay} a day, ${count(runsPerWorkItem, "run", "runs")}${dollarsPerWorkItem === null ? "" : ` and ${dollars(dollarsPerWorkItem)}`} each`),
+    make("span", "note", `Limits: ${workItemsAtOnce} at once, ${workItemsPerDay} a day, ${count(runsPerWorkItem, "run", "runs")}${dollarsPerWorkItem == null ? "" : ` and ${dollars(dollarsPerWorkItem)}`} each`),
   );
 }
 
@@ -271,9 +272,10 @@ const PLATFORM = {
 
 function drawPlatform(platform) {
   const { grafana, langfuse } = platform.links ?? {};
-  at("platform-links").replaceChildren(
-    ...(grafana ? ["Details: ", link(grafana, "Grafana"), " for these numbers, ", link(langfuse, "Langfuse"), " for the model calls."] : []),
-  );
+  const details = [[grafana, "Grafana", " for the numbers"], [langfuse, "Langfuse", " for the model calls"]]
+    .filter(([address]) => address)
+    .flatMap(([address, name, what], i) => [i ? ", " : "Details: ", link(address, name), what]);
+  at("platform-links").replaceChildren(...details);
   at("platform").hidden = platform.status !== "answers";
   if (platform.status !== "answers") return;
   at("services").replaceChildren(...platform.services.map(drawService));
