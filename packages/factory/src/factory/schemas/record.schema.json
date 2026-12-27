@@ -83,6 +83,22 @@
       "description": "Runs without the baseline and those of the foreman, also starts of which no run came."
     },
     "reworkRounds": { "type": "integer", "minimum": 0 },
+    "cost": {
+      "type": ["object", "null"],
+      "description": "What its runs cost together, from their usage. Null before one has ended. Older records have none.",
+      "required": ["usd", "incomplete"],
+      "properties": {
+        "usd": {
+          "type": ["number", "null"],
+          "minimum": 0,
+          "description": "US dollars. Null when AMP does not know it for one of the runs."
+        },
+        "incomplete": {
+          "type": "boolean",
+          "description": "Whether AMP may have missed something, so that this is the least it was."
+        }
+      }
+    },
     "limitsHit": {
       "type": "array",
       "items": {
@@ -90,9 +106,15 @@
         "required": ["limit", "allowed", "at", "actor"],
         "properties": {
           "limit": {
-            "enum": ["workItemsAtOnce", "workItemsPerDay", "runsPerWorkItem", "ampRuns"]
+            "enum": [
+              "workItemsAtOnce",
+              "workItemsPerDay",
+              "runsPerWorkItem",
+              "dollarsPerWorkItem",
+              "ampRuns"
+            ]
           },
-          "allowed": { "type": "integer", "minimum": 1 },
+          "allowed": { "type": "number", "exclusiveMinimum": 0 },
           "at": { "$ref": "#/$defs/time", "description": "The first time." },
           "actor": { "$ref": "#/$defs/actor" }
         }

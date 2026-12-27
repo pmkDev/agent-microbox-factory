@@ -19,6 +19,7 @@ import pytest
 from container import container, image
 from fake_amp import FakeAmp
 from fake_github import FakeGitHub
+from fake_prometheus import FakePrometheus
 
 REPOSITORY = Path(__file__).parents[3]
 EXAMPLES = Path(__file__).parent / "examples"
@@ -162,9 +163,15 @@ def test_the_page_shows_a_run_and_its_log_as_text(
 ) -> None:
     amp.still_running = 1_000_000
     pull = github.open_pull({"price.py": "price = 2\n"}, "ready-for-review", title=ATTACK)
+    amp.usage = {"cost_usd": 0.42, "incomplete": None}
+    prometheus = FakePrometheus()
+    prometheus.samples.append(("amp_pii_detections_total", {"entity_type": ATTACK}, "4711"))
+    alert = {"labels": {"alertname": ATTACK}, "annotations": {"summary": f"It says {ATTACK}"}}
+    prometheus.alerts = [{**alert, "state": "firing", "activeAt": "2026-12-27T10:00:00Z"}]
     log = tmp_path / "container.log"
+    options = "--prometheus-url", prometheus.url
     name, controller = container(
-        EXAMPLES / "review", key_file, github, amp.url, log, page=page.folder
+        EXAMPLES / "review", key_file, github, amp.url, log, *options, page=page.folder
     )
     try:
         with controller:
@@ -178,10 +185,15 @@ def test_the_page_shows_a_run_and_its_log_as_text(
             ]
             overview = in_a_browser(PAGE, tmp_path / "browser")
             followed = in_a_browser(f"{PAGE}#run={run_id}", tmp_path / "browser")
-            # The work goes on without the page.
-            page.compose("stop")
-            amp.status, run.still_running = "succeeded", 0
+            run.still_running = 0
             controller.wait_until(lambda: pull.reviews)
+            reviewed = in_a_browser(PAGE, tmp_path / "browser")
+            # The work goes on without the page, and without AMP's monitoring.
+            page.compose("stop")
+            prometheus.close()
+            amp.still_running = 0
+            second = github.open_pull({"price.py": "price = 3\n"}, "ready-for-review")
+            controller.wait_until(lambda: second.reviews)
     finally:
         docker("rm", "--force", name)
 
@@ -195,6 +207,11 @@ def test_the_page_shows_a_run_and_its_log_as_text(
     assert f'href="{github.url}/acme/shop/pull/1"' in overview
     assert f'href="#run={run_id}"' in overview
     assert "Live log" in overview
+    assert f"It says {AS_TEXT}" in overview
+    assert f"4711 {AS_TEXT}" in overview
+    assert 'amp-pii-service</span> <span class="state good">up' in overview
+    assert "$0.42" not in overview
+    assert "$0.42" in reviewed
     assert f"I say {AS_TEXT}" in followed
     assert "of a later AMP" in followed
     assert ">Live</p>" in followed

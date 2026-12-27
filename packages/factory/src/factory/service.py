@@ -1,4 +1,4 @@
-"""HTTP to the two services the controller talks to: GitHub and AMP."""
+"""HTTP to the services the controller talks to: GitHub, AMP and AMP's Prometheus."""
 
 import http.client
 import json
@@ -9,7 +9,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import IO, Any, cast
 
-_TIMEOUT = 60.0
 _LARGEST_ANSWER = 10 * 1024 * 1024
 
 
@@ -51,6 +50,8 @@ class Service:
     url: str
     # AMP is on this machine: a proxy could not reach it.
     through_proxy: bool = True
+    # Seconds without a word, after which it counts as not reachable.
+    timeout: float = 60.0
 
     def ask(
         self,
@@ -89,7 +90,7 @@ class Service:
         proxies = urllib.request.ProxyHandler(None if self.through_proxy else {})
         opener = urllib.request.build_opener(proxies, _NoRedirects)
         try:
-            with opener.open(request, timeout=_TIMEOUT) as answer:
+            with opener.open(request, timeout=self.timeout) as answer:
                 content = answer.read(largest + 1)
         except urllib.error.HTTPError as error:
             raise self._refusal(error) from error

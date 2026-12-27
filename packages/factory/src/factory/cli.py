@@ -1,6 +1,7 @@
 """The `factory` command."""
 
 import argparse
+import math
 import signal
 import sys
 from collections.abc import Callable
@@ -15,6 +16,7 @@ from factory.github import GitHub, KeyFileError
 from factory.interface import Interface
 from factory.labels import create_missing_labels
 from factory.limits import Allowed, Limits
+from factory.monitoring import Links, Monitoring
 from factory.plan import load_plan
 from factory.problem import Problem, RefusedError
 from factory.record import Records, export
@@ -160,6 +162,14 @@ def _describe_run(run: argparse.ArgumentParser) -> None:
         help="the socket to make for the page, which reads there (docs/page.md); none without it",
     )
     run.add_argument(
+        "--prometheus-url",
+        type=_url,
+        help="AMP's Prometheus, for the state of AMP on the page; not shown without it",
+    )
+    for name, port in (("grafana", 3001), ("langfuse", 3000)):
+        what = f"AMP's {name.capitalize()}, for the page's link to it"
+        run.add_argument(f"--{name}-url", type=_url, default=f"http://localhost:{port}", help=what)
+    run.add_argument(
         "--poll-seconds", type=_seconds, default=60.0, help="the time between two looks"
     )
     limits = Limits()
@@ -170,6 +180,11 @@ def _describe_run(run: argparse.ArgumentParser) -> None:
         ("--max-amp-runs", Allowed.amp_runs, "runs in AMP at once, over all factories"),
     ):
         run.add_argument(option, type=_count, default=default, help=what)
+    run.add_argument(
+        "--max-dollars-per-work-item",
+        type=_dollars,
+        help="no other run starts for one that has cost this much, as above; no limit without it",
+    )
     _with_mock_model(run)
 
 
@@ -202,6 +217,13 @@ def _count(text: str) -> int:
     return count
 
 
+def _dollars(text: str) -> float:
+    dollars = float(text)
+    if not 0 < dollars < math.inf:
+        raise argparse.ArgumentTypeError("must be more than 0")
+    return dollars
+
+
 class _RefusedDirectoryError(Exception):
     """A directory is refused, with every reason against it."""
 
@@ -225,6 +247,7 @@ def _run(options: argparse.Namespace) -> int:
             at_once=options.max_work_items_at_once,
             per_day=options.max_work_items_per_day,
             runs=options.max_runs_per_work_item,
+            dollars=options.max_dollars_per_work_item,
         ),
         amp_runs=options.max_amp_runs,
         mock_model=options.allow_mock_model,
@@ -236,8 +259,12 @@ def _run(options: argparse.Namespace) -> int:
     records = Records(options.state_dir / _RECORDS)
     controller = Controller(plans, allowed, state, records, github, options.github_url, amp, _say)
     if options.interface is not None:
+        monitoring = None
+        if options.prometheus_url is not None:
+            links = Links(grafana=options.grafana_url, langfuse=options.langfuse_url)
+            monitoring = Monitoring(options.prometheus_url, links)
         interface = Interface(
-            plans, allowed, options.state_dir, _RECORDS, options.github_url, amp, _say
+            plans, allowed, options.state_dir, _RECORDS, options.github_url, amp, monitoring, _say
         )
         interface.serve(options.interface)
         _say(f"the page can read at {options.interface}")

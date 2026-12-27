@@ -32,6 +32,14 @@ Two containers instead of one was decided by Claude while building it, not by th
 
 Rejected: one container with a network, whose program is trusted to call nobody. The controller as the door: the part that serves a browser would sit next to the App's key again.
 
+### How Prometheus is read (2026-12-27, [#13](https://github.com/pmkDev/agent-microbox-factory/issues/13))
+
+Decided by Claude while building it, and easy to change:
+
+- **Alerts come from Prometheus too, not from Alertmanager.** So there is one address to reach. What Alertmanager alone knows, silences and AMP's test alert, is not on the page.
+- **Only while somebody looks,** in the threads of the interface, one request at a time. The controller's work never asks for these numbers and decides nothing by them.
+- **0 only when AMP says 0.** A counter by kind has no sample before its first event. Prometheus still lists it for the service, and that service has to be up.
+
 ## Consequences
 
 - The controller has one more duty, and a slow page request must not hold up its work.

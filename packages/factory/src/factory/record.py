@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from factory.amp import Check, Run
+from factory.cost import NOT_STARTED, Cost, cost_of
 from factory.findings import without_credentials
 from factory.foreman import Step
 from factory.github import Account, Ended, Subject
@@ -94,7 +95,7 @@ class Records:
             if item.kind == "issue":
                 record["workItem"]["text"] = subject.text
 
-    def waits(self, item: WorkItem, limit: str, allowed: int) -> None:
+    def waits(self, item: WorkItem, limit: str, allowed: float) -> None:
         """A limit keeps it from starting. Written down once for each limit."""
         file = self._file(item)
         if file.exists() and any(hit["limit"] == limit for hit in _read(file)["limitsHit"]):
@@ -116,7 +117,7 @@ class Records:
     def no_run_came(self, item: WorkItem, attempt: Attempt) -> None:
         """The start got no answer, and AMP knows no run that came of it."""
         with self._change(item) as record:
-            _run(record, item, attempt).update(endedAt=now(), status="not_started")
+            _run(record, item, attempt).update(endedAt=now(), status=NOT_STARTED)
 
     def ended(self, item: WorkItem, attempt: Attempt, run: Run, outputs: Outputs) -> None:
         """A run is over. What is known of its end stays: AMP may have forgotten it since."""
@@ -223,6 +224,11 @@ class Records:
             record["endedAt"] = now()
             record["abortReason"] = record["abortReason"] or reason
             record["reviews"] = _others_reviews(record)
+
+    def cost(self, item: WorkItem) -> Cost | None:
+        """What its runs cost so far, or None before one of them has ended."""
+        file = self._file(item)
+        return cost_of(_read(file)["runs"]) if file.exists() else None
 
     # --- What becomes of its pull request -------------------------------------------------------
 
@@ -373,6 +379,7 @@ def _new(item: WorkItem) -> Record:
         "durationSeconds": None,
         "attempts": 0,
         "reworkRounds": 0,
+        "cost": None,
         "limitsHit": [],
         "stops": [],
         "runs": [],
@@ -448,6 +455,8 @@ def _actor(account: Account, role: str) -> dict[str, str]:
 def _sum_up(record: Record) -> None:
     # Neither the checks alone nor a choice of the next step is an attempt at the work.
     record["attempts"] = sum(run["stage"] not in (BASELINE, FOREMAN) for run in record["runs"])
+    cost = cost_of(record["runs"])
+    record["cost"] = cost.as_json() if cost else None
     if record["endedAt"] is not None:
         found, ended = (datetime.fromisoformat(record[at]) for at in ("foundAt", "endedAt"))
         record["durationSeconds"] = max(0, round((ended - found).total_seconds()))

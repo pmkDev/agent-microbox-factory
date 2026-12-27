@@ -11,38 +11,12 @@ import pytest
 from factories import EXAMPLES, SHOP, Start, attempts, leaves, looks_again
 from fake_amp import FakeAmp
 from fake_github import FakeGitHub
+from interface_client import Interface
 
 FOREVER = 1_000_000
 CHANGE = {"price.py": "price = 2\n"}
 
 type Json = dict[str, Any]
-
-
-class Interface:
-    """Asks at the socket, as the page does."""
-
-    def __init__(self, path: Path) -> None:
-        self.path = path
-
-    def ask(self, target: str, method: str = "GET") -> tuple[int, Any]:
-        connection = http.client.HTTPConnection("controller", timeout=30)
-        connection.sock = socket.socket(socket.AF_UNIX)
-        connection.sock.connect(str(self.path))
-        connection.request(method, target)
-        answer = connection.getresponse()
-        content = answer.read()
-        connection.close()
-        if answer.headers.get_content_type() == "application/json":
-            return answer.status, json.loads(content)
-        return answer.status, content
-
-    def overview(self) -> Json:
-        status, answer = self.ask("/v1/overview")
-        assert status == 200, answer
-        return answer
-
-    def items(self) -> list[Json]:
-        return self.overview()["workItems"] if self.path.exists() else []
 
 
 @pytest.fixture
@@ -72,7 +46,12 @@ def test_a_review_is_shown_from_its_run_to_its_result(
         {
             "name": "Example review factory",
             "repositories": ["acme/shop"],
-            "limits": {"workItemsAtOnce": 3, "workItemsPerDay": 10, "runsPerWorkItem": 10},
+            "limits": {
+                "workItemsAtOnce": 3,
+                "workItemsPerDay": 10,
+                "runsPerWorkItem": 10,
+                "dollarsPerWorkItem": None,
+            },
         }
     ]
     (item,) = overview["workItems"]

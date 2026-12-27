@@ -94,6 +94,7 @@ x-amp:
     workItemsAtOnce: 3
     workItemsPerDay: 10
     runsPerWorkItem: 10
+    dollarsPerWorkItem: 5
     reworkRounds: 2
   testPaths: ["tests/**", "packages/*/tests/**"]
   protectedPaths: ["deploy/**"]
@@ -104,6 +105,7 @@ x-amp:
 | `limits.workItemsAtOnce` | 3 | Work items that have a run at the same time. |
 | `limits.workItemsPerDay` | 10 | Work items started per UTC day. |
 | `limits.runsPerWorkItem` | 10 | Runs for one work item, retries and [the foreman's](controller.md#the-foreman) included, the baseline not. |
+| `limits.dollarsPerWorkItem` | no limit | What its runs may [cost](controller.md#cost), in US dollars, before no other one starts. |
 | `limits.reworkRounds` | 2 | Rounds of rework after a review. |
 | `testPaths` | none; required when a stage has a proof other than `none` | Where the target repositories keep their tests. |
 | `protectedPaths` | none | Files no patch may touch, in addition to those that are always protected: `.github/`, `.amp.toml`, `.microbox.toml`, lockfiles and dependency manifests. |
