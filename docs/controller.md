@@ -23,7 +23,7 @@ sequenceDiagram
 
 1. **It asks GitHub every minute** for the open pull requests of the factory's repositories. Nothing calls it, so it needs no open port.
 2. **A pull request with all labels of a trigger** gets one review for each commit. When several automations fit, the first by name gives the prompt. Whether a commit has been dealt with is on GitHub: it has a review by the App. So a restart repeats no review; only a run that was going on starts again.
-3. **The run gets** the commit's files without their history, and a task: the worker's prompt, its skills, the prompts of the stage and of the automation, the pull request's title and its patch. The author's description is left out. Claude Code starts in its safe mode, so it takes no hooks, instructions or tools from the pull request's files (`.claude/`, `CLAUDE.md`, `.mcp.json`), and ends when a run has cost $2. That limit is fixed for now.
+3. **The run gets** the commit's files without their history, and a task: the worker's prompt, its skills, the prompts of the stage and of the automation, the pull request's title and its patch. The author's description is left out. Claude Code starts in its safe mode and without the settings of a project, so it takes no hooks, settings, instructions or tools from the pull request's files (`.claude/`, `CLAUDE.md`, `.mcp.json`). A run ends when it has cost $2. That limit is fixed for now.
 4. **The run ends**, and the controller posts the findings, or why there are none. It does not repeat a run that failed.
 
 Every review is a comment. There is no code that approves, asks for changes or merges.
@@ -65,6 +65,7 @@ Its schema is [`findings.schema.json`](../packages/factory/src/factory/schemas/f
 
 You need:
 
+- **A factory directory** whose worker names an agent definition that your AMP has (`x-amp.agent`).
 - **AMP** in full mode on the same machine, [reachable](https://github.com/pmkDev/agent-microbox-platform/blob/main/docs/run-interface.md#reaching-it) on its loopback address.
 - **A GitHub App** ([ADR-0004](adr/0004-github-app-and-its-key.md)), installed in the target repositories, with the rights `Contents: read` and `Pull requests: write`. The controller asks for tokens with one of the two each, for one repository, also when the App has more.
 - **The App's private key** as a file that only you can read.
@@ -75,7 +76,7 @@ docker run --rm --name factory --network host \
   --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges \
   --user "$(id -u):$(id -g)" \
   --volume "$HOME/.config/factory/app-key.pem:/run/factory/app-key.pem:ro" \
-  --volume "$PWD/factories/review:/run/factory/directory:ro" \
+  --volume "<factory directory>:/run/factory/directory:ro" \
   factory run /run/factory/directory --app-id <id> --key-file /run/factory/app-key.pem
 ```
 

@@ -10,6 +10,16 @@ from typing import Any
 from factory.service import RefusedRequestError, Service, ServiceError
 
 LONGEST_TASK = 64 * 1024
+# It holds the task of every run since AMP's last start.
+_LARGEST_LIST = 200 * 1024 * 1024
+
+
+class UnansweredStartError(ServiceError):
+    """The run may have started all the same. Look for it before paying for another."""
+
+    def __init__(self, repository_id: str, cause: ServiceError) -> None:
+        super().__init__(str(cause))
+        self.repository_id = repository_id
 
 
 @dataclass(frozen=True)
@@ -39,14 +49,19 @@ class Amp:
         }
         try:
             return self._ask("POST", "/v1/runs", body=request)["run_id"]
-        except ServiceError as error:
-            if isinstance(error, RefusedRequestError) and error.status < 500:
+        except RefusedRequestError as error:
+            if error.status < 500:
                 raise
-            # It may have started without an answer that says so, and a second run costs money.
-            for run in self._ask("GET", "/v1/runs"):
-                if run["repository_id"] == repository:
-                    return run["run_id"]
-            raise
+            raise UnansweredStartError(repository, error) from error
+        except ServiceError as error:
+            raise UnansweredStartError(repository, error) from error
+
+    def run_on(self, repository_id: str) -> str | None:
+        """The run that got this handed-over repository, or None when there is none."""
+        for run in self._ask("GET", "/v1/runs", largest=_LARGEST_LIST):
+            if run["repository_id"] == repository_id:
+                return run["run_id"]
+        return None
 
     def run(self, run_id: str) -> Run:
         try:

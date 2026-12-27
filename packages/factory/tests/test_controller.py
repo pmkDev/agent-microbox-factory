@@ -186,7 +186,8 @@ def test_the_task_holds_the_factorys_prompts_and_the_patch_but_not_the_authors_r
 
     (prompt,) = seen
     assert prompt.startswith(
-        "-p --safe-mode --permission-mode bypassPermissions --max-budget-usd 2\n"
+        "-p --safe-mode --setting-sources user --permission-mode bypassPermissions "
+        "--max-budget-usd 2\n"
     )
     for expected in (
         "You review pull requests.",
@@ -358,6 +359,9 @@ def test_the_text_of_an_agent_stays_text(github: FakeGitHub, amp: FakeAmp, start
         "ghp_" + "dummysecret0000dummysecret0000",
         "ghs_4711_" + "eyJkdW1teSI6.eyJkdW1teSI6.dummy-secret-0000",
         "eyJkdW1teSI6" + ".eyJkdW1teSI6.dummy-secret-0000",
+        "github_" + "pat_dummysecret0000dummysecret0000",
+        "AKIA" + "DUMMYSECRET00000",
+        "AIza" + "dummy-secret-0000-dummy-secret-0000",
         "sk-proj-" + "dummy-secret-0000",
         "xoxb-" + "dummy-secret-0000",
         "sk-ant-" + "api03-dummy-secret-0000",
@@ -441,7 +445,7 @@ def test_trouble_on_github_costs_no_second_run_and_brings_no_second_review(
 def test_a_run_that_started_without_an_answer_is_found_again(
     github: FakeGitHub, amp: FakeAmp, start: Start
 ) -> None:
-    amp.lose_answer_to_start = True
+    amp.faults_after_start = 3
     assert "Must fix" in review_after(leaves(FINDING), github, amp, start)
     assert len(amp.runs) == 1
 
@@ -455,6 +459,28 @@ def test_what_a_service_says_cannot_steer_a_terminal_or_a_runner(
         controller.wait_until(lambda: "trying again" in controller.output())
     assert "\x1b" not in controller.output()
     assert r"a\x1b[2J\n::stop-commands::x; trying again" in controller.output()
+
+
+@pytest.mark.parametrize("status", [403, 422, 429, 500])
+def test_no_refusal_of_github_ends_a_review_before_its_run(
+    status: int, github: FakeGitHub, amp: FakeAmp, start: Start
+) -> None:
+    amp.agent = leaves()
+    refused: set[bytes] = set()
+
+    def trouble(request: Request) -> int | None:
+        """Each kind of token is refused once."""
+        if request.path.endswith("/access_tokens") and request.body not in refused:
+            refused.add(request.body)
+            return status
+        return None
+
+    github.trouble = trouble
+    pull = github.open_pull({"price.py": "price = 2\n"}, "ready-for-review")
+    with start() as controller:
+        controller.wait_until(lambda: pull.reviews)
+    assert len(refused) == 2
+    assert "No findings." in pull.reviews[0]["body"]
 
 
 def test_work_waits_while_amp_is_killed(github: FakeGitHub, amp: FakeAmp, start: Start) -> None:
@@ -635,11 +661,12 @@ def test_a_factory_that_asks_for_more_than_a_review_is_refused_with_every_reason
     first, *reasons = controller.output().splitlines()
     assert first == f"{EXAMPLES / 'bugfix'}: refused"
     assert "  factory.yaml: blueprint.stages: only one stage can be carried out yet" in reasons
-    assert "  factory.yaml: x-amp.limits: limits are not kept yet" in reasons
+    assert "  factory.yaml: x-amp.limits: is not kept yet" in reasons
     assert (
         "  automations/issue-released/automation.md: triggers.0.event: "
         "only pull_request_labeled can start work yet"
     ) in reasons
+    assert "  factory.yaml: x-amp.testPaths: is not kept yet" in reasons
     assert any("no proof can be judged yet" in reason for reason in reasons)
 
 

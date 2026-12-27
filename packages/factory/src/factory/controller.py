@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import NoReturn
 
-from factory.amp import Amp, Run
+from factory.amp import Amp, Run, UnansweredStartError
 from factory.findings import NoFindingsError, as_text, holds_credential, read_findings, shown
 from factory.github import GitHub, PullRequest, TooLargeError
 from factory.handover import bundle_commit
@@ -43,6 +43,8 @@ class Controller:
         self._amp = amp
         self._say = say
         self._in_work: dict[PullRequest, _WorkItem] = {}
+        # The repositories handed over for runs that may have started.
+        self._unanswered: dict[PullRequest, str] = {}
         # GitHub's list of reviews may not show a new one at once.
         self._done: set[PullRequest] = set()
 
@@ -78,9 +80,20 @@ class Controller:
         if self._github.is_reviewed(pull):
             self._done.add(pull)
             return
-        item = self._start(pull, prompt)
+        item = self._found(pull) or self._start(pull, prompt)
         if item is not None:
             self._in_work[pull] = item
+
+    def _found(self, pull: PullRequest) -> _WorkItem | None:
+        """The run whose start nobody confirmed, if AMP has it."""
+        if pull not in self._unanswered:
+            return None
+        run_id = self._amp.run_on(self._unanswered[pull])
+        del self._unanswered[pull]
+        if run_id is None:
+            return None
+        self._say(f"{pull}: found run {run_id}")
+        return _WorkItem(pull, run_id=run_id)
 
     def _start(self, pull: PullRequest, prompt: str) -> _WorkItem | None:
         try:
@@ -92,17 +105,20 @@ class Controller:
         task = self._plan.task(pull, prompt, patch)
         if task is None:
             return self._without_run(pull, "the patch is too large for one task")
-        try:
-            with tempfile.TemporaryDirectory(prefix="factory-") as scratch:
-                url = f"{self._github_url}/{pull.repository}.git"
-                token = self._github.fetch_token(pull.repository)
-                bundle = bundle_commit(url, token, pull.commit, Path(scratch))
+        with tempfile.TemporaryDirectory(prefix="factory-") as scratch:
+            url = f"{self._github_url}/{pull.repository}.git"
+            token = self._github.fetch_token(pull.repository)
+            bundle = bundle_commit(url, token, pull.commit, Path(scratch))
+            try:
                 run_id = self._amp.start(self._plan.agent, pull.commit, bundle, task)
-        except RefusedRequestError as error:
-            # AMP forgets what was handed over when it restarts, and a killed AMP answers 503.
-            if error.status >= 500 or error.code == "unknown_repository":
+            except UnansweredStartError as error:
+                self._unanswered[pull] = error.repository_id
                 raise
-            return self._without_run(pull, str(error))
+            except RefusedRequestError as error:
+                # AMP forgets what was handed over when it restarts; a killed AMP answers 503.
+                if error.status >= 500 or error.code == "unknown_repository":
+                    raise
+                return self._without_run(pull, str(error))
         self._say(f"{pull}: started run {run_id}")
         return _WorkItem(pull, run_id=run_id)
 

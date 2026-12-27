@@ -74,9 +74,11 @@ def _claude(prompt: str) -> str:
     """The command that gives Claude Code this prompt, on its standard input."""
     # The text cannot hold its own hash, so it cannot end itself.
     end = f"PROMPT_{hashlib.sha256(prompt.encode()).hexdigest()}"
-    # The files are the author's: safe mode keeps Claude Code from taking hooks, instructions and
-    # tools from them (.claude/, CLAUDE.md, .mcp.json).
-    command = ["claude", "-p", "--safe-mode", "--permission-mode", "bypassPermissions"]
+    # The files are the author's, and Claude Code would take orders from them. Safe mode leaves out
+    # hooks, CLAUDE.md, skills and MCP servers, but not .claude/settings.json, which can name a
+    # program to run or another address for the model. The setting sources leave that out.
+    command = ["claude", "-p", "--safe-mode", "--setting-sources", "user"]
+    command += ["--permission-mode", "bypassPermissions"]
     command += ["--max-budget-usd", str(_BUDGET)]
     return f"{shlex.join(command)} <<'{end}'\n{prompt}\n{end}\n"
 
@@ -129,8 +131,8 @@ def _not_yet(parts: Parts) -> Iterator[Problem]:
     for name, worker in parts.workers.items():
         if name not in staffed:
             yield Problem(worker.file, "", "a foreman without a stage is not asked yet")
-    if "limits" in parts.factory.get(EXTENSION, {}):
-        yield Problem(FACTORY_FILE, f"{EXTENSION}.limits", "limits are not kept yet")
+    for part in parts.factory.get(EXTENSION, {}):
+        yield Problem(FACTORY_FILE, f"{EXTENSION}.{part}", "is not kept yet")
     enabled = [a for a in parts.automations.values() if a.head.get("enabled", True)]
     if not enabled:
         yield Problem("automations/", "", "there is none that is enabled, so nothing would start")

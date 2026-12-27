@@ -42,8 +42,8 @@ class FakeAmp:
     models: dict[str, Any] = field(default_factory=lambda: {"value": ["claude-opus-5-5"]})
     # A test puts in here the status and code that the start of a run is refused with.
     refusal: tuple[int, str] | None = None
-    # The next run starts, but the caller gets an error instead of its id.
-    lose_answer_to_start: bool = False
+    # The next run starts, but this often the caller gets an error instead of its id or of the list.
+    faults_after_start: int = 0
     agents: tuple[str, ...] = ("claude-judging",)
     runs: dict[str, Run] = field(default_factory=dict[str, Run])
     received: list[bytes] = field(default_factory=list[bytes])
@@ -76,6 +76,8 @@ class FakeAmp:
         if (method, path) == ("POST", "/v1/runs"):
             return self._start(json.loads(body))
         if (method, path) == ("GET", "/v1/runs"):
+            if self.faults_after_start:
+                return self._fault()
             return 200, [
                 {"run_id": name, "repository_id": run.request["repository_id"]}
                 for name, run in self.runs.items()
@@ -102,10 +104,13 @@ class FakeAmp:
         self.runs[run_id] = Run(
             request, patch, self.still_running, self.status, self.error, self.models
         )
-        if self.lose_answer_to_start:
-            self.lose_answer_to_start = False
-            return 500, {"error": "a fault in the service", "code": "service_error"}
+        if self.faults_after_start:
+            return self._fault()
         return 202, {"run_id": run_id, "status": "running"}
+
+    def _fault(self) -> tuple[int, Any]:
+        self.faults_after_start -= 1
+        return 500, {"error": "a fault in the service", "code": "service_error"}
 
     def _work(self, bundle: bytes, commit: str, task: str) -> str:
         with tempfile.TemporaryDirectory() as scratch:

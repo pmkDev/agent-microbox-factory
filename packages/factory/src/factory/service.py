@@ -60,6 +60,7 @@ class Service:
         body: Any = None,
         file: Path | None = None,
         headers: Mapping[str, str] | None = None,
+        largest: int = _LARGEST_ANSWER,
     ) -> bytes:
         """The body of a successful answer."""
         sent = {"User-Agent": "agent-microbox-factory", **(headers or {})}
@@ -67,14 +68,15 @@ class Service:
         if data is not None:
             sent["Content-Type"] = "application/json"
         if file is None:
-            return self._send(urllib.request.Request(self.url + path, data, sent, method=method))  # noqa: S310
+            request = urllib.request.Request(self.url + path, data, sent, method=method)  # noqa: S310
+            return self._send(request, largest)
         sent |= {
             "Content-Type": "application/octet-stream",
             "Content-Length": str(file.stat().st_size),
         }
         with file.open("rb") as content:
             request = urllib.request.Request(self.url + path, content, sent, method=method)  # noqa: S310
-            return self._send(request)
+            return self._send(request, largest)
 
     def ask_json(self, method: str, path: str, **options: Any) -> Any:
         answer = self.ask(method, path, **options)
@@ -83,19 +85,19 @@ class Service:
         except ValueError as error:
             raise ServiceError(f"{self.name} answered something that is not JSON") from error
 
-    def _send(self, request: urllib.request.Request) -> bytes:
+    def _send(self, request: urllib.request.Request, largest: int) -> bytes:
         proxies = urllib.request.ProxyHandler(None if self.through_proxy else {})
         opener = urllib.request.build_opener(proxies, _NoRedirects)
         try:
             with opener.open(request, timeout=_TIMEOUT) as answer:
-                content = answer.read(_LARGEST_ANSWER + 1)
+                content = answer.read(largest + 1)
         except urllib.error.HTTPError as error:
             raise self._refusal(error) from error
         except (OSError, http.client.HTTPException) as error:
             reason = getattr(error, "reason", None) or error or type(error).__name__
             raise ServiceError(f"{self.name} cannot be reached: {reason}") from error
-        if len(content) > _LARGEST_ANSWER:
-            raise AnswerTooLargeError(f"{self.name} answered more than {_LARGEST_ANSWER} bytes")
+        if len(content) > largest:
+            raise AnswerTooLargeError(f"{self.name} answered more than {largest} bytes")
         return content
 
     def _refusal(self, error: urllib.error.HTTPError) -> RefusedRequestError:
