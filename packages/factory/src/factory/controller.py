@@ -338,9 +338,11 @@ class Controller:
         with tempfile.TemporaryDirectory(prefix="factory-") as scratch:
             url = f"{self._github_url}/{item.repository}.git"
             token = self._github.fetch_token(item.repository)
-            bundle = bundle_commit(url, token, item.commit, Path(scratch))
+            # An issue's run starts from what is on the default branch: people let that in.
+            trusted = item.kind == "issue"
+            bundle = bundle_commit(url, token, item.commit, Path(scratch), configs=trusted)
             try:
-                repository_id = self._amp.hand_over(bundle)
+                repository_id = self._amp.hand_over(bundle.file)
             except RefusedRequestError as error:
                 self._refused(item, error)
                 return
@@ -361,7 +363,7 @@ class Controller:
         self._keep(item)
         self._records.run(item, attempt)
         try:
-            attempt.run_id = self._amp.start(plan.agent, item.commit, repository_id, task)
+            attempt.run_id = self._amp.start(plan.agent, bundle.commit, repository_id, task)
         except UnansweredStartError:
             raise
         except RefusedRequestError as error:

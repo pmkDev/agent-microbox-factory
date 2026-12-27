@@ -159,7 +159,7 @@ def test_the_task_holds_the_factorys_prompts_and_the_patch_but_not_the_authors_r
     (prompt,) = seen
     assert prompt.startswith(
         "-p --safe-mode --setting-sources user --permission-mode bypassPermissions "
-        "--max-budget-usd 2\n"
+        "--max-budget-usd 2 --tools Read,Grep,Glob,Write\n"
     )
     for expected in (
         "You review pull requests.",
@@ -190,6 +190,42 @@ def test_the_run_gets_the_files_of_the_commit(
     with start() as controller:
         controller.wait_until(lambda: pull.reviews)
     assert files == {"price.py": "price = 2\n"}
+
+
+def test_a_review_runs_nothing_that_the_author_wrote(
+    github: FakeGitHub, amp: FakeAmp, start: Start
+) -> None:
+    """AMP would install the packages that `.amp.toml` names, with their scripts, and run its
+    checks. `.microbox.toml` configures the box. Neither reaches AMP."""
+    files: set[str] = set()
+
+    def agent(folder: Path, task: str) -> None:
+        files.update(
+            str(f.relative_to(folder)) for f in folder.rglob("*") if ".git/" not in f"{f}/"
+        )
+        leaves(FINDING)(folder, task)
+
+    amp.agent = agent
+    lockfiles = 'lockfiles = ["web/package-lock.json"]\n'
+    pull = github.open_pull(
+        {
+            ".amp.toml": lockfiles,
+            ".microbox.toml": "[hooks]\n",
+            "web/.amp.toml": lockfiles,
+            "web/package-lock.json": "{}\n",
+            "bin/a file\twith ünusual name": "x\n",
+        },
+        "ready-for-review",
+    )
+    with start() as controller:
+        controller.wait_until(lambda: pull.reviews)
+    (review,) = pull.reviews
+    assert review["commit_id"] == pull.head
+    assert FINDING["problem"] in review["body"]
+    names = {"price.py", "web", "web/.amp.toml", "web/package-lock.json"}
+    assert files == {*names, "bin", "bin/a file\twith ünusual name"}
+    (task,) = amp.tasks()
+    assert lockfiles.strip() in task
 
 
 def test_a_patch_that_is_too_large_for_a_task_starts_no_run_and_the_review_says_so(

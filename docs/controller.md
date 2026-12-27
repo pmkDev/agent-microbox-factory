@@ -2,7 +2,7 @@
 
 The controller is the program that carries out a factory: it finds work on GitHub, has it done by [AMP](https://github.com/pmkDev/agent-microbox-platform) and says on GitHub what came of it. It runs as one container next to AMP.
 
-**A review can be forged by the author of the pull request.** When its `.amp.toml` names lockfiles, AMP installs the packages in the reviewer's box, and an install script there can write the findings ([#27](https://github.com/pmkDev/agent-microbox-factory/issues/27)). It gets no credential and no way out of the box.
+**A review is a text by an agent, not a check.** Nothing that the author of the pull request wrote runs while it is made ([below](#what-an-author-can-do)), but what the author wrote is what the agent reads, and it can be talked into missing something.
 
 **So far it can carry out a review factory, for trying it out.** On an issue it can start a run too, but not use its patch yet ([#8](https://github.com/pmkDev/agent-microbox-factory/issues/8)).
 
@@ -26,7 +26,7 @@ sequenceDiagram
 
 1. **It asks GitHub every minute** for the open pull requests and issues of the factories' repositories. Nothing calls it, so it needs no open port.
 2. **A label starts work when somebody with write access set it** ([below](#release)). Each commit of a released pull request gets one review. When several automations of a factory fit, the first by name gives the prompt.
-3. **The run gets** the commit's files without their history, and a task: the worker's prompt, its skills, the prompts of the stage and of the automation, the pull request's title and its patch. The author's description is left out. For an issue it is the issue's title, its text and the comments of people with write access, on the newest commit of the default branch. Claude Code starts in its safe mode and without the settings of a project, so it takes no hooks, settings, instructions or tools from the pull request's files (`.claude/`, `CLAUDE.md`, `.mcp.json`). A run ends when it has cost $2. That limit is fixed.
+3. **The run gets** the commit's files without their history, and a task: the worker's prompt, its skills, the prompts of the stage and of the automation, the pull request's title and its patch. The author's description is left out. For an issue it is the issue's title, its text and the comments of people with write access, on the newest commit of the default branch. Claude Code starts in its safe mode and without the settings of a project, so it takes no hooks, settings, instructions or tools from the pull request's files (`.claude/`, `CLAUDE.md`, `.mcp.json`). A reviewer can read and search the files and write its findings, but start no program. A run ends when it has cost $2. That limit is fixed.
 4. **The run ends**, and the controller posts the findings, or why there are none. It does not repeat a run that failed; a new release does.
 
 Every review is a comment. There is no code that approves, asks for changes or merges.
@@ -60,6 +60,17 @@ The label is the release: it says that the work may cost money. The controller a
 **A new release** is to remove the label and set it again. It also starts work again that has ended, for example a review of a commit that has one.
 
 **Which commit of a stranger was released:** GitHub does not tell when a commit arrived. So the controller takes the newest one if nothing at all has happened to the pull request since the label, and remembers it. When it first looks after something has happened, it asks for a new release rather than guess. One gap is left: GitHub's times are whole seconds, so a push in the very second of the label is not noticed. The review names its commit.
+
+## What an author can do
+
+A program that runs in the reviewer's box can write the findings. So for a review none runs that the author of the pull request wrote ([ADR-0006](adr/0006-a-reviewer-only-reads.md)):
+
+- **AMP installs nothing and runs no checks.** It gets the commit's files without `.amp.toml` and `.microbox.toml` at the root. For a commit that has one of them the controller makes another one, whose id AMP shows as the run's start commit. A change to these files is in the patch that the reviewer reads.
+- **The reviewer starts no program**, no test and no git either: Claude Code gets the tools `Read`, `Grep`, `Glob` and `Write` only. The price is that it cannot try out what it suspects. Tests are the work of the repository's CI.
+
+This holds for every pull request, whoever opened it. It does not hold for a worker with the agent `scripted`, whose task is a program of the factory's own: what that starts is up to its author.
+
+What remains is the text: a title, a patch or a file can try to talk the reviewer into a mild judgement. A run on an issue starts from the default branch, with that branch's `.amp.toml` and all tools.
 
 ## Limits
 
