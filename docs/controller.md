@@ -50,7 +50,7 @@ When GitHub or AMP does not answer, is overloaded or, in AMP's case, was killed,
 
 An issue with `bug` and `ready-for-agent` gets a test that provably fails because of the bug, or a question ([ADR-0003](adr/0003-proof-of-a-bug-fix.md)). It works on the newest commit of the default branch, in two runs:
 
-1. **The baseline:** the checks in the repository's `.amp.toml`, before anything is changed. AMP's agent `scripted` triggers them, so no model is asked. All have to pass. The result is kept for the commit and serves every issue there. When a check failed, a later release lets them run again.
+1. **The baseline:** the checks in the repository's `.amp.toml`, before anything is changed. AMP's agent `scripted` triggers them, so no model is asked. All have to pass, and what they print has to stay under 10 MiB in all. The result is kept for the commit and serves every issue there. When it stops the work, a later release lets them run again.
 2. **The reproduction:** the worker gets the issue's title, its text and the comments of people with write access, as they were when the work began. It writes one test and says what came of it in a [file](#the-reproduction-file). AMP runs the checks again, with its patch.
 
 The controller itself judges the proof. All of this has to hold:

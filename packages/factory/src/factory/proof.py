@@ -93,12 +93,21 @@ def has_ended(check: Check) -> bool:
     return check.result in ("passed", "failed")
 
 
-def broken_baseline(checks: Sequence[Check], outputs: Mapping[str, str]) -> str | None:
-    """Why nothing can be proven on a commit whose checks came to this, or None when all passed."""
+def broken_baseline(checks: Sequence[Check], outputs: Mapping[str, str] | None) -> str | None:
+    """Why nothing can be proven on a commit whose checks came to this, or None when all passed.
+
+    The outputs are None when they are too large to be read. Then those of the next run would be,
+    too, and that one costs money.
+    """
     if not checks:
         return (
             "This repository has no checks in its `.amp.toml`. Without them nothing shows that a "
             "test fails because of the bug, so a bugfix factory cannot work here."
+        )
+    if outputs is None:
+        return (
+            "What the repository's checks printed is too large to be read, so it could not show "
+            f"that a test fails because of the bug.\n\n{_shown_checks(checks, [], {})}"
         )
     wrong = [check for check in checks if check.result != "passed"]
     if not wrong:
