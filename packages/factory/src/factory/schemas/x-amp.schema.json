@@ -1,0 +1,120 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "x-amp, the factory's extension of the Open Factory Spec 0.2.0",
+  "description": "What the Open Factory Spec leaves to the runtime or has no field for (docs/factory-format.md). One definition per place.",
+  "$defs": {
+    "factory": {
+      "description": "x-amp at the top of factory.yaml.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "limits": {
+          "description": "How much this factory may do. The operator's limits hold over these.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "workItemsAtOnce": { "type": "integer", "minimum": 1, "default": 3 },
+            "workItemsPerDay": {
+              "description": "A day is a UTC day.",
+              "type": "integer",
+              "minimum": 1,
+              "default": 10
+            },
+            "runsPerWorkItem": {
+              "description": "Retries count, the baseline does not.",
+              "type": "integer",
+              "minimum": 1,
+              "default": 10
+            },
+            "reworkRounds": { "type": "integer", "minimum": 0, "default": 2 }
+          }
+        },
+        "testPaths": {
+          "description": "Where the target repositories keep their tests.",
+          "$ref": "#/$defs/paths"
+        },
+        "protectedPaths": {
+          "description": "Files a patch may not touch, in addition to those that are always protected.",
+          "$ref": "#/$defs/paths"
+        }
+      }
+    },
+    "stage": {
+      "description": "x-amp at a stage of the blueprint.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["proof"],
+      "properties": {
+        "proof": {
+          "description": "What the controller has to find proven before the stage counts as done.",
+          "enum": ["reproduced", "fixed", "none"]
+        }
+      }
+    },
+    "worker": {
+      "description": "x-amp in the frontmatter of a worker.md.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["agent"],
+      "properties": {
+        "agent": {
+          "description": "The name of the AMP agent definition this worker runs as.",
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]*$",
+          "not": { "pattern": "\\s" }
+        }
+      }
+    },
+    "filter": {
+      "description": "The filter of a trigger. The Open Factory Spec leaves its keys to the runtime.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "repos": {
+          "description": "Repositories of factory.yaml, as owner/name. Without it, all of them.",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "type": "string" }
+        },
+        "labels": {
+          "description": "The labels that must all be set.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["all"],
+          "properties": {
+            "all": {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": { "type": "string", "pattern": "\\S" }
+            }
+          }
+        }
+      }
+    },
+    "skill": {
+      "description": "The frontmatter of a SKILL.md: the fields of the Agent Skills format that say something about the skill and ask nothing of the runtime.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "description"],
+      "properties": {
+        "name": { "type": "string", "pattern": "\\S" },
+        "description": { "type": "string", "pattern": "\\S" },
+        "license": { "type": "string" },
+        "metadata": { "type": "object" }
+      }
+    },
+    "paths": {
+      "description": "Glob patterns from the root of a target repository: * and ** only, and not everything.",
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "\\S",
+        "not": { "pattern": "^/|[\\\\!?\\[\\]{}\\x00-\\x1f]|(^|/)\\.\\.?(/|$)|/$|//|[^/]\\*\\*|\\*\\*[^/]|^\\*\\*(/\\*\\*)*(/\\*)?(/\\*\\*)*$" }
+      }
+    }
+  }
+}

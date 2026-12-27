@@ -2,8 +2,29 @@
 
 Turns released GitHub issues into reviewed pull requests with a proof. The runs of the coding agents are executed by [AMP](https://github.com/pmkDev/agent-microbox-platform), each in a microVM of [agent-microbox](https://github.com/pmkDev/agent-microbox).
 
-**Status:** nothing works yet. The first version has a review factory and a bugfix factory; what they do and why is in the [spec](https://github.com/pmkDev/agent-microbox-factory/issues/1).
+**Status:** in development. So far one command works: it checks a factory directory. The first version will have a review factory and a bugfix factory; what they do and why is in the [spec](docs/spec/review-and-bugfix-factory.md).
+
+## Check a factory directory
+
+A factory is a directory of reviewed files in the format of the [Open Factory Spec](https://github.com/warpdotdev/open-factory-spec) 0.2.0. The command says whether the factory can use it, and starts nothing. It needs [uv](https://docs.astral.sh/uv/).
+
+```console
+$ uv run --locked factory check packages/factory/tests/examples/bugfix
+packages/factory/tests/examples/bugfix: accepted
+  name: Example bugfix factory
+  repositories: acme/shop
+  foreman: foreman
+  workers: foreman, implementer
+  stages: reproduce (proof: reproduced), fix (proof: fixed), review (proof: none), rework (proof: fixed)
+  automations: issue-released
+```
+
+What a directory may hold is in [docs/factory-format.md](docs/factory-format.md).
+
+## Contributing
+
+[AGENTS.md](AGENTS.md) has the rules and commands, [GLOSSARY.md](GLOSSARY.md) the terms, [docs/adr/](docs/adr/) the decisions.
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). The schemas in `packages/factory/src/factory/schemas/open-factory-spec/` are Warp's, under the [MIT license](packages/factory/src/factory/schemas/open-factory-spec/LICENSE) next to them.

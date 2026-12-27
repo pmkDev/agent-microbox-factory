@@ -1,0 +1,24 @@
+# Glossary
+
+Terms from AMP (run, run interface, run log, factory state, check, agent definition, repository config, start commit, upstream, mock model, scripted agent) keep the meaning they have in [AMP's GLOSSARY.md](https://github.com/pmkDev/agent-microbox-platform/blob/main/GLOSSARY.md), and terms from agent-microbox (box, placeholder, denial) the one in [agent-microbox's](https://github.com/pmkDev/agent-microbox/blob/main/GLOSSARY.md).
+
+| Term | Meaning | Avoid |
+|---|---|---|
+| **Factory** | A directory in the Open Factory Spec format that turns one kind of work item into one kind of result ([docs/factory-format.md](docs/factory-format.md)). | pipeline, workflow |
+| **Work item** | What a factory works on: an issue for the bugfix factory, a pull request at one commit for the review factory. | job, task (the text a run gets) |
+| **Controller** | The program that carries out what the factories describe. The only part with rights. | orchestrator |
+| **Foreman** | The agent that chooses the next step. Its proposal is input to the controller, never a command. | orchestrator, manager |
+| **Worker** | An agent with one role, such as implementer or reviewer. The foreman is one too. | bot |
+| **Blueprint** | The stages of a factory and the ways between them, in `factory.yaml`. | workflow |
+| **Stage** | One step of a blueprint, done by one worker. | phase |
+| **Automation** | The file that says which event on GitHub starts the blueprint. | |
+| **Proof** | Facts about runs that the controller checks itself before a stage counts as done. | |
+| **Release** | The label by which a person with the right to do so allows the work, and with it its cost. | trigger |
+| **Baseline** | The checks of the target repository on the start commit, before anything is changed. They must pass, or a later failure proves nothing. | |
+| **Rework** | A new fix after a review with must-fix findings. | retry (the same stage again after it failed) |
+| **Evidence record** | The file that ties together all that happened to one work item. | audit log |
+| **Target repository** | A repository that a factory works on, named in its `factory.yaml`. | |
+| **Test path** | A place in a target repository where its tests are. A reproduction touches nothing else, a fix never touches it. | |
+| **Protected path** | A file that no patch of an agent may touch. A person has to take over. | |
+| **Operator** | Who runs the factory, with their own access to GitHub and AMP. The operator's limits hold over a factory's. | admin |
+| **Page** | The read-only web page that shows factories, runs and the state of AMP. | dashboard (Grafana's) |
