@@ -103,7 +103,7 @@ x-amp:
 |---|---|---|
 | `limits.workItemsAtOnce` | 3 | Work items that have a run at the same time. |
 | `limits.workItemsPerDay` | 10 | Work items started per UTC day. |
-| `limits.runsPerWorkItem` | 10 | Runs for one work item, retries included, the baseline not. |
+| `limits.runsPerWorkItem` | 10 | Runs for one work item, retries and [the foreman's](controller.md#the-foreman) included, the baseline not. |
 | `limits.reworkRounds` | 2 | Rounds of rework after a review. |
 | `testPaths` | none; required when a stage has a proof other than `none` | Where the target repositories keep their tests. |
 | `protectedPaths` | none | Files no patch may touch, in addition to those that are always protected: `.github/`, `.amp.toml`, `.microbox.toml`, lockfiles and dependency manifests. |
@@ -142,7 +142,8 @@ A run of AMP is a shell command. For `scripted`, AMP's definition without a mode
 
 `factory run` ([docs/controller.md](controller.md)) refuses a directory with more than this, and names the part:
 
-- one stage with `to: end`, without `inputs` and `outputs`. Its proof is `none` for a review of pull requests, and `reproduced` for a [test that reproduces a bug](controller.md#reproducing-a-bug);
-- one worker, the foreman, who works on that stage;
+- for a review of pull requests, one stage with the proof `none` and `to: end`, and one worker, the foreman, who works on it;
+- for a [test that reproduces a bug](controller.md#reproducing-a-bug), one or more stages with the proof `reproduced`. Exactly one of them can be the first. Where a stage has several ways on, [the foreman chooses](controller.md#the-foreman), so another worker has to work on that stage. A single way has no condition: `to: <stage>`, not a list. No stage can be called `baseline`, the name of the controller's own first run;
+- no `inputs` and `outputs` of a stage;
 - triggers with the events `pull_request_labeled` and `pull_request_opened` for the proof `none`, and `issue_labeled` for `reproduced`. The labels of the latter must hold `ready-for-agent`, which the controller replaces by those that say how it stands with the issue;
 - `x-amp` at the top of `factory.yaml` without `limits.reworkRounds`, and with paths only for the proof `reproduced`.

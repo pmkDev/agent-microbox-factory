@@ -10,7 +10,8 @@ Terms from AMP (run, run interface, run log, factory state, check, agent definit
 | **Foreman** | The agent that chooses the next step. Its proposal is input to the controller, never a command. | orchestrator, manager |
 | **Worker** | An agent with one role, such as implementer or reviewer. The foreman is one too. | bot |
 | **Blueprint** | The stages of a factory and the ways between them, in `factory.yaml`. | workflow |
-| **Stage** | One step of a blueprint, done by one worker. | phase |
+| **Stage** | One part of a blueprint, done by one worker. | phase |
+| **Step** | What the foreman can propose: a stage, the end, a question to a person, or giving up. The controller says which of them are allowed now ([docs/controller.md](docs/controller.md#the-foreman)). | action |
 | **Automation** | The file that says which event on GitHub starts the blueprint. | |
 | **Proof** | Facts about runs that the controller checks itself before a stage counts as done. | |
 | **Findings** | What a reviewer says about a pull request, each with file, line, problem, consequence and whether it must be fixed. They leave the box in one file, `.factory/findings.json` ([docs/controller.md](docs/controller.md)). | comments, issues |

@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "The next step that a foreman proposes, version 1",
+  "description": "What a foreman leaves in .factory/step.json (docs/controller.md).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "decision", "reason"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "decision": {
+      "description": "stage: start a run at one of the stages that are offered. end: the work is done, if that is offered. ask: a person has to answer a question first. give_up: a person has to take over.",
+      "enum": ["stage", "end", "ask", "give_up"]
+    },
+    "stage": {
+      "description": "Only with the decision stage: the name of the stage, as it is offered.",
+      "type": "string",
+      "maxLength": 200
+    },
+    "task": {
+      "description": "Only with the decision stage: what the worker is to do in this run, and what it has to know of the earlier ones.",
+      "type": "string",
+      "pattern": "\\S",
+      "maxLength": 6000
+    },
+    "question": {
+      "description": "Only with the decision ask: one concrete question to the people on the issue, whose answer would help most.",
+      "type": "string",
+      "pattern": "\\S",
+      "maxLength": 1200
+    },
+    "reason": {
+      "description": "Why this step and no other. People read it.",
+      "type": "string",
+      "pattern": "\\S",
+      "maxLength": 2000
+    }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "decision": { "const": "stage" } } },
+      "then": { "required": ["stage", "task"] },
+      "else": { "properties": { "stage": { "not": {} }, "task": { "not": {} } } }
+    },
+    {
+      "if": { "properties": { "decision": { "const": "ask" } } },
+      "then": { "required": ["question"] },
+      "else": { "properties": { "question": { "not": {} } } }
+    }
+  ]
+}
