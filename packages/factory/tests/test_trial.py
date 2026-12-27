@@ -211,6 +211,13 @@ def test_a_start_without_an_answer_is_found_again(amp: FakeAmp, trial: Trial) ->
     assert len(amp.runs) == 1
 
 
+def test_a_start_that_is_never_answered_is_reported(amp: FakeAmp, trial: Trial) -> None:
+    amp.agent, amp.faults_after_start = finds(), 1000
+    code, out, err = trial()
+    assert (code, len(amp.runs)) == (1, 1)
+    assert "a run may go on" in out + err
+
+
 def test_a_run_survives_that_amp_is_silent_for_a_moment(
     amp: FakeAmp, trial: Trial, monkeypatch: pytest.MonkeyPatch
 ) -> None:

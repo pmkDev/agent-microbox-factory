@@ -97,6 +97,16 @@ def git(folder: Path, *arguments: str, stdin: bytes | None = None) -> str:
     return done.stdout.decode()
 
 
+_LINKS = ("repository", "item", "closingIssuesReferences")
+
+
+def _hide(answer: Any, path: list[str | int]) -> None:
+    *parents, last = path
+    for key in parents:
+        answer = answer[key]
+    answer[last] = None
+
+
 class FakeGitHub:
     """One repository, `acme/shop`, in which one App is installed."""
 
@@ -118,8 +128,8 @@ class FakeGitHub:
         self.redirect_to = ""
         # The next review is accepted, but the controller never hears of it.
         self.lose_answer_to_review = False
-        # GraphQL does not say which issues a pull request closes.
-        self.hides_links = False
+        # What GraphQL hides below the issues that a pull request closes, as the path to it.
+        self.hidden_path: list[str | int] | None = None
 
         key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
         self.key = key.private_bytes(
@@ -386,13 +396,16 @@ class FakeGitHub:
             assert isinstance(item, Pull)
             linked = [self._linked(number, rights) for number in item.closes]
             found = _item({"body": item.text, "closingIssuesReferences": {"nodes": linked}})
-            if self.hides_links:
-                found["data"]["repository"]["item"]["closingIssuesReferences"] = None
-            hidden = {"type": "FORBIDDEN", "message": "Resource not accessible by integration"}
-            return 200, {
-                **found,
-                **({"errors": [hidden]} if None in linked or self.hides_links else {}),
-            }
+            paths = [["nodes", i] for i, issue in enumerate(linked) if issue is None]
+            if self.hidden_path is not None:
+                paths.append(self.hidden_path)
+                _hide(found, ["data", *_LINKS, *self.hidden_path])
+            message = "Resource not accessible by integration"
+            errors = [
+                {"type": "FORBIDDEN", "path": [*_LINKS, *path], "message": message}
+                for path in paths
+            ]
+            return 200, {**found, **({"errors": errors} if errors else {})}
         node: dict[str, Any] = {
             "title": item.title,
             "body": item.text,

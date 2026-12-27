@@ -233,7 +233,7 @@ def test_an_issue_that_a_stranger_changed_after_the_release_is_left_out(
         controller.wait_until(lambda: pull.reviews)
     (task,) = amp.tasks()
     assert ("Say that all is well." in task) == is_given
-    assert ("Left out: somebody without write access changed it" in task) != is_given
+    assert ("Left out: somebody without write access opened or changed it" in task) != is_given
 
 
 def test_a_stranger_who_names_another_issue_after_the_release_needs_a_new_one(
@@ -275,17 +275,18 @@ def test_an_issue_that_github_hides_does_not_hold_up_the_review(
     assert len(amp.runs) == 1
 
 
-def test_a_review_waits_while_github_does_not_name_the_issues(
-    github: FakeGitHub, amp: FakeAmp, start: Start, review: Path
+@pytest.mark.parametrize("path", [[], ["nodes", 0, "lastEditedAt"]], ids=["all", "an edit"])
+def test_a_review_waits_while_github_hides_what_it_must_know_of_the_issues(
+    path: list[str | int], github: FakeGitHub, amp: FakeAmp, start: Start, review: Path
 ) -> None:
     amp.agent = leaves()
-    pull = github.open_pull(CHANGE, **OWN)
-    github.hides_links = True
+    pull = github.open_pull(CHANGE, closes=[github.open_issue().number], **OWN)
+    github.hidden_path = path
     with start(review) as controller:
-        controller.wait_until(lambda: "does not say which issues" in controller.output())
+        controller.wait_until(lambda: "Resource not accessible" in controller.output())
         looks_again(github, controller)
         assert amp.runs == {}
-        github.hides_links = False
+        github.hidden_path = None
         controller.wait_until(lambda: pull.reviews)
 
 

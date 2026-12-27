@@ -407,7 +407,7 @@ class Controller:
         issues = self._github.linked_issues(candidate.subject)
         if issues is None:
             return None
-        gone = "Left out: somebody without write access changed it after the release."
+        gone = "Left out: somebody without write access opened or changed it after the release."
 
         def is_changed(issue: LinkedIssue) -> bool:
             return any(

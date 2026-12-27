@@ -301,19 +301,18 @@ class GitHub:
         headers = _headers(self._token(pull.repository, _LINKED))
         try:
             node = self._query(body, headers, partly=True)["repository"]["item"]
-            linked: list[Any] = list(node["closingIssuesReferences"]["nodes"])
-        except TypeError as error:  # one of them is null
+            text = node["body"]
+            issues = [
+                LinkedIssue(issue["number"], issue["title"], issue["body"], _changes(issue))
+                for issue in node["closingIssuesReferences"]["nodes"]
+                # GitHub leaves an issue empty that the token has no right to.
+                if issue and issue["repository"]["nameWithOwner"].lower() == pull.repository.lower()
+            ]
+        except (KeyError, TypeError) as error:  # one of them is missing or null
             raise ServiceError(
                 "GitHub does not say which issues the pull request closes"
             ) from error
-        if node["body"] != pull.text:
-            return None
-        return [
-            LinkedIssue(issue["number"], issue["title"], issue["body"], _changes(issue))
-            for issue in linked
-            # GitHub leaves an issue empty that the token has no right to.
-            if issue and issue["repository"]["nameWithOwner"].lower() == pull.repository.lower()
-        ]
+        return issues if text == pull.text else None
 
     def file(self, repository: str, name: str, branch: str) -> str | None:
         """This file on this branch, or None when there is none."""
@@ -430,11 +429,11 @@ class GitHub:
     def _query(
         self, body: dict[str, Any], headers: Mapping[str, str], *, partly: bool = False
     ) -> Any:
-        """The data. With `partly`, also when GitHub hides parts of it from this App."""
+        """The data. With `partly`, also when GitHub hides a linked issue from this App."""
         answer = self._graphql.ask_json("POST", "/graphql", body=body, headers=headers)
         errors: list[dict[str, Any]] = answer.get("errors") or []
         for error in errors:
-            if not (partly and error.get("type") in _HIDDEN):
+            if not (partly and _is_hidden_issue(error)):
                 raise ServiceError(f"GitHub answered: {error.get('message')}")
         return answer["data"]
 
@@ -540,6 +539,12 @@ def _person(account: dict[str, Any] | None, kind: str) -> str | None:
 
 def _app(account: dict[str, Any] | None, kind: str) -> str | None:
     return account["login"] if account and account[kind] == "Bot" else None
+
+
+def _is_hidden_issue(error: dict[str, Any]) -> bool:
+    """A whole linked issue is hidden. A hidden part of one could be that a stranger edited it."""
+    path: list[str | int] = error.get("path") or []
+    return error.get("type") in _HIDDEN and path[-3:-1] == ["closingIssuesReferences", "nodes"]
 
 
 def _is_own_draft(*, is_draft: bool, from_fork: bool, branch: str, by_app: bool) -> bool:

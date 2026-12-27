@@ -226,7 +226,7 @@ class Trial:
                 return Verdict(case, failure="it is too large for one task")
             bundle = bundle_commit(repository.as_uri(), None, commit, Path(scratch), configs=False)
             repository_id = self._amp.hand_over(bundle.file)
-        run_id = self._start(bundle.commit, repository_id, task)
+        run_id = self._start(bundle.commit, repository_id, task, say)
         say(f"{case.name}: started run {run_id}")
         ended = False
         try:
@@ -253,11 +253,15 @@ class Trial:
         except NoAnswerError as error:
             return Verdict(case, failure=str(error))
 
-    def _start(self, commit: str, repository_id: str, task: str) -> str:
+    def _start(self, commit: str, repository_id: str, task: str, say: Callable[[str], None]) -> str:
         try:
             return self._amp.start(self._plan.agent, commit, repository_id, task)
         except UnansweredStartError:
-            run_id = self._patiently(lambda: self._amp.run_on(repository_id))
+            try:
+                run_id = self._patiently(lambda: self._amp.run_on(repository_id))
+            except BaseException:  # an interruption too
+                say("AMP did not answer the start: a run may go on")
+                raise
             if run_id is None:
                 raise
             return run_id
