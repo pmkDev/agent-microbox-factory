@@ -5,7 +5,9 @@ What the page looks like in a browser, and that its container has no network, is
 """
 
 import http.client
+import os
 import re
+import signal
 import socket
 import subprocess
 import sys
@@ -190,3 +192,49 @@ def test_browsers_that_say_nothing_keep_nobody_out(port: int) -> None:
     assert ask(port, "/")[0] == 200
     for one in silent:
         one.close()
+
+
+# Runs in the program, on its main thread, just before it starts to answer.
+ARRIVES = """
+import ctypes, os, signal, socket, threading
+listen = socket.socket.listen
+def end():
+    os.kill(os.getpid(), signal.{name})
+class Dropped:
+    def __del__(self):
+        end()
+def in_a_destructor():
+    Dropped()
+def while_the_main_thread_sleeps_on():
+    threading.Timer(0.2, end).start()
+    lock, take = ctypes.create_string_buffer(64), ctypes.CDLL(None).pthread_mutex_lock
+    take(lock)
+    take(lock)
+def signal_and_listen(self, *backlog):
+    {moment}()
+    listen(self, *backlog)
+socket.socket.listen = signal_and_listen
+"""
+
+
+# Python drops an exception that is raised in a destructor. And it runs a signal's handler on the
+# main thread only, which sleeps on when the signal arrives just before it begins to wait. The lock
+# stands for that: a signal does not wake who waits for it.
+@pytest.mark.parametrize("moment", ["in_a_destructor", "while_the_main_thread_sleeps_on"])
+@pytest.mark.parametrize("by", [signal.SIGTERM, signal.SIGINT])
+@pytest.mark.parametrize("program", ["page", "door"])
+def test_a_signal_ends_both_programs_wherever_it_arrives(
+    program: str, by: signal.Signals, moment: str, tmp_path: Path
+) -> None:
+    (tmp_path / "sitecustomize.py").write_text(ARRIVES.format(name=by.name, moment=moment))
+    options = {"page": ["--interface", str(tmp_path / "controller.sock")], "door": ["--port", "0"]}
+    command = [program, "--socket", str(tmp_path / "page.sock"), *options[program]]
+    running = subprocess.Popen(
+        [sys.executable, "-m", "factory_page", *command],
+        env={**os.environ, "PYTHONPATH": str(tmp_path)},
+    )
+    try:
+        assert running.wait(timeout=10) == 0
+    finally:
+        running.kill()
+        running.wait()
