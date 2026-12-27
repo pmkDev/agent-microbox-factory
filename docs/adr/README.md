@@ -9,3 +9,4 @@ One file per decision, `NNNN-short-title.md`, with status, date, context, decisi
 | [0003](0003-proof-of-a-bug-fix.md) | A bug fix is proven by two runs: a test that fails, then a fix that cannot touch it |
 | [0004](0004-github-app-and-its-key.md) | A private GitHub App, its key as a mounted file; a deliberate exception to AMP's ADR-0006 |
 | [0005](0005-page-behind-the-controller.md) | The page reads only from the controller; Prometheus is read past the run interface |
+| [0006](0006-a-reviewer-only-reads.md) | Nothing that the author of a pull request wrote runs in its review |
