@@ -129,7 +129,7 @@ Required at every stage. What the controller has to find proven before the stage
 
 ```yaml
 x-amp:
-  agent: claude-judge
+  agent: claude-judging
 ```
 
 Required. The name of the AMP [agent definition](https://github.com/pmkDev/agent-microbox-platform/blob/main/GLOSSARY.md) the worker runs as. Whether AMP has one of this name shows only when a run starts.

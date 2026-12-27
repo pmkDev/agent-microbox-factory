@@ -143,8 +143,8 @@ MCP = "{docs: {url: 'https://example.com'}}"
         (WORKER, "workerRole:", "spawnableBy: []", "spawnableBy"),
         (AUTOMATION, "triggers:", "extends: shared/intake", "extends"),
         (AUTOMATION, "triggers:", "stage: fix", "stage"),
-        (AUTOMATION, "triggers:", "model: claude-opus-5-6", "model"),
-        (AUTOMATION, "triggers:", "harness: {model: claude-opus-5-6}", "harness"),
+        (AUTOMATION, "triggers:", "model: claude-opus-5-5", "model"),
+        (AUTOMATION, "triggers:", "harness: {model: claude-opus-5-5}", "harness"),
         (AUTOMATION, "triggers:", "runner: linux", "runner"),
         (AUTOMATION, "triggers:", "secrets: [TOKEN]", "secrets"),
         (AUTOMATION, "triggers:", f"mcpServers: {MCP}", "mcpServers"),
@@ -160,7 +160,7 @@ def test_an_unsupported_key_is_refused_by_name(
 
 
 def test_a_harness_is_refused_by_name(bugfix: Path) -> None:
-    edit(bugfix / WORKER, "model: claude-sonnet-5-6", "harness: {model: claude-sonnet-5-6}")
+    edit(bugfix / WORKER, "model: claude-sonnet-5-5", "harness: {model: claude-sonnet-5-5}")
     (reason,) = refusal(bugfix)
     assert reason.startswith(f"{WORKER}: harness: not supported: ")
 
@@ -243,8 +243,8 @@ def test_an_unsupported_trigger_is_refused_by_name(bugfix: Path, trigger: str, r
             "      to: review\n    review:",
             "blueprint.stages.fix.x-amp: is missing",
         ),
-        (WORKER, "x-amp:\n  agent: claude-implementer\n", "", "x-amp: is missing"),
-        (WORKER, "agent: claude-implementer", "agent: ''", "x-amp.agent: '' does not match"),
+        (WORKER, "x-amp:\n  agent: claude-implementing\n", "", "x-amp: is missing"),
+        (WORKER, "agent: claude-implementing", "agent: ''", "x-amp.agent: '' does not match"),
     ],
 )
 def test_the_extension_has_a_schema_of_its_own(
@@ -420,7 +420,7 @@ def test_text_from_a_file_stays_on_its_line(bugfix: Path) -> None:
         ),
         (
             FACTORY,
-            "workerDefaults:\n  model: claude-opus-5-6",
+            "workerDefaults:\n  model: claude-opus-5-5",
             "workerDefaults: {}",
             ["workers/foreman/worker.md: model: is missing, here and in workerDefaults"],
         ),
@@ -789,13 +789,13 @@ SHARED = "not supported: a factory is one directory, without shared components"
     [
         (
             FACTORY,
-            "model: claude-opus-5-6",
+            "model: claude-opus-5-5",
             "model: router:shared/cheap",
             [f"{FACTORY}: workerDefaults.model: {SHARED}"],
         ),
         (
             WORKER,
-            "model: claude-sonnet-5-6",
+            "model: claude-sonnet-5-5",
             "model: router:shared/cheap",
             [f"{WORKER}: model: {SHARED}"],
         ),
@@ -864,7 +864,7 @@ def test_a_path_that_would_not_protect_is_refused(bugfix: Path, pattern: str) ->
 
 
 def test_an_agent_name_is_one_word(bugfix: Path) -> None:
-    edit(bugfix / WORKER, "agent: claude-implementer", 'agent: "claude-implementer\\n"')
+    edit(bugfix / WORKER, "agent: claude-implementing", 'agent: "claude-implementing\\n"')
     (reason,) = refusal(bugfix)
     assert reason.startswith(f"{WORKER}: x-amp.agent: ")
 

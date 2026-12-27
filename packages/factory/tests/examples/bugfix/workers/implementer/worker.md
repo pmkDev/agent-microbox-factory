@@ -1,7 +1,7 @@
 ---
 workerRole: implement
-model: claude-sonnet-5-6
+model: claude-sonnet-5-5
 x-amp:
-  agent: claude-implementer
+  agent: claude-implementing
 ---
 You write tests and fixes.
