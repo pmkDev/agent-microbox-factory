@@ -301,28 +301,60 @@ WEAKER = b"""\
 """
 
 
+def behind(name: str, hidden: bytes) -> Callable[[bytes], bytes]:
+    """Behind the last line of this file, where git takes it for the next one."""
+
+    def change(patch: bytes) -> bytes:
+        before, head, rest = patch.partition(f"diff --git a/{name} ".encode())
+        section, following, others = rest.partition(b"\ndiff --git ")
+        return before + head + section.rstrip(b"\n") + b"\n" + hidden + following[1:] + others
+
+    return change
+
+
 @pytest.mark.parametrize(
-    ("forged", "reason"),
+    "forged",
     [
-        (OTHER_NAME + WEAKER, "there are other files in"),
-        # Behind the last line of a hunk, git takes this for the next file.
-        (WEAKER, "its patch changes files that it does not name"),
+        behind("price.py", OTHER_NAME + WEAKER),
+        behind("price.py", WEAKER),
+        behind(".factory/fix.json", WEAKER),
     ],
-    ids=["in the head", "behind the content"],
+    ids=["in the head", "behind the fix", "behind the answer"],
 )
 def test_a_patch_that_changes_other_files_than_it_names_is_refused(
-    forged: bytes,
-    reason: str,
+    forged: Callable[[bytes], bytes],
     github: FakeGitHub,
     amp: FakeAmp,
     start: Start,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     amp.agent = in_turn(attempts(), fixes(), proposes(GIVE_UP))
-    forges(monkeypatch, lambda patch: patch + forged if b"return 2" in patch else patch)
-    assert reason in said_at_the_end(github, start)
+    forges(monkeypatch, lambda patch: forged(patch) if b"return 2" in patch else patch)
+    assert "there are other files in" in said_at_the_end(github, start)
     assert github.pulls == {}
     assert not any("/git/" in r.path for r in github.requests if r.method == "POST")
+
+
+@pytest.mark.parametrize("name", ["tests/test_price.py", ".factory/reproduction.json"])
+def test_a_test_that_hides_another_change_proves_nothing(
+    name: str, github: FakeGitHub, amp: FakeAmp, start: Start, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    hidden = b"--- a/price.py\n+++ b/price.py\n@@ -1,2 +1,2 @@\n def price() -> int:\n"
+    forges(monkeypatch, behind(name, hidden + b"-    return 1\n+    return 7\n"))
+    amp.agent = in_turn(attempts(), proposes(GIVE_UP))
+    said = said_at_the_end(github, start)
+    assert "there are other files in" in said
+    assert "The bug is reproduced" not in said
+
+
+def test_lines_that_look_like_the_head_of_a_file_are_content(
+    github: FakeGitHub, amp: FakeAmp, start: Start
+) -> None:
+    odd = "-- a/tests/test_price.py\n++ b/tests/test_price.py\n\n@@ -1 +1 @@"
+    github.push_main({**SHOP, "notes.txt": f"{odd}\nold\n"})
+    amp.agent = in_turn(attempts(), fixes({**FIXED, "notes.txt": f"new\n++ b/x\n{odd}"}))
+    said_at_the_end(github, start)
+    assert github.show("show", f"{the_draft(github).head}:notes.txt") == f"new\n++ b/x\n{odd}"
 
 
 def test_a_file_name_that_is_no_text_does_not_end_the_controller(

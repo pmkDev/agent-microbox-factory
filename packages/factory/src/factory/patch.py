@@ -10,6 +10,7 @@ from dataclasses import dataclass
 _HEADER = "diff --git "
 # What begins the content of a file's section. What comes before it is about the file as a whole.
 _CONTENT = ("@@ ", "GIT binary patch")
+_HUNK = re.compile(r"@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@")
 # How a header writes the mode of a submodule: another repository, of which a patch says nothing.
 _SUBMODULE = re.compile(r"(?:(?:new|deleted) file mode|old mode|new mode|index \S+) 160000")
 # The names that `git apply` goes by when they are there, whatever the first line says.
@@ -48,23 +49,37 @@ def read_patch(patch: str) -> list[Change]:
 
 
 def _change(section: str) -> Change:
-    header, added, old = list[str](), list[str](), list[str]()
-    in_content = False
     # Not splitlines(): it also splits where git does not.
-    for line in section.split("\n"):
-        if not in_content:
-            in_content = line.startswith(_CONTENT)
-            header.append(line)
-        elif line.startswith("+"):
-            added.append(line[1:])
-        elif line.startswith((" ", "-")):
-            old.append(line[1:])
+    lines = section.split("\n")
+    start = next((n for n, line in enumerate(lines) if line.startswith(_CONTENT)), len(lines))
+    header, content = lines[:start], lines[start:]
     if any(map(_SUBMODULE.fullmatch, header)):
         raise UnreadablePatchError(f"there is a submodule in {header[0][:300]!r}")
     paths = _paths(header)
-    if not _named_by_lines(header) <= paths:
+    if not _named_by_lines(header) <= paths or not _is_of_one_file(content):
         raise UnreadablePatchError(f"there are other files in {header[0][:300]!r}")
+    added = [line[1:] for line in content if line.startswith("+")]
+    old = [line[1:] for line in content if line.startswith((" ", "-"))]
     return Change(paths, "\n".join(added), "\n".join(old), section)
+
+
+def _is_of_one_file(content: list[str]) -> bool:
+    """Behind the last line of a hunk, git takes `--- ` for the beginning of another file. Only the
+    numbers of lines in a hunk's first line tell where that is."""
+    if content and content[0].startswith("GIT binary patch"):
+        # A line of such content begins with a letter for its length.
+        return all(re.match(r"[A-Za-z]|$", line) for line in content)
+    old = new = 0
+    for line in content:
+        if old > 0 or new > 0:
+            # Without a mark it is an empty line that lost its blank.
+            old -= line[:1] in ("", " ", "-")
+            new -= line[:1] in ("", " ", "+")
+        elif hunk := _HUNK.match(line):
+            old, new = (1 if number is None else int(number) for number in hunk.groups())
+        elif line and not line.startswith("\\"):
+            return False
+    return (old, new) == (0, 0)
 
 
 def _named_by_lines(header: list[str]) -> set[str]:
