@@ -141,6 +141,8 @@ class FakeAmp:
         bundle = self.bundles.pop(request["repository_id"], None)
         if bundle is None:
             return 404, {"error": "no such repository", "code": "unknown_repository"}
+        if f"{request['base_commit']} refs/amp/base\n".encode() not in bundle[:200]:
+            return 422, {"error": "not the commit handed over", "code": "invalid_request"}
         if self.faults_before_start:
             self.faults_before_start -= 1
             return 500, {"error": "a fault in the service", "code": "service_error"}
