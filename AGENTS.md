@@ -66,7 +66,7 @@ Everything is pinned: `uv.lock`, exact versions in every `pyproject.toml`, uv it
 UV_VERSION: "0.13.15"
 ```
 
-When you add or raise a pin, pick a release at least 3 days old, also for what `uv lock` brings in along with it. The exceptions are the commit of the Open Factory Spec and a pin that fixes a known vulnerability: its commit and PR name the advisories.
+When you add or raise a pin, pick a release at least 3 days old, also for what `uv lock` brings in along with it. The exceptions are the commit of the Open Factory Spec, the commit of AMP, which is the maintainer's own and was reviewed there, and a pin that fixes a known vulnerability: its commit and PR name the advisories.
 
 The commit of the Open Factory Spec is in `scripts/ofs_schemas.py`. After raising it, run the script with `update`, read what changed in the schemas and in the spec's text, and adapt `factory/subset.py` and [docs/factory-format.md](docs/factory-format.md): a new optional part must be supported or refused by name. A test fails for every new key in `factory.yaml`, a worker or an automation, but not for a new meaning of an old one.
 

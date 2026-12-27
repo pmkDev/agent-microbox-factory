@@ -4,7 +4,7 @@ import os
 import signal
 import subprocess
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from types import TracebackType
 from typing import Self
@@ -15,13 +15,17 @@ _PATIENCE = 30.0
 class ControllerProgram:
     """Runs while the `with` block does. Its output can be read at any time."""
 
-    def __init__(self, command: list[str], log: Path) -> None:
+    def __init__(
+        self, command: list[str], log: Path, environment: Mapping[str, str] | None = None
+    ) -> None:
         self._command = command
         self._log = log
+        self._environment = environment or {}
 
     def __enter__(self) -> Self:
         proxies = ("http_proxy", "https_proxy", "all_proxy")
         environment = {k: v for k, v in os.environ.items() if k.lower() not in proxies}
+        environment |= self._environment
         with self._log.open("wb") as log:
             self.process = subprocess.Popen(
                 self._command, stdout=log, stderr=subprocess.STDOUT, env=environment

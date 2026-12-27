@@ -2,8 +2,8 @@
 
 import json
 import os
+import shutil
 import subprocess
-import tempfile
 import threading
 from collections.abc import Callable
 from datetime import timedelta
@@ -185,7 +185,9 @@ def test_the_task_holds_the_factorys_prompts_and_the_patch_but_not_the_authors_r
         controller.wait_until(lambda: pull.reviews)
 
     (prompt,) = seen
-    assert prompt.startswith("-p --permission-mode bypassPermissions --max-budget-usd 2\n")
+    assert prompt.startswith(
+        "-p --safe-mode --permission-mode bypassPermissions --max-budget-usd 2\n"
+    )
     for expected in (
         "You review pull requests.",
         "Security behaviour is proven by a test, never by a comment.",
@@ -269,6 +271,11 @@ def writes(text: str, name: str = ".factory/findings.json") -> Callable[[Path, s
     return agent
 
 
+def hides(folder: Path, task: str) -> None:
+    (folder / ".gitignore").write_text(".factory/\n")
+    leaves(FINDING)(folder, task)
+
+
 def links(folder: Path, _task: str) -> None:
     (folder / ".factory").mkdir()
     (folder / ".factory/findings.json").symlink_to("/run/secrets/app-key.pem")
@@ -279,6 +286,9 @@ def links(folder: Path, _task: str) -> None:
     [
         (does_nothing, "it changed no file"),
         (writes("{}", "x.json"), "it did not create the file .factory/findings.json"),
+        (hides, "or the repository's .gitignore hides it"),
+        (writes("x\n" * 6_000_000), "its patch is too large to be read"),
+        (writes(json.dumps({"x" * 100_000: 1})), "xxx…"),
         (links, "it did not create the file .factory/findings.json"),
         (writes("I found nothing."), ".factory/findings.json is not JSON"),
         (writes("[" * 100_000), ".factory/findings.json is not JSON"),
@@ -291,6 +301,9 @@ def links(folder: Path, _task: str) -> None:
     ids=[
         "nothing",
         "another file",
+        "an ignored file",
+        "a huge patch",
+        "a huge key",
         "a link",
         "no JSON",
         "deep JSON",
@@ -343,6 +356,10 @@ def test_the_text_of_an_agent_stays_text(github: FakeGitHub, amp: FakeAmp, start
     "credential",
     [
         "ghp_" + "dummysecret0000dummysecret0000",
+        "ghs_4711_" + "eyJkdW1teSI6.eyJkdW1teSI6.dummy-secret-0000",
+        "eyJkdW1teSI6" + ".eyJkdW1teSI6.dummy-secret-0000",
+        "sk-proj-" + "dummy-secret-0000",
+        "xoxb-" + "dummy-secret-0000",
         "sk-ant-" + "api03-dummy-secret-0000",
         "-----BEGIN RSA " + "PRIVATE KEY-----",
     ],
@@ -373,9 +390,9 @@ def test_a_run_that_did_not_succeed_is_no_review_and_is_not_repeated(
 @pytest.mark.parametrize(
     ("answered", "shown"),
     [
-        (["claude-opus-5-5-20261001"], "Must fix"),
-        ([], "Must fix"),
-        (None, "Must fix"),
+        (["claude-opus-5-5-20261001"], "Model: claude-opus-5-5-20261001."),
+        ([], "Model: none."),
+        (None, "AMP does not know which model answered."),
         (["claude-opus-5-5", "claude-haiku-5-5"], "claude-haiku-5-5 answered instead of"),
     ],
 )
@@ -384,6 +401,15 @@ def test_the_answers_come_from_the_model_that_the_factory_names(
 ) -> None:
     amp.models = {"value": answered}
     assert shown in review_after(leaves(FINDING), github, amp, start)
+
+
+def test_findings_that_are_too_long_for_github_are_said_to_be(
+    github: FakeGitHub, amp: FakeAmp, start: Start
+) -> None:
+    # Each fence has to be longer than the longest in the text.
+    long = {**FINDING, "problem": "`" * 1200}
+    review = review_after(leaves(*[long] * 20), github, amp, start)
+    assert "The findings are too long for a review." in review
 
 
 # --- When something does not answer -----------------------------------------------------------
@@ -410,6 +436,25 @@ def test_trouble_on_github_costs_no_second_run_and_brings_no_second_review(
 
     assert (len(amp.runs), len(pull.reviews)) == (1, 1)
     assert "GitHub answered 502: Trouble; trying again" in controller.output()
+
+
+def test_a_run_that_started_without_an_answer_is_found_again(
+    github: FakeGitHub, amp: FakeAmp, start: Start
+) -> None:
+    amp.lose_answer_to_start = True
+    assert "Must fix" in review_after(leaves(FINDING), github, amp, start)
+    assert len(amp.runs) == 1
+
+
+def test_what_a_service_says_cannot_steer_a_terminal_or_a_runner(
+    github: FakeGitHub, start: Start
+) -> None:
+    github.trouble = lambda _: 500
+    github.trouble_text = "a\x1b[2J\n::stop-commands::x"
+    with start() as controller:
+        controller.wait_until(lambda: "trying again" in controller.output())
+    assert "\x1b" not in controller.output()
+    assert r"a\x1b[2J\n::stop-commands::x; trying again" in controller.output()
 
 
 def test_work_waits_while_amp_is_killed(github: FakeGitHub, amp: FakeAmp, start: Start) -> None:
@@ -496,7 +541,45 @@ def test_neither_the_key_nor_a_token_leaves_the_controller(
     seen += [request.path.encode() for request in github.requests]
     assert not [secret for secret in secrets if any(secret in text for text in seen)]
     # Nothing is left on the disk of the controller either.
-    assert not list(Path(tempfile.gettempdir()).glob("factory-*"))
+    assert list((tmp_path / "scratch").iterdir()) == []
+
+
+@pytest.mark.parametrize("path", ["/api/", "/acme/"])
+def test_a_token_does_not_follow_a_redirect(
+    path: str, github: FakeGitHub, amp: FakeAmp, start: Start
+) -> None:
+    # The fake AMP stands for any other address.
+    github.redirect_to = f"{amp.url}/elsewhere"
+    github.trouble = lambda request: 302 if request.path.startswith(path) else None
+    github.open_pull({"price.py": "price = 2\n"}, "ready-for-review")
+    with start() as controller:
+        controller.wait_until(lambda: controller.output().count("trying again") > 1)
+    assert amp.received == []
+
+
+def test_the_operators_settings_for_git_get_no_token(
+    github: FakeGitHub, amp: FakeAmp, start: Start, tmp_path: Path
+) -> None:
+    amp.agent = leaves()
+    home, trace = tmp_path / "home", tmp_path / "trace"
+    home.mkdir()
+    (home / ".gitconfig").write_text(f'[url "{amp.url}/"]\n  insteadOf = {github.url}/\n')
+    pull = github.open_pull({"price.py": "price = 2\n"}, "ready-for-review")
+    with start(HOME=str(home), GIT_TRACE_CURL=str(trace), GIT_TRACE_REDACT="0") as controller:
+        controller.wait_until(lambda: pull.reviews)
+    assert not trace.exists()
+
+
+def test_a_proxy_for_the_internet_is_not_asked_for_amp(
+    github: FakeGitHub, amp: FakeAmp, start: Start
+) -> None:
+    amp.agent = leaves()
+    pull = github.open_pull({"price.py": "price = 2\n"}, "ready-for-review")
+    # Nothing listens there. Only the fake GitHub is exempt.
+    proxy = {"HTTP_PROXY": "http://127.0.0.1:1", "no_proxy": github.url.removeprefix("http://")}
+    with start(**proxy) as controller:
+        controller.wait_until(lambda: pull.reviews)
+    assert "No findings." in pull.reviews[0]["body"]
 
 
 # --- Starting and stopping it -------------------------------------------------------------------
@@ -558,6 +641,27 @@ def test_a_factory_that_asks_for_more_than_a_review_is_refused_with_every_reason
         "only pull_request_labeled can start work yet"
     ) in reasons
     assert any("no proof can be judged yet" in reason for reason in reasons)
+
+
+def test_nothing_that_is_not_carried_out_is_dropped_silently(start: Start, tmp_path: Path) -> None:
+    directory = shutil.copytree(EXAMPLES / "review", tmp_path / "review")
+    reviewer, foreman = (
+        directory / f"workers/{name}/worker.md" for name in ("reviewer", "foreman")
+    )
+    foreman.parent.mkdir()
+    foreman.write_text(reviewer.read_text())
+    reviewer.write_text(reviewer.read_text().replace("workerRole: foreman\n", ""))
+    factory = directory / "factory.yaml"
+    text = factory.read_text().replace(
+        "blueprint:\n  worker: reviewer", "blueprint:\n  worker: foreman"
+    )
+    factory.write_text(text.replace("      to: end\n", "      to: end\n      inputs: The patch.\n"))
+    with start(directory) as controller:
+        assert controller.process.wait(timeout=30) == 1
+    assert controller.output().splitlines()[1:] == [
+        "  factory.yaml: blueprint.stages.review.inputs: is not handed to a worker yet",
+        "  workers/foreman/worker.md: a foreman without a stage is not asked yet",
+    ]
 
 
 def test_a_directory_that_the_check_refuses_does_not_start(start: Start, tmp_path: Path) -> None:

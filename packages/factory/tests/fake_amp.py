@@ -42,6 +42,8 @@ class FakeAmp:
     models: dict[str, Any] = field(default_factory=lambda: {"value": ["claude-opus-5-5"]})
     # A test puts in here the status and code that the start of a run is refused with.
     refusal: tuple[int, str] | None = None
+    # The next run starts, but the caller gets an error instead of its id.
+    lose_answer_to_start: bool = False
     agents: tuple[str, ...] = ("claude-judging",)
     runs: dict[str, Run] = field(default_factory=dict[str, Run])
     received: list[bytes] = field(default_factory=list[bytes])
@@ -73,6 +75,11 @@ class FakeAmp:
             return 200, {"repository_id": match[1], "base_commit": header[1].decode()}
         if (method, path) == ("POST", "/v1/runs"):
             return self._start(json.loads(body))
+        if (method, path) == ("GET", "/v1/runs"):
+            return 200, [
+                {"run_id": name, "repository_id": run.request["repository_id"]}
+                for name, run in self.runs.items()
+            ]
         if match := re.fullmatch(r"GET /v1/runs/([\w-]+)(?:/outputs/(\w+))?", f"{method} {path}"):
             run = self.runs.get(match[1])
             if run is None:
@@ -95,6 +102,9 @@ class FakeAmp:
         self.runs[run_id] = Run(
             request, patch, self.still_running, self.status, self.error, self.models
         )
+        if self.lose_answer_to_start:
+            self.lose_answer_to_start = False
+            return 500, {"error": "a fault in the service", "code": "service_error"}
         return 202, {"run_id": run_id, "status": "running"}
 
     def _work(self, bundle: bytes, commit: str, task: str) -> str:
@@ -108,7 +118,7 @@ class FakeAmp:
             git(folder, "fetch", "--quiet", "../start.bundle", "refs/amp/base")
             git(folder, "checkout", "--quiet", "FETCH_HEAD")
             self.agent(folder, task)
-            git(folder, "add", "--all", "--force")
+            git(folder, "add", "--all")
             return git(folder, "diff", "--binary", "--cached", "FETCH_HEAD")
 
     def _run(self, run_id: str, run: Run) -> tuple[int, Any]:

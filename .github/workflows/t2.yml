@@ -5,7 +5,7 @@ name: t2
 
 on:
   push:
-    branches: [main, claude/project-thread-il281d]  # temporary
+    branches: [main]
   pull_request:
 
 permissions:
@@ -71,9 +71,12 @@ jobs:
         working-directory: amp
         run: .github/t2/free-disk-space.sh
 
+      # It downloads a lot, and one download that times out ends it. Again, it goes on where it was.
       - name: Install AMP
         working-directory: amp
-        run: ./setup --non-interactive --mode full --no-monitoring --allow-undersized
+        run: |
+          install() { ./setup --non-interactive --mode full --no-monitoring --allow-undersized; }
+          install || { echo "::warning::./setup failed, trying once more"; install; }
 
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:

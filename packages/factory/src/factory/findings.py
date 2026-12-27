@@ -28,11 +28,13 @@ _NEW_FILE = re.compile(
     r"((?:\+.*\n?)+)",
     re.MULTILINE,
 )
-# What GitHub, Anthropic and AWS keys and private keys look like.
+# What private keys, signed tokens and the credentials of GitHub, AWS, Google, Slack and of model
+# providers look like. GitHub's tokens for an App are ghs_<app id>_<signed token>.
 _CREDENTIAL = re.compile(
     r"-----BEGIN [A-Z ]*PRIVATE KEY"
-    r"|\bgh[a-z]_[A-Za-z0-9]{16,}|\bgithub_pat_\w{16,}"
-    r"|\bsk-ant-[\w-]{8,}"
+    r"|\beyJ[\w-]{8,}\.eyJ[\w-]{8,}\."
+    r"|\bgh[a-z]_[\w.-]{16,}|\bgithub_pat_\w{16,}"
+    r"|\bsk-(?:ant|proj)-[\w-]{8,}|\bxox[a-z]-[\w-]{8,}|\bAIza[\w-]{30,}"
     r"|\b(?:AKIA|ASIA)[A-Z0-9]{16}\b"
 )
 
@@ -58,7 +60,9 @@ def schema_text() -> str:
 def read_findings(patch: str) -> list[Finding]:
     match = _NEW_FILE.search(patch)
     if match is None:
-        raise NoFindingsError(f"it did not create the file {FINDINGS_FILE}")
+        raise NoFindingsError(
+            f"it did not create the file {FINDINGS_FILE}, or the repository's .gitignore hides it"
+        )
     # Not splitlines(): it also splits where git does not.
     text = "\n".join(line[1:] for line in match[1].split("\n"))
     if len(text) > _LARGEST_FILE:

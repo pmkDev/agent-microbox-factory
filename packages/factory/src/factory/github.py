@@ -6,7 +6,7 @@ merges.
 
 import time
 from collections.abc import Iterator, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
@@ -16,8 +16,9 @@ from factory.service import AnswerTooLargeError, RefusedRequestError, Service
 
 _PAGE = 100
 _RENEW_BEFORE_SECONDS = 300
-# The least that this controller needs, whatever more the App was installed with.
-_RIGHTS = {"contents": "read", "pull_requests": "write"}
+# The least that each use needs, whatever more the App was installed with.
+_REVIEW = "pull_requests", "write"
+_FETCH = "contents", "read"
 
 
 class KeyFileError(Exception):
@@ -30,11 +31,13 @@ class TooLargeError(Exception):
 
 @dataclass(frozen=True)
 class PullRequest:
+    """A pull request at one commit. Equal to itself with another title or other labels."""
+
     repository: str
     number: int
     commit: str
-    title: str
-    labels: frozenset[str]
+    title: str = field(compare=False)
+    labels: frozenset[str] = field(compare=False)
 
     def __str__(self) -> str:
         return f"{self.repository}#{self.number} at {self.commit[:10]}"
@@ -46,7 +49,7 @@ class GitHub:
         self._app_id = app_id
         self._key = key
         self._name: str | None = None
-        self._tokens: dict[str, tuple[str, float]] = {}
+        self._tokens: dict[tuple[str, tuple[str, str]], tuple[str, float]] = {}
         try:
             self._proof_of_identity()
         except (ValueError, TypeError, jwt.PyJWTError):
@@ -95,15 +98,19 @@ class GitHub:
             for review in self._pages(pull.repository, path)
         )
 
-    def comment(self, pull: PullRequest, text: str) -> None:
+    def post_review(self, pull: PullRequest, text: str) -> None:
         """Posts a review of this commit that neither approves nor asks for changes."""
         review = {"commit_id": pull.commit, "event": "COMMENT", "body": text}
         path = f"/repos/{pull.repository}/pulls/{pull.number}/reviews"
         self._ask(pull.repository, "POST", path, body=review)
 
-    def token(self, repository: str) -> str:
-        """A token for this repository alone, valid for five minutes at least."""
-        token, expires = self._tokens.get(repository, ("", 0.0))
+    def fetch_token(self, repository: str) -> str:
+        """A token that can read the files of this repository and nothing else."""
+        return self._token(repository, _FETCH)
+
+    def _token(self, repository: str, right: tuple[str, str]) -> str:
+        """A token with one right in one repository, valid for five minutes at least."""
+        token, expires = self._tokens.get((repository, right), ("", 0.0))
         if expires - time.time() > _RENEW_BEFORE_SECONDS:
             return token
         installation = self._service.ask_json(
@@ -112,11 +119,11 @@ class GitHub:
         answer = self._service.ask_json(
             "POST",
             f"/app/installations/{installation['id']}/access_tokens",
-            body={"repositories": [repository.split("/")[1]], "permissions": _RIGHTS},
+            body={"repositories": [repository.split("/")[1]], "permissions": dict([right])},
             headers=self._as_app(),
         )
         expires = datetime.fromisoformat(answer["expires_at"]).timestamp()
-        self._tokens[repository] = (answer["token"], expires)
+        self._tokens[repository, right] = (answer["token"], expires)
         return answer["token"]
 
     def _pages(self, repository: str, path: str) -> Iterator[dict[str, Any]]:
@@ -144,7 +151,7 @@ class GitHub:
         return self._service.ask(method, path, body=body, headers=sent)
 
     def _as_installed(self, repository: str) -> dict[str, str]:
-        return _headers(self.token(repository))
+        return _headers(self._token(repository, _REVIEW))
 
     def _as_app(self) -> dict[str, str]:
         return _headers(self._proof_of_identity())

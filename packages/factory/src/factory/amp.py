@@ -3,7 +3,6 @@
 https://github.com/pmkDev/agent-microbox-platform/blob/main/docs/run-interface.md
 """
 
-import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -38,10 +37,16 @@ class Amp:
             "base_commit": commit,
             "task": task,
         }
-        run_id = str(self._ask("POST", "/v1/runs", body=request)["run_id"])
-        if not re.fullmatch(r"[\w-]+", run_id):
-            raise ServiceError("AMP answered with a run id that is none")
-        return run_id
+        try:
+            return self._ask("POST", "/v1/runs", body=request)["run_id"]
+        except ServiceError as error:
+            if isinstance(error, RefusedRequestError) and error.status < 500:
+                raise
+            # It may have started without an answer that says so, and a second run costs money.
+            for run in self._ask("GET", "/v1/runs"):
+                if run["repository_id"] == repository:
+                    return run["run_id"]
+            raise
 
     def run(self, run_id: str) -> Run:
         try:

@@ -140,6 +140,7 @@ A run of AMP is a shell command. For `scripted`, AMP's definition without a mode
 
 `factory run` ([docs/controller.md](controller.md)) refuses a directory with more than this, and names the part:
 
-- one stage, with the proof `none` and `to: end`;
+- one stage, with the proof `none` and `to: end`, without `inputs` and `outputs`;
+- one worker, the foreman, who works on that stage;
 - triggers with the event `pull_request_labeled`;
 - no `x-amp.limits`, because they are not kept yet.

@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "The findings of a reviewer, version 1",
-  "description": "What a reviewer leaves in .factory/findings.json (docs/controller.md). The limits keep the review below the 65,536 characters that GitHub takes.",
+  "description": "What a reviewer leaves in .factory/findings.json (docs/controller.md).",
   "type": "object",
   "additionalProperties": false,
   "required": ["schemaVersion", "findings"],

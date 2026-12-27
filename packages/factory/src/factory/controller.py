@@ -17,15 +17,20 @@ from factory.findings import NoFindingsError, as_text, holds_credential, read_fi
 from factory.github import GitHub, PullRequest, TooLargeError
 from factory.handover import bundle_commit
 from factory.plan import Plan
-from factory.service import RefusedRequestError, ServiceError
+from factory.service import AnswerTooLargeError, RefusedRequestError, ServiceError
+
+# GitHub takes 65,536 characters.
+_LONGEST_REVIEW = 60_000
+_LONGEST_REASON = 1000
 
 
 @dataclass
 class _WorkItem:
     pull: PullRequest
+    # Empty when no run was started, and then there is a review from the beginning.
     run_id: str = ""
     # The text to post, once it is known. It is kept until GitHub has it: a second run costs money.
-    review: str = ""
+    review: str | None = None
 
 
 class Controller:
@@ -37,9 +42,9 @@ class Controller:
         self._github_url = github_url
         self._amp = amp
         self._say = say
-        self._in_work: dict[tuple[str, int, str], _WorkItem] = {}
+        self._in_work: dict[PullRequest, _WorkItem] = {}
         # GitHub's list of reviews may not show a new one at once.
-        self._done: set[tuple[str, int, str]] = set()
+        self._done: set[PullRequest] = set()
 
     def work(self, poll_seconds: float) -> NoReturn:
         while True:
@@ -47,11 +52,11 @@ class Controller:
             time.sleep(poll_seconds)
 
     def _look(self) -> None:
-        for key, item in list(self._in_work.items()):
+        for pull, item in list(self._in_work.items()):
             try:
                 if self._advance(item):
-                    del self._in_work[key]
-                    self._done.add(key)
+                    del self._in_work[pull]
+                    self._done.add(pull)
             except ServiceError as error:
                 self._say(f"{item.pull}: {error}; trying again")
         for repository in self._plan.repositories:
@@ -67,16 +72,15 @@ class Controller:
                     self._say(f"{pull}: {error}; trying again")
 
     def _consider(self, pull: PullRequest) -> None:
-        key = (pull.repository, pull.number, pull.commit)
         prompt = self._plan.prompt_for(pull)
-        if prompt is None or key in self._in_work or key in self._done:
+        if prompt is None or pull in self._in_work or pull in self._done:
             return
         if self._github.is_reviewed(pull):
-            self._done.add(key)
+            self._done.add(pull)
             return
         item = self._start(pull, prompt)
         if item is not None:
-            self._in_work[key] = item
+            self._in_work[pull] = item
 
     def _start(self, pull: PullRequest, prompt: str) -> _WorkItem | None:
         try:
@@ -91,7 +95,7 @@ class Controller:
         try:
             with tempfile.TemporaryDirectory(prefix="factory-") as scratch:
                 url = f"{self._github_url}/{pull.repository}.git"
-                token = self._github.token(pull.repository)
+                token = self._github.fetch_token(pull.repository)
                 bundle = bundle_commit(url, token, pull.commit, Path(scratch))
                 run_id = self._amp.start(self._plan.agent, pull.commit, bundle, task)
         except RefusedRequestError as error:
@@ -108,16 +112,16 @@ class Controller:
 
     def _advance(self, item: _WorkItem) -> bool:
         """Whether nothing is left to do."""
-        if not item.review:
+        if item.review is None:
             run = self._amp.run(item.run_id)
             if run.status == "running":
                 return False
             self._say(f"{item.pull}: run {item.run_id} ended as {run.status}")
-            item.review = _safe(self._result(item.run_id, run))
+            item.review = _fit_to_post(self._result(item.run_id, run))
         if self._github.is_reviewed(item.pull):
             return True  # posted before, without an answer that reached the controller
         try:
-            self._github.comment(item.pull, _framed(item))
+            self._github.post_review(item.pull, _framed(item, item.review))
         except RefusedRequestError as error:
             if error.status not in (404, 422):
                 raise
@@ -137,9 +141,14 @@ class Controller:
         if not run.has_patch:
             return _no_review("The run left no findings.", "it changed no file")
         try:
-            return shown(read_findings(self._amp.patch(run_id)))
+            findings = shown(read_findings(self._amp.patch(run_id)))
         except NoFindingsError as error:
             return _no_review("The run left no findings.", str(error))
+        except AnswerTooLargeError:
+            return _no_review("The run left no findings.", "its patch is too large to be read")
+        if models is None:
+            return f"{findings}\n\nAMP does not know which model answered."
+        return f"{findings}\n\nModel: {', '.join(models) or 'none'}."
 
 
 def _is(answered: str, named: str) -> bool:
@@ -152,19 +161,23 @@ def _word(text: str) -> str:
 
 
 def _no_review(what: str, reason: str) -> str:
+    if len(reason) > _LONGEST_REASON:
+        reason = f"{reason[:_LONGEST_REASON]}…"
     return f"This commit was not reviewed. {what}" + (f"\n\n{as_text(reason)}" if reason else "")
 
 
-def _safe(review: str) -> str:
+def _fit_to_post(review: str) -> str:
+    if len(review) > _LONGEST_REVIEW:
+        return _no_review("The findings are too long for a review.", "")
     if holds_credential(review):
         reason = "the text holds something that looks like a credential"
         return _no_review("The result of the run is not shown.", reason)
     return review
 
 
-def _framed(item: _WorkItem) -> str:
+def _framed(item: _WorkItem, review: str) -> str:
     run = f", run `{item.run_id}`" if item.run_id else ""
     return (
-        f"## Review by the factory\n\n{item.review}\n\n"
+        f"## Review by the factory\n\n{review}\n\n"
         f"_Commit {item.pull.commit}{run}. Written by an agent: advice, not an approval._\n"
     )

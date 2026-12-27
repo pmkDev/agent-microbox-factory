@@ -49,11 +49,16 @@ def start(
 ) -> Callable[..., ControllerProgram]:
     """Starts the controller between the two fakes, with the review example."""
 
-    def start(directory: Path = EXAMPLES / "review", *options: str) -> ControllerProgram:
+    def start(
+        directory: Path = EXAMPLES / "review", *options: str, **environment: str
+    ) -> ControllerProgram:
         command = [sys.executable, "-m", "factory.cli", "run", str(directory)]
         command += ["--app-id", APP_ID, "--key-file", str(key_file), "--poll-seconds", "0.1"]
         command += ["--github-api-url", f"{github.url}/api", "--github-url", github.url]
         command += ["--amp-url", amp.url, *options]
-        return ControllerProgram(command, tmp_path / "controller.log")
+        scratch = tmp_path / "scratch"
+        scratch.mkdir(exist_ok=True)
+        environment = {"TMPDIR": str(scratch), **environment}
+        return ControllerProgram(command, tmp_path / "controller.log", environment)
 
     return start

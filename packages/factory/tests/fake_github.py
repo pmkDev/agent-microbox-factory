@@ -69,10 +69,14 @@ class FakeGitHub:
     def __init__(self, folder: Path) -> None:
         self.requests: list[Request] = []
         self.tokens: dict[str, datetime] = {}
+        self.rights: dict[str, dict[str, str]] = {}
         self.pulls: dict[int, Pull] = {}
         self.token_lifetime = timedelta(hours=1)
         # A test puts in here what a request gets instead of an answer: a status, or None.
         self.trouble: Callable[[Request], int | None] = lambda _: None
+        self.trouble_text = "Trouble"
+        # Where a redirect leads that a request with trouble is answered with.
+        self.redirect_to = ""
         # The next review is accepted, but the controller never hears of it.
         self.lose_answer_to_review = False
 
@@ -152,6 +156,8 @@ class FakeGitHub:
 
         if self.tokens.get(credential, datetime.min.replace(tzinfo=UTC)) < datetime.now(UTC):
             return 401, {"message": "Bad credentials"}
+        if "pull_requests" not in self.rights[credential]:
+            return 403, {"message": "Resource not accessible by integration"}
         if route == "GET /repos/acme/shop/pulls":
             query = parse_qs(url.query)
             size, page = int(query["per_page"][0]), int(query["page"][0])
@@ -181,11 +187,11 @@ class FakeGitHub:
         return 200, answer
 
     def _token(self, wanted: dict[str, Any]) -> tuple[int, Any]:
-        assert wanted == {
-            "repositories": ["shop"],
-            "permissions": {"contents": "read", "pull_requests": "write"},
-        }
-        token = f"ghs_dummysecret{len(self.tokens):04}"
+        assert wanted["repositories"] == ["shop"]
+        assert wanted["permissions"] in ({"contents": "read"}, {"pull_requests": "write"})
+        # What GitHub's tokens look like since October 2026.
+        token = f"ghs_{APP_ID}_eyJkdW1teSI6.eyJkdW1teSI6.dummy-secret-{len(self.tokens):04}"
+        self.rights[token] = wanted["permissions"]
         self.tokens[token] = datetime.now(UTC) + self.token_lifetime
         expires = self.tokens[token].strftime("%Y-%m-%dT%H:%M:%SZ")
         return 201, {"token": token, "expires_at": expires}
@@ -236,7 +242,10 @@ class FakeGitHub:
         return int(headers.pop("Status", "200").split()[0]), headers, body
 
     def _git_allowed(self, request: Request) -> bool:
-        return any(request.headers.get("authorization") == basic(token) for token in self.tokens)
+        return any(
+            request.headers.get("authorization") == basic(token) and "contents" in rights
+            for token, rights in self.rights.items()
+        )
 
     def _handler(self) -> type[BaseHTTPRequestHandler]:
         github = self
@@ -252,7 +261,9 @@ class FakeGitHub:
                 github.requests.append(request)
                 trouble = github.trouble(request)
                 if trouble is not None:
-                    self._send(trouble, {}, json.dumps({"message": "Trouble"}).encode())
+                    where = {"Location": github.redirect_to} if github.redirect_to else {}
+                    said = json.dumps({"message": github.trouble_text}).encode()
+                    self._send(trouble, where, said)
                 elif self.path.startswith("/api/"):
                     status, answer = github._answer(request)
                     if status == 200 and self.command == "POST" and github.lose_answer_to_review:

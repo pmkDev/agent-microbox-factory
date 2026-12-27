@@ -74,7 +74,9 @@ def _claude(prompt: str) -> str:
     """The command that gives Claude Code this prompt, on its standard input."""
     # The text cannot hold its own hash, so it cannot end itself.
     end = f"PROMPT_{hashlib.sha256(prompt.encode()).hexdigest()}"
-    command = ["claude", "-p", "--permission-mode", "bypassPermissions"]
+    # The files are the author's: safe mode keeps Claude Code from taking hooks, instructions and
+    # tools from them (.claude/, CLAUDE.md, .mcp.json).
+    command = ["claude", "-p", "--safe-mode", "--permission-mode", "bypassPermissions"]
     command += ["--max-budget-usd", str(_BUDGET)]
     return f"{shlex.join(command)} <<'{end}'\n{prompt}\n{end}\n"
 
@@ -120,6 +122,13 @@ def _not_yet(parts: Parts) -> Iterator[Problem]:
             yield Problem(FACTORY_FILE, f"{place}.{EXTENSION}.proof", "no proof can be judged yet")
         if len(stages) == 1 and stage["to"] != "end":
             yield Problem(FACTORY_FILE, f"{place}.to", "only end can follow yet")
+        for part in ("inputs", "outputs"):
+            if part in stage:
+                yield Problem(FACTORY_FILE, f"{place}.{part}", "is not handed to a worker yet")
+    staffed = {stage["worker"] for stage in stages.values()}
+    for name, worker in parts.workers.items():
+        if name not in staffed:
+            yield Problem(worker.file, "", "a foreman without a stage is not asked yet")
     if "limits" in parts.factory.get(EXTENSION, {}):
         yield Problem(FACTORY_FILE, f"{EXTENSION}.limits", "limits are not kept yet")
     enabled = [a for a in parts.automations.values() if a.head.get("enabled", True)]
