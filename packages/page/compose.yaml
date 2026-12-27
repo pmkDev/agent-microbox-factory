@@ -34,6 +34,8 @@ services:
   # Passes bytes from the machine's loopback address to the page, and gets nothing else to see.
   door:
     <<: *both
+    # The page's service builds it. No registry has it.
+    pull_policy: never
     command: [door, --socket, /run/door/page.sock, --port, "8090"]
     networks: [door]
     ports: ["127.0.0.1:${FACTORY_PAGE_PORT:-8090}:8090"]

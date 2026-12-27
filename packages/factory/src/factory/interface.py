@@ -11,7 +11,7 @@ import re
 import socketserver
 import stat
 import threading
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from typing import Any, cast
@@ -51,18 +51,21 @@ class Interface:
         records: str,
         github_url: str,
         amp: Amp,
+        say: Callable[[str], None],
     ) -> None:
         self._factories = [_factory(plan, allowed) for plan in plans]
         self._state_dir = state_dir
         self._stop = StopMark(state_dir)
         self._records = _Records(state_dir / records, github_url)
         self._amp = amp
+        self.say = say
 
     def serve(self, socket: Path) -> None:
         """Answers at this socket from now on, until the program ends."""
         # Whoever gets the socket's folder would get the state along with it.
-        if socket.parent.resolve().is_relative_to(self._state_dir.resolve()):
-            raise StateError(f"{socket}: must not be in the state directory")
+        folder, state = socket.parent.resolve(), self._state_dir.resolve()
+        if folder.is_relative_to(state) or state.is_relative_to(folder):
+            raise StateError(f"{socket}: must have a folder apart from the state directory")
         try:
             if socket.is_socket():  # of a controller that has ended
                 socket.unlink()
@@ -243,7 +246,11 @@ class _Server(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
         if not self._free.acquire(blocking=False):
             self.shutdown_request(request)
             return
-        super().process_request(request, client_address)
+        try:
+            super().process_request(request, client_address)
+        except BaseException:  # no thread could be started, so none gives it back
+            self._free.release()
+            raise
 
     def process_request_thread(self, request: Any, client_address: Any) -> None:
         try:
@@ -266,6 +273,9 @@ def _handler(interface: Interface) -> type[BaseHTTPRequestHandler]:
                 status, answer = error.status, {"error": str(error)}
             except ServiceError as error:
                 status, answer = 502, {"error": str(error)}
+            except Exception as error:  # the page gets an answer, and the operator the reason
+                interface.say(f"the page's interface: {type(error).__name__}: {error}")
+                status, answer = 500, {"error": "a fault in the controller, see its log"}
             content = json.dumps(answer).encode()
             self.send_response(status)
             self.send_header("Content-Type", "application/json")

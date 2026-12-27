@@ -162,7 +162,7 @@ def test_it_only_reads(method: str, port: int, controller: Controller) -> None:
     [
         ("localhost:8090", 200),
         ("127.0.0.1", 200),
-        ("[::1]:8090", 200),
+        ("[::1]:8090", 403),
         ("attacker.example:8090", 403),
         ("127.0.0.1.attacker.example", 403),
         ("localhost@attacker.example", 403),

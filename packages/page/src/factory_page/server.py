@@ -23,7 +23,7 @@ _FILES = {
 _PASSED_ON = re.compile(r"/v1/overview|/v1/runs/[\w-]+/log\?from=[0-9]{1,9}", re.ASCII)
 # A page of somebody else can have its own name lead to this machine. The browser then takes it for
 # the same site, but still sends that name.
-_HOSTS = ("127.0.0.1", "localhost", "::1")
+_HOSTS = ("127.0.0.1", "localhost")
 _HEADERS = {
     # Nothing but the page's own files runs or loads, and text cannot become markup by mistake.
     "Content-Security-Policy": (

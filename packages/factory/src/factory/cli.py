@@ -210,7 +210,9 @@ def _run(options: argparse.Namespace) -> int:
     records = Records(options.state_dir / _RECORDS)
     controller = Controller(plans, allowed, state, records, github, options.github_url, amp, _say)
     if options.interface is not None:
-        interface = Interface(plans, allowed, options.state_dir, _RECORDS, options.github_url, amp)
+        interface = Interface(
+            plans, allowed, options.state_dir, _RECORDS, options.github_url, amp, _say
+        )
         interface.serve(options.interface)
         _say(f"the page can read at {options.interface}")
     # Raises KeyboardInterrupt, as Ctrl-C does: it also ends a request that nobody answers.

@@ -254,7 +254,39 @@ def test_a_new_start_takes_the_place_of_the_old_socket(start: Start, interface: 
             assert interface.overview()["workItems"] == []
 
 
-def test_the_socket_is_never_next_to_the_state(start: Start, state_dir: Path) -> None:
-    with start(EXAMPLES / "review", "--interface", str(state_dir / "page.sock")) as controller:
-        assert controller.process.wait(timeout=30) == 1
-    assert "must not be in the state directory" in controller.output()
+def test_the_socket_never_brings_the_state_along(start: Start, state_dir: Path) -> None:
+    for folder in (state_dir, state_dir / "page", state_dir.parent):
+        folder.mkdir(exist_ok=True)
+        with start(EXAMPLES / "review", "--interface", str(folder / "page.sock")) as controller:
+            assert controller.process.wait(timeout=30) == 1
+        assert "apart from the state directory" in controller.output()
+
+
+def test_the_last_entries_of_a_log_are_not_missed(
+    github: FakeGitHub, amp: FakeAmp, start: Start, interface: Interface
+) -> None:
+    """A caller takes an empty answer with a final status for the end. So what is written before
+    AMP tells the final status has to be in the same answer."""
+    amp.agent = leaves()
+    github.open_pull(CHANGE, "ready-for-review")
+    with start(EXAMPLES / "review", "--interface", str(interface.path)) as controller:
+        controller.wait_until(lambda: any(i["endedAt"] for i in interface.items()))
+        ((run_id, run),) = amp.runs.items()
+        last = {"sequence": 1, "type": "model_message", "text": "the last words"}
+        amp.asked_for_run = lambda: run.log.append(last)
+        answer = interface.ask(f"/v1/runs/{run_id}/log?from=1")
+    assert answer == (200, {"status": "succeeded", "entries": [last], "gone": False})
+
+
+def test_a_fault_is_answered_and_logged(
+    github: FakeGitHub, amp: FakeAmp, start: Start, interface: Interface
+) -> None:
+    amp.agent = leaves()
+    github.open_pull(CHANGE, "ready-for-review")
+    with start(EXAMPLES / "review", "--interface", str(interface.path)) as controller:
+        controller.wait_until(lambda: any(i["endedAt"] for i in interface.items()))
+        ((run_id, run),) = amp.runs.items()
+        run.checks = [{"output": "an entry without its fields"}]
+        status, answer = interface.ask(f"/v1/runs/{run_id}/log")
+    assert (status, answer) == (500, {"error": "a fault in the controller, see its log"})
+    assert "the page's interface: KeyError" in controller.output()

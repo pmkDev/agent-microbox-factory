@@ -102,10 +102,16 @@ async function watch() {
   for (;;) {
     try {
       overview = await ask("/v1/overview");
+    } catch (error) {
+      say(overview ? "The controller does not answer. This is what it last said." : "The controller does not answer.", true);
+      await wait(OVERVIEW_SECONDS);
+      continue;
+    }
+    try {
       say(overview.stopped ? "Stopped by the operator: nothing starts until “factory resume”." : "The controller answers.", overview.stopped);
       draw();
     } catch (error) {
-      say(overview ? "The controller does not answer. This is what it last said." : "The controller does not answer.", true);
+      say(`This page cannot show what the controller says: ${error.message}`, true);
     }
     await wait(OVERVIEW_SECONDS);
   }

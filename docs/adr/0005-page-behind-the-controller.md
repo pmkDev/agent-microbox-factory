@@ -24,6 +24,8 @@ Rejected:
 
 ### How it is built (2026-12-27, [#12](https://github.com/pmkDev/agent-microbox-factory/issues/12))
 
+Two containers instead of one was decided by Claude while building it, not by the maintainer, and is easy to change.
+
 - **The controller's interface is a Unix socket in a folder of its own,** which is mounted into the page's container. A port on the loopback address would be reachable for every program and web page of the machine, but not for a container without the machine's network.
 - **The page's container has no network at all** (`network_mode: none`). That is the only setting of Docker under which it provably reaches neither AMP nor GitHub: a container that publishes a port has a way out, and in an `internal` network Docker publishes none (tried with Docker 29).
 - **So the browser comes in through a second small container, the door.** It has the port, passes bytes to the page's socket and looks at none of them. Both run from one image and start with one command. The door is not cut off from networks as strictly as the page: what it lacks is anything to be talked into.

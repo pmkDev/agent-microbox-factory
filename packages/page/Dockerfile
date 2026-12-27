@@ -7,8 +7,8 @@
 
 FROM docker.io/library/python:3.13.18-slim-trixie@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f
 # Where the page makes its socket for the door. Docker takes over who may write there when it makes
-# the volume, and the containers run as the operator, whose id is not known here.
-RUN mkdir -m 1777 /run/door
+# the volume, and the containers run as the operator, whose id is not known here and can change.
+RUN mkdir -m 777 /run/door
 COPY packages/page/src/factory_page /opt/page/factory_page
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONPATH=/opt/page
