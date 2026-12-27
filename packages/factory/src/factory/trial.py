@@ -20,7 +20,7 @@ from factory.findings import Finding, read_findings
 from factory.github import LinkedIssue, Subject
 from factory.handover import bundle_commit, git
 from factory.judge import wrong_model
-from factory.plan import RULES_FILES, Plan
+from factory.plan import RULES_FILES, Plan, Work
 from factory.problem import Problem, RefusedError
 from factory.record import Outputs
 from factory.schema import violations
@@ -205,7 +205,7 @@ class Trial:
         with tempfile.TemporaryDirectory(prefix="factory-") as scratch:
             repository = Path(scratch) / "case"
             commit, patch = _commit(case, repository)
-            task = self._plan.review_task(
+            work = self._plan.review(
                 Subject(
                     kind="pull",
                     repository=_REPOSITORY,
@@ -222,11 +222,11 @@ class Trial:
                 [LinkedIssue(1, *case.issue)] if case.issue else [],
                 _rules(case),
             )
-            if task is None:
+            if work is None:
                 return Verdict(case, failure="it is too large for one task")
             bundle = bundle_commit(repository.as_uri(), None, commit, Path(scratch), configs=False)
             repository_id = self._amp.hand_over(bundle.file)
-        run_id = self._start(bundle.commit, repository_id, task, say)
+        run_id = self._start(bundle.commit, repository_id, work, say)
         say(f"{case.name}: started run {run_id}")
         ended = False
         try:
@@ -242,7 +242,7 @@ class Trial:
             return Verdict(case, failure=f"the run ended as {run.status}: {run.error}")
         ran = Outputs(factory_state=self._patiently(lambda: self._amp.factory_state(run_id)))
         if wrong := wrong_model(
-            ran.models, ran.model_upstream, self._plan.model, mock_model=self._mock_model
+            ran.models, ran.model_upstream, self._plan.first.model, mock_model=self._mock_model
         ):
             return Verdict(case, failure=" ".join(wrong))
         if not run.has_patch:
@@ -253,9 +253,11 @@ class Trial:
         except NoAnswerError as error:
             return Verdict(case, failure=str(error))
 
-    def _start(self, commit: str, repository_id: str, task: str, say: Callable[[str], None]) -> str:
+    def _start(
+        self, commit: str, repository_id: str, work: Work, say: Callable[[str], None]
+    ) -> str:
         try:
-            return self._amp.start(self._plan.agent, commit, repository_id, task)
+            return self._amp.start(work.agent, commit, repository_id, work.task)
         except UnansweredStartError:
             try:
                 run_id = self._patiently(lambda: self._amp.run_on(repository_id))

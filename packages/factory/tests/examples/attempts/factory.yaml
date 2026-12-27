@@ -1,0 +1,30 @@
+schemaVersion: "0.2.0"
+name: Example factory with a foreman
+description: Tries to reproduce a reported bug, and then to do so with less.
+repositories:
+  - owner: acme
+    name: shop
+workerDefaults: {}
+x-amp:
+  testPaths: ["tests/**"]
+blueprint:
+  worker: foreman
+  start:
+    to: reproduce
+  stages:
+    reproduce:
+      worker: implementer
+      prompt: Write one test that fails because of the bug.
+      to:
+        - stage: narrow
+          when: The test does more than the bug needs.
+        - stage: end
+          when: The test is about the bug and nothing else.
+      x-amp:
+        proof: reproduced
+    narrow:
+      worker: implementer
+      prompt: Write the smallest test that fails because of the bug.
+      to: end
+      x-amp:
+        proof: reproduced

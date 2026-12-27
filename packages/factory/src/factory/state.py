@@ -14,6 +14,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import IO, Any
 
+from factory.foreman import Way, allowed_ways
+
 _VERSION = 1
 
 
@@ -23,6 +25,8 @@ class StateError(Exception):
 
 # The stage before the blueprint's: the target repository's own checks, before anything is changed.
 BASELINE = "baseline"
+# The stage of a run that proposes the next step. The Open Factory Spec keeps this name free.
+FOREMAN = "foreman"
 
 
 @dataclass
@@ -33,7 +37,7 @@ class Attempt:
     repository_id: str
     run_id: str | None = None
     over: bool = False
-    # Its name in the blueprint, or `BASELINE`.
+    # Its name in the blueprint, `BASELINE` or `FOREMAN`.
     stage: str = ""
     # For the evidence record: who works on it, on the commit that AMP got, since when.
     worker: str | None = None
@@ -42,21 +46,101 @@ class Attempt:
     started_at: str | None = None
 
 
+@dataclass(frozen=True)
+class StageWork:
+    """What a run at one stage is told, and where the blueprint leads from there."""
+
+    worker: str
+    agent: str
+    model: str
+    # Without the issue.
+    prompt: str
+    # What has to hold before the ways on are open.
+    proof: str
+    ways: list[Way]
+
+
+@dataclass(frozen=True)
+class Foreman:
+    worker: str
+    agent: str
+    model: str
+    prompt: str
+
+
+@dataclass(frozen=True)
+class StageResult:
+    """What came of a run at a stage."""
+
+    stage: str
+    run_id: str
+    # For people and for the foreman.
+    text: str
+    # The label that the issue gets when it ends with this.
+    label: str
+    proven: bool
+    # Why the work ends without what the factory was to deliver, when it ends with this.
+    aborted: str = ""
+    # What the foreman wanted of this run.
+    note: str = ""
+
+
 @dataclass
 class Assignment:
-    """What is to be done about an issue, as it was when it was released and its work began.
+    """What is to be done about an issue, as it was when it was released and its work began, and
+    how far that is.
 
     It is kept because the work takes several runs: a later edit of the issue or of the factory's
     files changes nothing of it.
     """
 
+    # The one that is worked on, or was last.
     stage: str
-    agent: str
-    task: str
+    stages: dict[str, StageWork]
+    foreman: Foreman
+    # Its title, its text and the comments that count.
+    issue: str
     test_paths: list[str]
     protected_paths: list[str]
-    # For the evidence record.
-    worker: str | None = None
+    # What the foreman wants of the run at this stage.
+    note: str = ""
+    results: list[StageResult] = field(default_factory=list[StageResult])
+    # Whether the foreman is to choose what comes next, and why its last proposal was refused.
+    is_asked: bool = False
+    refusal: str = ""
+
+    @property
+    def allowed_ways(self) -> tuple[Way, ...]:
+        """Where the work can go on after its last result."""
+        ways = self.stages[self.stage].ways
+        return allowed_ways(self.stage, self.results[-1].proven, ways)
+
+    @property
+    def shown(self) -> StageResult | None:
+        """The result that people get: the last one, but none makes an earlier proof undone."""
+        proven = [result for result in self.results if result.proven]
+        return (proven or self.results or [None])[-1]
+
+    def go_to(self, stage: str, note: str = "") -> None:
+        self.stage, self.note = stage, note
+        self.is_asked, self.refusal = False, ""
+
+    @classmethod
+    def read(cls, kept: dict[str, Any]) -> "Assignment":
+        """From what `asdict` made of it."""
+        if "stages" not in kept:
+            raise StateError(
+                "An issue is in work since an older version of the factory, and this one cannot go "
+                "on with it. Let the older version finish it first."
+            )
+        fields = dict(kept)
+        fields["foreman"] = Foreman(**kept["foreman"])
+        fields["results"] = [StageResult(**result) for result in kept["results"]]
+        fields["stages"] = {
+            name: StageWork(ways=[Way(**way) for way in work.pop("ways")], **work)
+            for name, work in kept["stages"].items()
+        }
+        return cls(**fields)
 
 
 @dataclass
@@ -84,7 +168,7 @@ class WorkItem:
     released_at: str
     # The commit its runs start from. Two commits of a pull request are two work items.
     commit: str
-    # The one that has to answer.
+    # The one that has to answer in its last run.
     model: str
     attempts: list[Attempt] = field(default_factory=list[Attempt])
     # The UTC day of its first run.
@@ -207,7 +291,7 @@ class State:
                 item = WorkItem(
                     **entry,
                     attempts=attempts,
-                    assignment=Assignment(**assignment) if assignment else None,
+                    assignment=Assignment.read(assignment) if assignment else None,
                 )
                 self.items[item.key] = item
             self.released_commits = dict(document["releasedCommits"])

@@ -171,9 +171,10 @@ def test_a_trial_that_is_interrupted_stops_its_run(cases: Path, amp: FakeAmp) ->
     command = [sys.executable, "-m", "factory.cli", "trial", str(FACTORY), str(cases)]
     process = subprocess.Popen([*command, "--amp-url", amp.url, "--poll-seconds", "0.01"])
     end = time.monotonic() + 30
-    while not amp.runs and time.monotonic() < end:
+    # Once it asks for the status it knows the run.
+    while not any(run.still_running < 1_000_000 for run in list(amp.runs.values())):
+        assert time.monotonic() < end
         time.sleep(0.02)
-    time.sleep(0.2)
     process.terminate()
     assert process.wait(timeout=30) == 1
     assert amp.stopped == list(amp.runs)

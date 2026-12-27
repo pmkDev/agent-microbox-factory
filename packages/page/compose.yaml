@@ -1,0 +1,53 @@
+# The page and its door (docs/page.md). From the repository root:
+#
+#   export FACTORY_USER="$(id -u):$(id -g)" FACTORY_PAGE_DIR="$HOME/.local/state/factory-page"
+#   docker compose --file packages/page/compose.yaml up --build --detach
+name: factory-page
+
+x-both: &both
+  image: factory-page
+  user: ${FACTORY_USER:?must be the user the controller runs as, for example 1000:1000}
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  mem_limit: 256m
+  pids_limit: 200
+  restart: unless-stopped
+
+services:
+  # Reads from the controller and answers the browser. It has no network at all.
+  page:
+    <<: *both
+    build:
+      context: ../..
+      dockerfile: packages/page/Dockerfile
+    network_mode: none
+    command: [page, --interface, /run/interface/controller.sock, --socket, /run/door/page.sock]
+    volumes:
+      - type: bind
+        source: ${FACTORY_PAGE_DIR:?must be the folder of the controller's --interface socket}
+        target: /run/interface
+        read_only: true
+        bind: { create_host_path: false }
+      - door:/run/door
+
+  # Passes bytes from the machine's loopback address to the page, and gets nothing else to see.
+  door:
+    <<: *both
+    # The page's service builds it. No registry has it.
+    pull_policy: never
+    command: [door, --socket, /run/door/page.sock, --port, "8090"]
+    networks: [door]
+    ports: ["127.0.0.1:${FACTORY_PAGE_PORT:-8090}:8090"]
+    volumes:
+      - door:/run/door:ro
+    depends_on: [page]
+
+networks:
+  door:
+    driver_opts:
+      # Answers from the outside do not find back to it: it needs none.
+      com.docker.network.bridge.enable_ip_masquerade: "false"
+
+volumes:
+  door:

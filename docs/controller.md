@@ -48,7 +48,7 @@ When GitHub or AMP does not answer, is overloaded or, in AMP's case, was killed,
 
 ## Reproducing a bug
 
-An issue with `bug` and `ready-for-agent` gets a test that provably fails because of the bug, or a question ([ADR-0003](adr/0003-proof-of-a-bug-fix.md)). It works on the newest commit of the default branch, in two runs:
+An issue with `bug` and `ready-for-agent` gets a test that provably fails because of the bug, or a question ([ADR-0003](adr/0003-proof-of-a-bug-fix.md)). It works on the newest commit of the default branch, in at least two runs:
 
 1. **The baseline:** the checks in the repository's `.amp.toml`, before anything is changed. AMP's agent `scripted` triggers them, so no model is asked. All have to pass. AMP cuts long output; should its answer still be over 10 MiB, the controller cannot read it and the work ends here, too. The result is kept for the commit and serves every issue there. When it stops the work, a later release lets them run again.
 2. **The reproduction:** the worker gets the issue's title, its text and the comments of people with write access, as they were when the work began. It writes one test and says what came of it in a [file](#the-reproduction-file). AMP runs the checks again, with its patch.
@@ -65,12 +65,64 @@ The controller itself judges the proof. All of this has to hold:
 | Label | When | The comment |
 |---|---|---|
 | `in-progress` | From the first run to the last. | none |
-| `needs-info` | The worker wrote no test, or its test passes on this commit. | What was tried, and a question. |
+| `needs-info` | The worker wrote no test, or its test passes on this commit, and nobody chose another step. Or the foreman asks. | What was tried, and a question. |
 | `ready-for-human` | Everything else: the bug is reproduced (the fix is a person's work so far), a check is red already, the repository has no checks, the patch touches other files, a check did not come to an end, or the run failed. | A report, with the test and the end of what the checks printed. |
 
 **To let the factory work on it again,** say in a comment or in the issue's text what is new, and set `ready-for-agent` again. The comments of people without write access are not read, so repeat what matters in them. A release while the work is going on is taken up after it.
 
 That a test fails for the reported reason stays a judgement: read it. The controller goes by what a check prints, and a program can print anything: a test that prints another one's name can deceive it. In doubt it says that nothing is proven.
+
+**When there is no proof,** the [foreman](#the-foreman) chooses how to go on, unless it is the one who wrote the test.
+
+## The foreman
+
+A blueprint can have several stages, each with a test that reproduces the bug as its proof. Where there is more than one way on, the factory's foreman, an agent, chooses ([ADR-0002](adr/0002-foreman-proposes-controller-decides.md)). It proposes, and the controller decides:
+
+```mermaid
+flowchart TD
+  R[A run at a stage has ended] --> P{Proven?}
+  P -->|yes, one way on| N[Next stage, or the end]
+  P -->|yes, several ways| F[Foreman]
+  P -->|no| F
+  F -->|an allowed step| D[The controller carries it out]
+  F -->|anything else| A[It is asked once more, with the reason]
+  A -->|an allowed step| D
+  A -->|anything else| H[ready-for-human]
+```
+
+| Step | Allowed | What happens |
+|---|---|---|
+| `stage` | After a proven stage: those that its `to` names. Otherwise the same stage again. | A run at that stage, with the task that the foreman wrote. |
+| `end` | After a proven stage whose `to` names `end`. | The result is posted. |
+| `ask` | always | `needs-info`, with the foreman's question. |
+| `give_up` | always | `ready-for-human`, with its reason. |
+
+- **It never judges a proof.** The controller has done that before, and offers what follows from it.
+- **It gets** its worker's prompt and skills, the prompt of the automation, the issue as every worker gets it, the results so far, and the steps that are allowed now. When there is no room for all results, the oldest are left out; without room for the last one the work ends.
+- **It works in a box** as the reviewer does: it can read the files of the commit, start no program, and reach neither GitHub nor AMP. AMP runs no checks after it.
+- **Its task for the next run** is added to what the worker is told at that stage and replaces none of it. The run begins with the same files as the first one and has to prove the same.
+- **Its runs count** for the [limit of a work item](#limits). It is asked, also for the second time, only when two runs are left: its own and the one it can choose. Otherwise the work ends.
+- **It is not asked** where there is one way on, after a run of its own (nobody judges their own work, so a factory with one worker has no choice to make), when a patch touches a protected file, when another model or the mock model answered, and when the operator stopped the run. The work ends then.
+
+**When the work ends, people get** the last result, or the last proven one if a later stage proved nothing more, and the comment names its run.
+
+What an issue tells the foreman to do changes at most which of these steps it proposes and what it writes into the task. Its reasons are in the [evidence record](evidence-record.md).
+
+### The step file
+
+The foreman writes one file, `.factory/step.json`, and the controller discards the rest of the patch:
+
+```json
+{
+  "schemaVersion": 1,
+  "decision": "stage",
+  "stage": "reproduce",
+  "task": "Call price() with an empty basket. The first attempt never emptied it.",
+  "reason": "The issue is about an empty basket, and no attempt had one."
+}
+```
+
+`stage` and `task` belong to the decision `stage` only, and `question` to `ask`. A file that is missing or breaks the schema counts as a proposal that is not allowed, and so does a run that failed. The schema is [`step.schema.json`](../packages/factory/src/factory/schemas/step.schema.json).
 
 ## Release
 
@@ -108,7 +160,7 @@ A program that runs in the reviewer's box can write the findings. So for a revie
 
 This holds for every pull request, whoever opened it. It does not hold for a worker with the agent `scripted`, whose task is a program of the factory's own: what that starts is up to its author.
 
-What remains is the text: a title, a patch, a file or an issue can try to talk the reviewer into a mild judgement. A run on an issue starts from the default branch, with that branch's `.amp.toml` and all tools.
+What remains is the text: a title, a patch, a file or an issue can try to talk the reviewer into a mild judgement. A worker's run on an issue starts from the default branch, with that branch's `.amp.toml` and all tools; the foreman's has neither.
 
 ## Limits
 
@@ -203,6 +255,7 @@ docker run --rm --name factory --network host \
 - `--network host`: AMP listens on the loopback address of the machine.
 - `--user`: your own user, who can read the key file and write the state.
 - Several factories: mount each directory and name them one after the other.
+- For the page: one more folder and one more option ([page.md](page.md)).
 - `docker stop factory` ends it. A run that is going on goes on in AMP, and the next start picks it up.
 
 | Option | Default | |
@@ -211,6 +264,7 @@ docker run --rm --name factory --network host \
 | `--key-file` | required | The App's private key. It is read once, at the start. |
 | `--amp-url` | `http://127.0.0.1:8080` | |
 | `--github-api-url`, `--github-url` | GitHub's | For the tests, and for a GitHub of your own. |
+| `--interface` | none | The socket to make for [the page](page.md). Without it there is no page. |
 | `--poll-seconds` | 60 | The time between two looks. |
 | `--state-dir` | `/var/lib/factory` | See [Restart and stop](#restart-and-stop). |
 | `--max-…` | | See [Limits](#limits). |
