@@ -600,8 +600,11 @@ class Controller:
                 "AMP runs them on a patch only, and the repository's .gitignore hides .factory/"
             )
             return _nothing(item, "The repository's checks did not run.", reason)
-        outputs = self._amp.check_outputs(run_id) if run.checks else {}
-        broken = broken_baseline(run.checks, outputs)
+        try:
+            printed = self._amp.check_outputs(run_id) if run.checks else {}
+        except AnswerTooLargeError:
+            printed = None
+        broken = broken_baseline(run.checks, printed)
         # Its first paragraph is ours, what follows shows what the checks printed.
         reason = broken.partition("\n\n")[0] if broken else None
         if broken:
