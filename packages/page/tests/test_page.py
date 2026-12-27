@@ -120,7 +120,7 @@ def test_it_serves_its_files_and_lets_the_browser_load_nothing_else(port: int) -
 def test_text_of_strangers_reaches_the_browser_as_json_only(
     port: int, controller: Controller
 ) -> None:
-    for target in ("/v1/overview", "/v1/runs/20261227T100000Z-0a/log?from=7"):
+    for target in ("/v1/overview", "/v1/platform", "/v1/runs/20261227T100000Z-0a/log?from=7"):
         status, headers, content = ask(port, target)
         assert (status, headers["Content-Type"]) == (200, "application/json")
         assert headers["X-Content-Type-Options"] == "nosniff"
@@ -138,6 +138,8 @@ def test_text_of_strangers_reaches_the_browser_as_json_only(
         "/v1/runs/x/log?from=1&more=1",
         "/v1/runs/../kill/log?from=1",
         "/v1/overview?x=1",
+        "/v1/platform?query=up",
+        "/v1/platform/api/v1/query",
         "/../page.js",
         "/static/page.js",
         "/etc/passwd",

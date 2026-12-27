@@ -22,7 +22,7 @@ from factory.github import GitHub, LinkedIssue, Listed, Subject, TooLargeError
 from factory.handover import bundle_commit
 from factory.judge import wrong_model
 from factory.labels import IN_PROGRESS, NEEDS_INFO, READY_FOR_HUMAN, RELEASED, STATES
-from factory.limits import Allowed
+from factory.limits import Allowed, Limits
 from factory.plan import RULES_FILES, SCRIPTED, Plan, Trigger, Work, next_run, stage_task
 from factory.proof import (
     BASELINE_TASK,
@@ -320,7 +320,7 @@ class Controller:
 
     def _begin(self, candidate: _Candidate) -> None:
         plan, item = candidate.plan, candidate.item
-        if self._are_runs_used_up(item, plan.first.name):
+        if self._are_runs_used_up(item, plan.first.name) or self._are_dollars_used_up(item):
             return
         wait = self._no_room(plan, item) or self._amp_not_ready()
         if wait is not None:
@@ -383,8 +383,29 @@ class Controller:
         return self._runs_allowed(item) - item.runs(stage)
 
     def _runs_allowed(self, item: WorkItem) -> int:
+        return self._limits_of(item).runs
+
+    def _limits_of(self, item: WorkItem) -> Limits:
         plan = self._plans.get(item.factory)  # the work of one that is gone goes on
-        return (plan.limits if plan else self._allowed.limits).runs
+        return plan.limits if plan else self._allowed.limits
+
+    def _are_dollars_used_up(self, item: WorkItem) -> bool:
+        """Whether this work item has cost too much for another run. Then it has ended."""
+        limits = self._limits_of(item)
+        reason = limits.why_no_more(self._records.cost(item))
+        if reason is None or limits.dollars is None:
+            return False
+        self._records.waits(item, "dollarsPerWorkItem", limits.dollars)
+        if item.assignment is not None and item.assignment.results:
+            self._say(f"{item}: no further run: {reason}")
+            what = f"No further run was started. {reason}"
+            self._finish(item, _instead(item.assignment, READY_FOR_HUMAN, what))
+        else:
+            # The baseline has run, or a run that came to nothing.
+            what = "No further run was started."
+            self._say(f"{item}: no further run: {reason}")
+            self._finish(item, _nothing(item, what, reason))
+        return True
 
     def _out_of_runs(self, item: WorkItem, assignment: Assignment) -> Outcome:
         """The work ends with its last result, because no run is left to go on from there."""
@@ -483,7 +504,7 @@ class Controller:
             reason = "The results are too long for the foreman to choose the next step."
             self._finish(item, _ended(assignment, reason, aborted=reason))
             return
-        if self._are_runs_used_up(item, work.stage):
+        if self._are_runs_used_up(item, work.stage) or self._are_dollars_used_up(item):
             return
         wait = self._amp_not_ready()
         if not baseline and self._state.baseline_goes_on(item.repository, item.commit):

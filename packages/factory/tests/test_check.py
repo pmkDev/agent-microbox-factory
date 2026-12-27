@@ -239,6 +239,14 @@ def test_an_unsupported_trigger_is_refused_by_name(bugfix: Path, trigger: str, r
     [
         (FACTORY, "reworkRounds: 1", "reworkRounds: -1", "x-amp.limits.reworkRounds: -1 is less"),
         (FACTORY, "workItemsAtOnce: 2", "workItems: 2", "x-amp.limits.workItems: unknown key"),
+        (
+            FACTORY,
+            "reworkRounds: 1",
+            "dollarsPerWorkItem: 0",
+            "x-amp.limits.dollarsPerWorkItem: 0 is less",
+        ),
+        (FACTORY, "reworkRounds: 1", "dollarsPerWorkItem: .nan", "line 12: the number is not a"),
+        (FACTORY, "reworkRounds: 1", "dollarsPerWorkItem: .inf", "line 12: the number is not a"),
         (FACTORY, "deploy/**", "/etc/**", "x-amp.protectedPaths.0: '/etc/**' should not be valid"),
         (FACTORY, "deploy/**", "../x", "x-amp.protectedPaths.0: '../x' should not be valid"),
         (FACTORY, "proof: reproduced", "proof: trust-me", "blueprint.stages.reproduce.x-amp.proof"),

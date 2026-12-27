@@ -6,6 +6,7 @@
 
 const OVERVIEW_SECONDS = 5;
 const LOG_SECONDS = 2;
+const PLATFORM_SECONDS = 15;
 const MOST_RUNS = 100;
 // A longer text is folded.
 const LONG = 1200;
@@ -21,7 +22,20 @@ const LIMITS = {
   workItemsAtOnce: (n) => `${count(n, "work item", "work items")} at once`,
   workItemsPerDay: (n) => `${count(n, "work item", "work items")} a day`,
   runsPerWorkItem: (n) => `${count(n, "run", "runs")} for one work item`,
+  dollarsPerWorkItem: (n) => `${dollars(n)} for one work item`,
   ampRuns: (n) => `${count(n, "run", "runs")} in AMP at once`,
+};
+// What AMP's Prometheus counts, and since when it does.
+const STORED = "all runs that AMP has stored";
+const STARTED = "the time since the service started";
+const NUMBERS = {
+  runsWithoutSuccess: ["Runs that did not succeed", STORED],
+  modelErrors: ["Failed model calls of the RAG agent", STARTED],
+  refusals: ["Requests that the PII service refused", STARTED],
+  denials: ["Denied connections and DNS queries of runs", STORED],
+  secretViolations: ["Secrets sent to a wrong host, and blocked", STORED],
+  personalData: ["Personal data that the PII service found", STARTED],
+  unreadableRuns: ["Runs that the exporter could not read, missing above", STORED],
 };
 const ENTRIES = {
   system_prompt: "Instructions",
@@ -84,6 +98,17 @@ function tick(element) {
 
 const time = (moment) => (moment ? new Date(moment).toLocaleString([], { dateStyle: "short", timeStyle: "short" }) : "");
 const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+
+/** With all its digits, but two at least, as the controller writes it on GitHub. */
+const dollars = (usd) => `$${usd.toFixed(6).replace(/0{1,4}$/, "")}`;
+
+/** What AMP says it cost. What is not known is never shown as 0. */
+function costOf(cost) {
+  if (!cost) return "";
+  if (cost.usd === null) return "unknown";
+  return cost.incomplete ? `at least ${dollars(cost.usd)}` : dollars(cost.usd);
+}
+
 const runAddress = (run) => `#run=${encodeURIComponent(run.id)}`;
 
 async function ask(target) {
@@ -149,13 +174,13 @@ function drawFactory(factory, items) {
     const states = state === "running" ? ["running", "in_work"] : [state];
     return make("span", "", make("b", "", own.filter((item) => states.includes(item.state)).length), text);
   });
-  const { workItemsAtOnce, workItemsPerDay, runsPerWorkItem } = factory.limits;
+  const { workItemsAtOnce, workItemsPerDay, runsPerWorkItem, dollarsPerWorkItem } = factory.limits;
   return make(
     "div", "",
     make("strong", "foreign", factory.name),
     make("span", "note foreign", factory.repositories.join(", ")),
     make("div", "counts", ...counts),
-    make("span", "note", `Limits: ${workItemsAtOnce} at once, ${workItemsPerDay} a day, ${count(runsPerWorkItem, "run", "runs")} each`),
+    make("span", "note", `Limits: ${workItemsAtOnce} at once, ${workItemsPerDay} a day, ${count(runsPerWorkItem, "run", "runs")}${dollarsPerWorkItem == null ? "" : ` and ${dollars(dollarsPerWorkItem)}`} each`),
   );
 }
 
@@ -171,6 +196,7 @@ function drawItem(item) {
     make("td", "short", item.attempts),
     make("td", "short", item.reworkRounds),
     make("td", "short", item.durationSeconds !== null ? duration(item.durationSeconds) : item.runs.length ? span(item.foundAt, null) : ""),
+    make("td", "", costOf(item.cost), item.cost && !item.endedAt ? " so far" : null),
     make("td", "", ...outcome(item)),
   );
 }
@@ -207,6 +233,81 @@ function drawRun({ item, run }) {
     make("td", `state foreign ${look}`, status),
     make("td", "short", time(run.startedAt)),
     make("td", "short", span(run.startedAt, run.endedAt)),
+    make("td", "short", costOf(run.cost)),
+  );
+}
+
+// --- The state of AMP -------------------------------------------------------------------------------
+
+let drawnPlatform = "";
+
+async function watchPlatform() {
+  for (;;) {
+    let platform;
+    try {
+      platform = await ask("/v1/platform");
+    } catch (error) {
+      platform = { status: "unknown" };
+    }
+    try {
+      at("platform-note").textContent = PLATFORM[platform.status](platform);
+      // As above, only when something is new.
+      const news = JSON.stringify({ ...platform, at: null });
+      if (news !== drawnPlatform) drawPlatform(platform);
+      drawnPlatform = news;
+    } catch (error) {
+      at("platform-note").textContent = `This page cannot show what the controller says: ${error.message}`;
+    }
+    await wait(platform.status === "asking" ? OVERVIEW_SECONDS : PLATFORM_SECONDS);
+  }
+}
+
+const PLATFORM = {
+  off: () => "Not set up: the controller was started without the address of AMP’s Prometheus.",
+  asking: () => "Asking AMP’s Prometheus…",
+  unknown: () => "The controller does not answer.",
+  unreachable: ({ trouble }) => `No numbers at the moment. ${trouble}`,
+  answers: ({ at: moment, trouble }) => `Read ${time(moment)}.${trouble ? ` Something is missing: ${trouble}` : ""}`,
+};
+
+function drawPlatform(platform) {
+  const { grafana, langfuse } = platform.links ?? {};
+  const details = [[grafana, "Grafana", " for the numbers"], [langfuse, "Langfuse", " for the model calls"]]
+    .filter(([address]) => address)
+    .flatMap(([address, name, what], i) => [i ? ", " : "Details: ", link(address, name), what]);
+  at("platform-links").replaceChildren(...details);
+  at("platform").hidden = platform.status !== "answers";
+  if (platform.status !== "answers") return;
+  at("services").replaceChildren(...platform.services.map(drawService));
+  at("alerts").replaceChildren(...drawAlerts(platform.alerts));
+  at("numbers").replaceChildren(...platform.numbers.map(drawNumber));
+}
+
+function drawService({ name, up }) {
+  const [state, look] = up === null ? ["no data", "quiet"] : up ? ["up", "good"] : ["down", "bad"];
+  return make("li", "", make("span", "foreign", name), " ", make("span", `state ${look}`, state));
+}
+
+function drawAlerts(alerts) {
+  if (alerts === null) return [make("li", "", "Active alerts: ", make("span", "state quiet", "no data"))];
+  if (!alerts.length) return [make("li", "", "No active alert.")];
+  return alerts.map((alert) =>
+    make(
+      "li", "",
+      make("span", "state bad foreign", `${alert.state === "firing" ? "Alert" : `Alert (${alert.state})`}: ${alert.name}`),
+      make("div", "foreign", alert.summary),
+      make("div", "note foreign", [alert.severity, `since ${time(alert.since)}`].filter(Boolean).join(", ")),
+    ));
+}
+
+function drawNumber({ id, total, parts }) {
+  const [what, over] = NUMBERS[id] ?? [id, ""];
+  return make(
+    "tr", "",
+    make("td", "", what),
+    make("td", total === null ? "short quiet" : "short", total ?? "no data"),
+    make("td", "foreign", parts.map((part) => `${part.count} ${part.name}`).join(", ")),
+    make("td", "note", over),
   );
 }
 
@@ -233,6 +334,7 @@ function drawRunHead(id) {
     make("span", `state foreign ${look}`, status), " ",
     make("span", "foreign", [run.stage, run.worker, run.model, `run ${id}`].filter(Boolean).join(", ")), " ",
     span(run.startedAt, run.endedAt),
+    run.cost ? `, cost: ${costOf(run.cost)}` : "",
   );
   at("run-error").textContent = run.error ?? "";
   at("run-checks").replaceChildren(
@@ -331,3 +433,4 @@ window.addEventListener("hashchange", go);
 setInterval(() => document.querySelectorAll("[data-since]").forEach(tick), 1000);
 go();
 watch();
+watchPlatform();

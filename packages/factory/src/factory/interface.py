@@ -1,8 +1,9 @@
 """What the page may know: a read-only interface of the controller (docs/page.md).
 
-It speaks HTTP on a Unix socket, so that no network leads to it. It has two operations, both `GET`.
-It reads the evidence records from the disk and logs from AMP, in threads of its own: the
-controller's work neither waits for it nor shares anything with it that changes.
+It speaks HTTP on a Unix socket, so that no network leads to it. It has three operations, all `GET`.
+It reads the evidence records from the disk, logs from AMP and numbers from AMP's Prometheus, in
+threads of its own: the controller's work neither waits for it nor shares anything with it that
+changes.
 """
 
 import json
@@ -18,7 +19,9 @@ from typing import Any, cast
 from urllib.parse import parse_qs, quote, urlsplit
 
 from factory.amp import Amp
+from factory.cost import cost_of
 from factory.limits import Allowed
+from factory.monitoring import Monitoring
 from factory.plan import Plan
 from factory.record import SCHEMA_VERSION
 from factory.service import RefusedRequestError, ServiceError
@@ -51,6 +54,7 @@ class Interface:
         records: str,
         github_url: str,
         amp: Amp,
+        monitoring: Monitoring,
         say: Callable[[str], None],
     ) -> None:
         self._factories = [_factory(plan, allowed) for plan in plans]
@@ -58,6 +62,7 @@ class Interface:
         self._stop = StopMark(state_dir)
         self._records = _Records(state_dir / records, github_url)
         self._amp = amp
+        self._monitoring = monitoring
         self.say = say
 
     def serve(self, socket: Path) -> None:
@@ -79,6 +84,8 @@ class Interface:
         url = urlsplit(target)
         if url.path == "/v1/overview":
             return self._overview()
+        if url.path == "/v1/platform":
+            return self._monitoring.state()
         if match := _LOG.fullmatch(url.path):
             first = parse_qs(url.query).get("from", ["1"])[-1]
             if not re.fullmatch(r"[1-9][0-9]{0,8}", first):
@@ -167,6 +174,7 @@ def _factory(plan: Plan, allowed: Allowed) -> Json:
             "workItemsAtOnce": limits.at_once,
             "workItemsPerDay": limits.per_day,
             "runsPerWorkItem": limits.runs,
+            "dollarsPerWorkItem": limits.dollars,
         },
     }
 
@@ -194,6 +202,8 @@ def _in_short(name: str, record: Json, github_url: str) -> Json:
         "durationSeconds": record["durationSeconds"],
         "attempts": record["attempts"],
         "reworkRounds": record["reworkRounds"],
+        # Not from the record's own field, which an older one lacks.
+        "cost": _cost(runs),
         "abortReason": record["abortReason"],
         "limitsHit": [_only(hit, "limit", "allowed", "at") for hit in record["limitsHit"]],
         "findings": findings[-1] if findings else None,
@@ -207,8 +217,14 @@ def _run(run: Json) -> Json:
     fields = "id", "stage", "worker", "agent", "model", "startedAt", "endedAt", "status", "error"
     return {
         **_only(run, *fields),
+        "cost": _cost([run]),
         "checks": [_only(check, "name", "result", "durationMs") for check in run["checks"]],
     }
+
+
+def _cost(runs: list[Json]) -> Json | None:
+    cost = cost_of(runs)
+    return cost.as_json() if cost else None
 
 
 def _state(record: Json) -> str:
