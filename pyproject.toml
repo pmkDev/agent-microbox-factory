@@ -7,6 +7,7 @@ members = ["packages/*"]
 dev = [
     "pyright==1.1.414",
     "pytest==9.2.0",
+    "pytest-xdist==3.9.0",
     "ruff==0.17.7",
     "types-jsonschema==4.26.0.20261223",
     "types-pyyaml==6.0.12.20261223",
@@ -42,7 +43,14 @@ venvPath = "."
 venv = ".venv"
 
 [tool.pytest.ini_options]
-addopts = ["--strict-markers", "--import-mode=importlib"]
+# The test files run side by side, one process per core. All tests of a file stay in one process, in
+# order: a T2 file must not start its containers and boxes at the same time.
+addopts = [
+    "--strict-markers",
+    "--import-mode=importlib",
+    "--numprocesses=auto",
+    "--dist=loadfile",
+]
 testpaths = ["packages"]
 # The fakes that several test files share.
 pythonpath = ["packages/factory/tests"]

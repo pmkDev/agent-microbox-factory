@@ -586,8 +586,10 @@ def test_neither_the_key_nor_a_token_leaves_the_controller(
     posted = [request.body for request in github.requests]
     seen = [*amp.received, *in_box, *posted, controller.output().encode(), arguments, environment]
     seen += [request.path.encode() for request in github.requests]
-    kept = [file.read_bytes() for file in state_dir.rglob("*") if file.is_file()]
-    assert len(kept) == 3  # the state, its lock and the evidence record
+    files = [file for file in state_dir.rglob("*") if file.is_file()]
+    kept = [file.read_bytes() for file in files]
+    # The state, its lock and the evidence record. The end may come while one is written anew.
+    assert len([file for file in files if file.suffix != ".new"]) == 3
     assert any(pull.head.encode() in text for text in kept)
     seen += kept
     assert not [secret for secret in secrets if any(secret in text for text in seen)]
