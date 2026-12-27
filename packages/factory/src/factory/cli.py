@@ -2,11 +2,9 @@
 
 import argparse
 import math
-import signal
 import sys
 from collections.abc import Callable
 from pathlib import Path
-from types import FrameType
 from urllib.parse import urlsplit
 
 from factory.amp import Amp
@@ -14,6 +12,7 @@ from factory.controller import Controller, stop_runs
 from factory.directory import Factory, load_factory
 from factory.github import GitHub, KeyFileError
 from factory.interface import Interface
+from factory.interrupt import ignore_signals, interrupt_on_signals
 from factory.labels import create_missing_labels
 from factory.limits import Allowed, Limits
 from factory.monitoring import Links, Monitoring
@@ -29,9 +28,6 @@ from factory.trial import Trial, TrialError, Verdict, read_cases, summary
 _RECORDS = "records"
 # Where docs/page.md makes them reachable.
 _DETAILS = {"grafana": "http://localhost:3001", "langfuse": "http://localhost:3000"}
-_INTERRUPTS = (signal.SIGTERM, signal.SIGINT, signal.SIGALRM)
-# Cleaning up is rarely this slow. When it is, it can leave a scratch folder behind.
-_INTERRUPT_AGAIN_SECONDS = 1.0
 
 
 def main(arguments: list[str] | None = None) -> int:
@@ -275,24 +271,12 @@ def _run(options: argparse.Namespace) -> int:
         interface.serve(options.interface)
         _say(f"the page can read at {options.interface}")
     try:
-        for number in _INTERRUPTS:
-            signal.signal(number, _interrupt)
+        interrupt_on_signals()
         controller.work(options.poll_seconds)
     except KeyboardInterrupt:
-        for number in _INTERRUPTS:
-            signal.signal(number, signal.SIG_IGN)
+        ignore_signals()
         _say("stopped")
     return 0
-
-
-def _interrupt(_number: int, _frame: FrameType | None) -> None:
-    """Ends the work wherever it is, also a request that nobody answers.
-
-    Python drops an exception that is raised in a destructor, and its standard library loses one in
-    other places. So the alarm raises it again until it has come through.
-    """
-    signal.setitimer(signal.ITIMER_REAL, _INTERRUPT_AGAIN_SECONDS)
-    raise KeyboardInterrupt
 
 
 def _stop(options: argparse.Namespace) -> int:
@@ -328,15 +312,16 @@ def _trial(options: argparse.Namespace) -> int:
     amp = Amp(options.amp_url)
     trial = Trial(plan, amp, mock_model=options.allow_mock_model, poll_seconds=options.poll_seconds)
     trial.check_model()
-    signal.signal(signal.SIGTERM, signal.default_int_handler)
     verdicts: list[Verdict] = []
     try:
+        interrupt_on_signals()
         for case in cases:
             verdict = trial.review(case, _say)
             verdicts.append(verdict)
             for line in verdict.lines():
                 print(_one_line(line), flush=True)
     except KeyboardInterrupt:
+        ignore_signals()
         _say("stopped")
     print()
     for line in summary(verdicts):
