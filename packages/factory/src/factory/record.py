@@ -19,6 +19,7 @@ from typing import Any, cast
 from factory.amp import Check, Run
 from factory.findings import without_credentials
 from factory.github import Account, Ended, Subject
+from factory.plan import SCRIPTED
 from factory.proof import Outcome
 from factory.schema import violations
 from factory.state import BASELINE, Attempt, StateError, WorkItem, now, write_json
@@ -361,8 +362,7 @@ def _run(record: Record, item: WorkItem, attempt: Attempt) -> dict[str, Any]:
             "stage": attempt.stage or None,
             "worker": attempt.worker,
             "agent": attempt.agent,
-            # The checks alone run without a model.
-            "model": None if attempt.stage == BASELINE else item.model,
+            "model": None if attempt.agent == SCRIPTED else item.model,
             "commit": item.commit,
             "startCommit": attempt.start_commit,
             "startedAt": attempt.started_at,
