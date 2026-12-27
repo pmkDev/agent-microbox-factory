@@ -1,8 +1,8 @@
 """Reads the files of a factory directory: YAML, and Markdown with YAML frontmatter.
 
 Stricter than YAML itself. A key that is there twice, or that YAML reads as something other than
-text, is an error (Open Factory Spec, section 3), and so is an alias, because what a file says has
-to stand where a reviewer reads it.
+text, is an error (Open Factory Spec, section 3). So is an alias, because what a file says has to
+stand where a reviewer reads it, and a tag, because it changes what a value means.
 """
 
 from pathlib import Path
@@ -27,6 +27,11 @@ class _StrictLoader(yaml.SafeLoader):
             alias = cast("Any", self).get_event()
             raise yaml.MarkedYAMLError(
                 problem="YAML aliases are not supported", problem_mark=alias.start_mark
+            )
+        event = cast("Any", self).peek_event()
+        if getattr(event, "tag", None) is not None:
+            raise yaml.MarkedYAMLError(
+                problem="YAML tags are not supported", problem_mark=event.start_mark
             )
         if self._depth == _DEEPEST_NESTING:
             raise yaml.MarkedYAMLError(problem="nested too deeply")
@@ -55,9 +60,12 @@ class _StrictLoader(yaml.SafeLoader):
         """Refuses what Python could read but not write again: half characters, endless numbers."""
         text = super().construct_scalar(node)
         problem = None
-        if any("\ud800" <= character <= "\udfff" for character in text):
+        try:
+            # YAML's \u takes one half of a character at a time, as JSON's does.
+            text = text.encode("utf-16", "surrogatepass").decode("utf-16")
+        except UnicodeDecodeError:
             problem = "holds half of a character"
-        elif node.tag == "tag:yaml.org,2002:int" and len(text) > _LONGEST_NUMBER:
+        if node.tag == "tag:yaml.org,2002:int" and len(text) > _LONGEST_NUMBER:
             problem = "the number is too long"
         if problem:
             raise yaml.MarkedYAMLError(problem=problem, problem_mark=node.start_mark)
@@ -100,7 +108,7 @@ def _parse(text: str, first_line: int, empty: dict[str, Any] | None = None) -> d
     except yaml.MarkedYAMLError as error:
         line = f"line {error.problem_mark.line + first_line}: " if error.problem_mark else ""
         raise DocumentError(f"{line}{error.problem}") from error
-    except (yaml.YAMLError, ValueError) as error:
+    except (yaml.YAMLError, ValueError, ArithmeticError) as error:
         raise DocumentError(f"not valid YAML: {error}") from error
     if document is None and empty is not None:
         return empty

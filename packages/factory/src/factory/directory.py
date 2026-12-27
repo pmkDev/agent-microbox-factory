@@ -11,7 +11,7 @@ from typing import Any
 
 from factory.documents import DocumentError, read_markdown, read_text, read_yaml
 from factory.problem import Problem, RefusedError
-from factory.rules import FACTORY_FILE, README_FILE, Parts, Text, wrong_between
+from factory.rules import FACTORY_FILE, Parts, Text, wrong_between
 from factory.shape import wrong_in_automation, wrong_in_factory, wrong_in_skill, wrong_in_worker
 from factory.subset import DIRECTORIES, EXTENSION, SHARED, Place
 
@@ -42,8 +42,11 @@ def load_factory(root: Path) -> Factory:
 
     First each file on its own, and only when all of them are right, how they fit together.
     """
-    if not root.is_dir():
-        raise RefusedError([Problem("", "", "is not a directory")])
+    try:
+        if not root.is_dir():
+            raise RefusedError([Problem("", "", "is not a directory")])
+    except OSError as error:
+        raise RefusedError([Problem("", "", f"cannot be read: {error.strerror}")]) from error
     problems: list[Problem] = []
     parts = _read(root, problems)
     if not problems:
@@ -102,7 +105,7 @@ def _read(root: Path, problems: list[Problem]) -> Parts:
     )
     skills = read_all([file for file in files if _SKILL.fullmatch(file)], wrong_in_skill)
     factory = read(FACTORY_FILE, read_yaml, wrong_in_factory)
-    known = {FACTORY_FILE, README_FILE, *workers, *automations, *skills}
+    known = {FACTORY_FILE, *workers, *automations, *skills}
     return Parts(
         factory=factory or {},
         workers={file.split("/")[1]: text for file, text in workers.items()},
@@ -117,30 +120,30 @@ def _files(root: Path, problems: list[Problem]) -> list[str]:
     found: list[str] = []
 
     def walk(directory: Path) -> None:
-        try:
-            entries = sorted(directory.iterdir())
-        except OSError as error:
-            name = directory.relative_to(root).as_posix()
-            problems.append(Problem(f"{name}/", "", f"cannot be read: {error.strerror}"))
-            return
-        for path in entries:
+        for path in sorted(directory.iterdir()):
             name = path.relative_to(root).as_posix()
             if path.is_symlink():
                 problems.append(Problem(name, "", "symbolic links are not followed"))
             elif name in DIRECTORIES:
                 problems.append(Problem(f"{name}/", "", f"not supported: {DIRECTORIES[name]}"))
-            elif re.fullmatch(r"(workers|automations)/@[^/]*", name):
+            elif re.fullmatch(r"(workers|automations|skills|workers/[^/]+/skills)/@[^/]*", name):
                 problems.append(Problem(f"{name}/", "", f"not supported: {SHARED}"))
             elif path.is_dir() and name.count("/") + 1 == _DEEPEST_DIRECTORY:
                 problems.append(Problem(f"{name}/", "", "is nested too deeply"))
             elif path.is_dir():
-                walk(path)
+                try:
+                    walk(path)
+                except OSError as error:
+                    problems.append(Problem(f"{name}/", "", f"cannot be read: {error.strerror}"))
             elif path.is_file():
                 found.append(name)
             else:
                 problems.append(Problem(name, "", "is not a regular file"))
 
-    walk(root)
+    try:
+        walk(root)
+    except OSError as error:
+        problems.append(Problem("", "", f"cannot be read: {error.strerror}"))
     return found
 
 
@@ -149,9 +152,9 @@ def _names(files: list[str], kind: str) -> list[str]:
     return sorted({file.split("/")[1] for file in files if re.match(rf"{kind}/[^/]+/", file)})
 
 
-def _text(file: Path) -> str | None:
-    """A file's text, or None when it is no text."""
+def _text(file: Path) -> str | DocumentError:
+    """A file's text, or why it has none: that matters only when something uses the file."""
     try:
         return read_text(file)
-    except DocumentError:
-        return None
+    except DocumentError as error:
+        return error

@@ -24,17 +24,17 @@ Two complete examples are in [`packages/factory/tests/examples/`](../packages/fa
 
 ```text
 factory.yaml                               # required, with a blueprint
-README.md                                  # optional, for people; not read
+README.md                                  # optional, for people; ignored
 workers/<name>/worker.md                   # exactly one worker is the foreman
 workers/<name>/skills/<skill>/SKILL.md     # only for this worker; wins over a shared skill of the same name
 skills/<skill>/SKILL.md                    # for all workers
 automations/<name>/automation.md           # what starts the blueprint
-stages/<name>.md                           # prompts that the blueprint refers to; another place is allowed too
+stages/<name>.md                           # prompts that the blueprint refers to; another place is allowed too, at most 10 directories deep
 ```
 
 - Any other file is refused, and so is a worker that is neither the foreman nor in a stage. A skill is its one `SKILL.md`: the controller puts it into the task text, so further files could not reach the agent.
 - Symbolic links in the directory are refused and not followed.
-- YAML is read strictly: a key that is there twice, a key that is not text (write `"on"`, not `on`) and aliases (`*name`) are errors. A file may have 1 MiB.
+- YAML is read strictly: a key that is there twice, a key that is not text (write `"on"`, not `on`) aliases (`*name`) and tags (`!!name`) are errors. A file may have 1 MiB and nest 50 levels.
 - For each worker its prompt, its skills, the longest prompt of its stages and the longest prompt of an automation must stay below 64 KiB together, which is what AMP takes as a task. The issue or pull request comes on top, so stay well below.
 
 ## Supported and refused
@@ -49,7 +49,7 @@ stages/<name>.md                           # prompts that the blueprint refers t
 | Worker | `description`, `workerRole`, `model`, prompt |
 | Automation | `displayName`, `enabled`, `triggers`, prompt; `worker` only if it names the foreman |
 | Skill | `name` (the name of its directory), `description`, `license`, `metadata`, text |
-| `extends` and what belongs to it (`params`, `staffing`, `workers`, `gateOverrides`), `imports/`, `routers/`, `model: router:…`, names with `@` or `/` | refused: a factory is one directory |
+| `extends` and what belongs to it (`params`, `staffing`, `workers`, `gateOverrides`), `imports/`, `routers/`, `model: router:…`, a directory of a worker, automation or skill that begins with `@`, a stage's `worker: <alias>/<name>` | refused: a factory is one directory |
 | `runners/`, `runner` | refused: AMP and the target repository's `.amp.toml` decide this |
 | `scorers/`, `benchmarks/`, `scorerDefaults` | refused for now, planned later |
 | `webhooks/`, `integrations` | refused: the controller asks GitHub and talks to nothing else |
@@ -108,7 +108,7 @@ x-amp:
 | `testPaths` | none; required when a stage has a proof other than `none` | Where the target repositories keep their tests. |
 | `protectedPaths` | none | Files no patch may touch, in addition to those that are always protected: `.github/`, `.amp.toml`, `.microbox.toml`, lockfiles and dependency manifests. |
 
-The operator's limits hold over these. Paths are glob patterns from the root of the target repository: `*` stands for anything within one name, `**` for any number of directories, and `tests/**` for everything in `tests`. Other special characters, such as `!` or `?`, are refused, and so is a pattern that covers everything.
+The operator's limits hold over these. Paths are glob patterns from the root of the target repository: `*` stands for anything within one name, `**` for any number of directories, and `tests/**` for everything in `tests`. Other special characters, such as `!` or `?`, are refused, and so is `**` alone or followed only by more wildcards, which covers everything.
 
 ### At a stage
 

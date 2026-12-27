@@ -413,7 +413,7 @@ def test_text_from_a_file_stays_on_its_line(bugfix: Path) -> None:
             "file: stages/../../outside.md",
             [
                 "factory.yaml: blueprint.stages.reproduce.prompt.file: "
-                "there is no text file 'stages/../../outside.md'",
+                "there is no such file as 'stages/../../outside.md'",
                 "stages/reproduce.md: nothing in the factory uses this file",
             ],
         ),
@@ -616,11 +616,20 @@ REFUSED_AS_A_WHOLE = {
     "factory/$defs/blueprintImportGateOverrides/additionalProperties/additionalProperties",
     "factory/$defs/blueprintGate",
     "automation/$defs/inlineSchedule",
+    "common/$defs/sharedSourceRef",
+    "common/$defs/sharedSettingsSourceRef",
+    "common/$defs/promptParam/oneOf/1",
+    "common/$defs/mcpServerEntry",
+    "common/$defs/networkPolicy",
+    "common/$defs/harnessAuth",
+    "common/$defs/harnessCommon",
+    "common/$defs/requiredRepos/items",
+    "common/$defs/hookSource",
 }
 
 
 def published_mappings() -> dict[str, list[str]]:
-    """The keys of every mapping in the copied schemas of the three documents, at any depth."""
+    """The keys of every mapping in the schemas of the three documents and what they share."""
     found: dict[str, list[str]] = {}
 
     def walk(part: Any, place: str) -> None:
@@ -635,7 +644,7 @@ def published_mappings() -> dict[str, list[str]]:
                 walk(item, f"{place}/{number}")
 
     schemas = Path(factory.__file__).parent / "schemas/open-factory-spec"
-    for name in ("factory", "worker", "automation"):
+    for name in ("factory", "worker", "automation", "common"):
         walk(json.loads((schemas / f"{name}.schema.json").read_text()), name)
     return found
 
@@ -668,7 +677,12 @@ def test_every_published_key_is_supported_or_refused(bugfix: Path, mapping: str,
 @pytest.mark.parametrize(
     ("content", "reason"),
     [
-        ("!!str [a]: 1\n", "line 1: a key must be text"),
+        ("[a]: 1\n", "line 1: a key must be text"),
+        ("name: !!bool '##[add-mask]acme'\n", "line 1: YAML tags are not supported"),
+        ("name: !!map [a]\n", "line 1: YAML tags are not supported"),
+        ("name: !!int ''\n", "line 1: YAML tags are not supported"),
+        ("name: !own x\n", "line 1: YAML tags are not supported"),
+        (f"name: {'1:' * 300}1.0\n", "not valid YAML: int too large to convert to float"),
         ('name: "\\ud800"\n', "line 1: holds half of a character"),
         (f"name: 0x{'f' * 6000}\n", "line 1: the number is too long"),
         (f"name: {'[' * 60}{']' * 60}\n", "nested too deeply"),
@@ -706,7 +720,44 @@ def test_what_cannot_be_read_is_refused(
     assert f"  {FACTORY}: cannot be read: Permission denied" in capsys.readouterr().err
     monkeypatch.setattr(Path, "iterdir", refuse)
     assert main(["check", str(bugfix)]) == 1
-    assert "  ./: cannot be read: Permission denied" in capsys.readouterr().err
+    assert "  cannot be read: Permission denied" in capsys.readouterr().err
+
+
+def test_a_directory_that_cannot_be_entered_is_refused(
+    bugfix: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    is_symlink = Path.is_symlink
+
+    def refuse(self: Path) -> bool:
+        if self.parent.name == "stages":
+            raise PermissionError(13, "Permission denied")
+        return is_symlink(self)
+
+    monkeypatch.setattr(Path, "is_symlink", refuse)
+    assert main(["check", str(bugfix)]) == 1
+    assert capsys.readouterr().err.splitlines()[1:] == [
+        "  stages/: cannot be read: Permission denied"
+    ]
+
+
+def test_a_path_that_is_too_long_is_refused() -> None:
+    assert refusal(Path("a" * 5000)) == ["cannot be read: File name too long"]
+
+
+def test_a_character_in_two_halves_is_one_character(bugfix: Path) -> None:
+    edit(bugfix / FACTORY, "name: Example bugfix factory", 'name: "\\ud83d\\ude42"')
+    assert "  name: \U0001f642" in check(bugfix).stdout
+
+
+def test_a_prompt_file_that_cannot_be_used_says_why(bugfix: Path) -> None:
+    (bugfix / "stages/reproduce.md").write_text("a" * (1024 * 1024 + 1))
+    assert refusal(bugfix) == ["stages/reproduce.md: is larger than 1048576 bytes"]
+
+
+def test_the_readme_can_be_a_prompt(bugfix: Path) -> None:
+    (bugfix / "stages/reproduce.md").rename(bugfix / "README.md")
+    edit(bugfix / FACTORY, "file: stages/reproduce.md", "file: README.md")
+    assert check(bugfix).returncode == 0
 
 
 def test_text_from_a_directory_is_no_command_for_a_github_runner(bugfix: Path) -> None:
@@ -722,6 +773,8 @@ def test_text_from_a_directory_is_no_command_for_a_github_runner(bugfix: Path) -
     assert r"name: #\x23[add-mask]acme" in check(bugfix).stdout
     odd = bugfix.rename(bugfix.parent / "a\n::error::b")
     assert check(odd).stdout.splitlines()[0].endswith(r"a\n::error::b: accepted")
+    (odd / FACTORY).unlink()
+    assert check(odd).stderr.splitlines()[0].endswith(r"a\n::error::b: refused")
 
 
 # --- What would be accepted and then ignored ---------------------------------------------------
@@ -785,8 +838,19 @@ def test_a_worker_that_no_stage_uses_is_refused(bugfix: Path) -> None:
 
 
 def test_a_shared_component_put_in_place_is_refused_by_name(bugfix: Path) -> None:
-    (bugfix / "workers/implementer").rename(bugfix / "workers/@shared")
-    assert refusal(bugfix) == [f"workers/@shared/: {SHARED}"]
+    skills = bugfix / "workers/implementer/skills"
+    (skills / "small-changes").rename(skills / "@shared")
+    (bugfix / "automations/issue-released").rename(bugfix / "automations/@shared")
+    assert refusal(bugfix) == [
+        f"automations/@shared/: {SHARED}",
+        f"workers/implementer/skills/@shared/: {SHARED}",
+    ]
+
+
+@pytest.mark.parametrize("pattern", ["*", "*/*", "**/*.lock", "**/generated/**"])
+def test_a_path_with_wildcards_is_accepted(bugfix: Path, pattern: str) -> None:
+    edit(bugfix / FACTORY, "deploy/**", pattern)
+    assert check(bugfix).returncode == 0
 
 
 @pytest.mark.parametrize("pattern", ["!deploy/**", "deploy/?", "**", "**/*", "a\\nb"])

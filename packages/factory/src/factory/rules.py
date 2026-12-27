@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from pathlib import PurePosixPath
 from typing import Any
 
+from factory.documents import DocumentError
 from factory.problem import Problem
 from factory.subset import EXTENSION
 
@@ -32,8 +33,8 @@ class Parts:
     workers: Mapping[str, Text]
     automations: Mapping[str, Text]
     skills: Mapping[str, Text]
-    # Every other file but the README, with None for what is no text.
-    others: Mapping[str, str | None]
+    # Every other file: its text, or why it cannot be read.
+    others: Mapping[str, str | DocumentError]
 
 
 def wrong_between(parts: Parts) -> Iterator[Problem]:
@@ -130,14 +131,16 @@ def _prompts(parts: Parts) -> Iterator[Problem]:
     """The files that no known place claims: they must be the prompt of a stage."""
     used = _prompt_files(parts)
     for stage, file in used.items():
-        if parts.others.get(file) is None:
+        if file not in parts.others:
             place = f"blueprint.stages.{stage}.prompt.file"
-            yield Problem(FACTORY_FILE, place, f"there is no text file {file!r}")
+            yield Problem(FACTORY_FILE, place, f"there is no such file as {file!r}")
     for file, text in sorted(parts.others.items()):
         if file in used.values():
-            if text is not None and not text.strip():
+            if isinstance(text, DocumentError):
+                yield Problem(file, "", str(text))
+            elif not text.strip():
                 yield Problem(file, "", "is empty")
-        else:
+        elif file != README_FILE:
             yield Problem(file, "", "nothing in the factory uses this file")
 
 
@@ -183,9 +186,9 @@ def _task_lengths(parts: Parts) -> Iterator[Problem]:
     prompt_files = _prompt_files(parts)
     prompts: dict[str, list[str]] = {name: [""] for name in parts.workers}
     for name, stage in parts.factory["blueprint"]["stages"].items():
-        file = prompt_files.get(name)
-        prompt = (parts.others.get(file) or "") if file else stage["prompt"]
-        prompts.setdefault(stage["worker"], []).append(prompt)
+        prompt = parts.others.get(prompt_files[name]) if name in prompt_files else stage["prompt"]
+        if isinstance(prompt, str):
+            prompts.setdefault(stage["worker"], []).append(prompt)
     start = max((_size(automation.body) for automation in parts.automations.values()), default=0)
     for name, worker in parts.workers.items():
         own = {
