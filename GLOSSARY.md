@@ -13,6 +13,7 @@ Terms from AMP (run, run interface, run log, factory state, check, agent definit
 | **Stage** | One step of a blueprint, done by one worker. | phase |
 | **Automation** | The file that says which event on GitHub starts the blueprint. | |
 | **Proof** | Facts about runs that the controller checks itself before a stage counts as done. | |
+| **Findings** | What a reviewer says about a pull request, each with file, line, problem, consequence and whether it must be fixed. They leave the box in one file, `.factory/findings.json` ([docs/controller.md](docs/controller.md)). | comments, issues |
 | **Release** | The label by which a person with the right to do so allows the work, and with it its cost. | trigger |
 | **Baseline** | The checks of the target repository on the start commit, before anything is changed. They must pass, or a later failure proves nothing. | |
 | **Rework** | A new fix after a review with must-fix findings. | retry (the same stage again after it failed) |

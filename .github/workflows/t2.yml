@@ -1,0 +1,100 @@
+# T2: the controller's image, once between two fakes and once next to a real AMP in full mode,
+# whose agents work in microVMs. That needs KVM and fails without it. The model is always AMP's
+# mock model and GitHub is always a fake, so no job here has a credential.
+name: t2
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: t2-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # renovate: datasource=pypi depName=uv
+  UV_VERSION: "0.13.15"
+  FACTORY_IMAGE: factory
+
+jobs:
+  container:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+
+      - name: Build the image
+        run: docker build --file packages/factory/Dockerfile --tag "$FACTORY_IMAGE" .
+
+      - name: Tests
+        run: uv run --locked pytest -v packages/factory/tests/t2_container.py
+
+  amp:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      AMP_STATE_DIR: ${{ github.workspace }}/../amp-state
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The AMP that the factory is tested with. Raised by hand, with the run interface's changes
+      # read (AGENTS.md, Pins).
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: pmkDev/agent-microbox-platform
+          ref: 1f65109a59a3a6512b3eaf010de741aa9c13c642
+          path: amp
+          persist-credentials: false
+
+      - name: Open KVM to every user
+        run: |
+          test -e /dev/kvm || { echo "::error::/dev/kvm is missing: AMP's full mode needs it"; exit 1; }
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules > /dev/null
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo udevadm settle
+          test -r /dev/kvm -a -w /dev/kvm
+
+      - name: Free disk space
+        working-directory: amp
+        run: .github/t2/free-disk-space.sh
+
+      # It downloads a lot, and one download that times out ends it. Again, it goes on where it was.
+      - name: Install AMP
+        working-directory: amp
+        run: |
+          install() { ./setup --non-interactive --mode full --no-monitoring --allow-undersized; }
+          install || { echo "::warning::./setup failed, trying once more"; install; }
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+
+      - name: Build the image
+        run: docker build --file packages/factory/Dockerfile --tag "$FACTORY_IMAGE" .
+
+      - name: Tests
+        run: |
+          export KUBECONFIG="$AMP_STATE_DIR/kubeconfig"
+          k3s kubectl port-forward --namespace amp svc/amp-sandbox-service 8080:8080 &
+          timeout 60 sh -c 'until curl -fs http://127.0.0.1:8080/v1/upstream; do sleep 1; done'
+          uv run --locked pytest -v packages/factory/tests/t2_amp.py
+
+      - name: What AMP says
+        if: failure()
+        run: |
+          export KUBECONFIG="$AMP_STATE_DIR/kubeconfig"
+          k3s kubectl get pods,jobs,events --all-namespaces || true
+          k3s kubectl logs --namespace amp deploy/amp-sandbox-service --tail=200 || true

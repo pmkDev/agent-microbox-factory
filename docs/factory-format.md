@@ -133,3 +133,14 @@ x-amp:
 ```
 
 Required. The name of the AMP [agent definition](https://github.com/pmkDev/agent-microbox-platform/blob/main/GLOSSARY.md) the worker runs as. Whether AMP has one of this name shows only when a run starts.
+
+A run of AMP is a shell command. For `scripted`, AMP's definition without a model, that is the text of the prompts, so the worker's prompt begins with the script and ends it with `exit 0`. For every other definition the controller starts Claude Code with the text as its prompt.
+
+## What the controller carries out so far
+
+`factory run` ([docs/controller.md](controller.md)) refuses a directory with more than this, and names the part:
+
+- one stage, with the proof `none` and `to: end`, without `inputs` and `outputs`;
+- one worker, the foreman, who works on that stage;
+- triggers with the event `pull_request_labeled`;
+- no `x-amp` at the top of `factory.yaml`: limits and paths are not kept yet.

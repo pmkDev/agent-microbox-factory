@@ -38,7 +38,23 @@ class Factory:
 
 
 def load_factory(root: Path) -> Factory:
-    """The factory in this directory. Raises `RefusedError` with every reason against it.
+    """The factory in this directory. Raises `RefusedError` with every reason against it."""
+    parts = read_factory(root)
+    return Factory(
+        name=parts.factory["name"],
+        repositories=tuple(f"{r['owner']}/{r['name']}" for r in parts.factory["repositories"]),
+        foreman=parts.factory["blueprint"]["worker"],
+        workers=tuple(parts.workers),
+        stages=tuple(
+            Stage(name, stage[EXTENSION]["proof"])
+            for name, stage in parts.factory["blueprint"]["stages"].items()
+        ),
+        automations=tuple(parts.automations),
+    )
+
+
+def read_factory(root: Path) -> Parts:
+    """The files of an accepted directory. Raises `RefusedError` with every reason against it.
 
     First each file on its own, and only when all of them are right, how they fit together.
     """
@@ -53,17 +69,7 @@ def load_factory(root: Path) -> Factory:
         problems += wrong_between(parts)
     if problems:
         raise RefusedError(problems)
-    return Factory(
-        name=parts.factory["name"],
-        repositories=tuple(f"{r['owner']}/{r['name']}" for r in parts.factory["repositories"]),
-        foreman=parts.factory["blueprint"]["worker"],
-        workers=tuple(parts.workers),
-        stages=tuple(
-            Stage(name, stage[EXTENSION]["proof"])
-            for name, stage in parts.factory["blueprint"]["stages"].items()
-        ),
-        automations=tuple(parts.automations),
-    )
+    return parts
 
 
 def _read(root: Path, problems: list[Problem]) -> Parts:

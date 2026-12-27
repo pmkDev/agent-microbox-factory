@@ -1,0 +1,169 @@
+"""An AMP that answers as its run interface, version 1, says, without a box.
+
+https://github.com/pmkDev/agent-microbox-platform/blob/main/docs/run-interface.md
+
+The agent of a run is a function of the test: it gets the start commit's files and the task. What
+it changed becomes the run's patch, made by git as AMP makes it.
+"""
+
+import json
+import re
+import tempfile
+import threading
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+
+from fake_github import git
+
+Agent = Callable[[Path, str], None]
+_FIELDS = {"agent", "repository_id", "base_commit", "task"}
+
+
+@dataclass
+class Run:
+    request: dict[str, Any]
+    patch: str
+    # How often its status is still asked for before it has ended.
+    still_running: int
+    status: str
+    error: str | None
+    models: dict[str, Any]
+
+
+@dataclass
+class FakeAmp:
+    agent: Agent = lambda _folder, _task: None
+    still_running: int = 1
+    status: str = "succeeded"
+    error: str | None = None
+    models: dict[str, Any] = field(default_factory=lambda: {"value": ["claude-opus-5-5"]})
+    # A test puts in here the status and code that the start of a run is refused with.
+    refusal: tuple[int, str] | None = None
+    # The next run starts, but this often the caller gets an error instead of its id or of the list.
+    faults_after_start: int = 0
+    agents: tuple[str, ...] = ("claude-judging",)
+    runs: dict[str, Run] = field(default_factory=dict[str, Run])
+    received: list[bytes] = field(default_factory=list[bytes])
+    bundles: dict[str, bytes | None] = field(default_factory=dict[str, bytes | None])
+
+    def __post_init__(self) -> None:
+        self._server = ThreadingHTTPServer(("127.0.0.1", 0), self._handler())
+        threading.Thread(target=self._server.serve_forever, args=(0.01,), daemon=True).start()
+        self.url = f"http://127.0.0.1:{self._server.server_address[1]}"
+
+    def close(self) -> None:
+        self._server.shutdown()
+        self._server.server_close()
+
+    def tasks(self) -> list[str]:
+        return [run.request["task"] for run in self.runs.values()]
+
+    def _answer(self, method: str, path: str, body: bytes) -> tuple[int, Any]:
+        if (method, path) == ("POST", "/v1/repositories"):
+            assert json.loads(body)["size_bytes"] > 0
+            name = f"repository-{len(self.bundles)}"
+            self.bundles[name] = None
+            return 201, {"repository_id": name}
+        if match := re.fullmatch(r"PUT /v1/repositories/([\w-]+)", f"{method} {path}"):
+            self.bundles[match[1]] = body
+            header = re.match(rb"# v2 git bundle\n([0-9a-f]{40}) refs/amp/base\n\nPACK", body)
+            if not header:
+                return 422, {"error": "not a bundle of one commit", "code": "invalid_repository"}
+            return 200, {"repository_id": match[1], "base_commit": header[1].decode()}
+        if (method, path) == ("POST", "/v1/runs"):
+            return self._start(json.loads(body))
+        if (method, path) == ("GET", "/v1/runs"):
+            if self.faults_after_start:
+                return self._fault()
+            return 200, [
+                {"run_id": name, "repository_id": run.request["repository_id"]}
+                for name, run in self.runs.items()
+            ]
+        if match := re.fullmatch(r"GET /v1/runs/([\w-]+)(?:/outputs/(\w+))?", f"{method} {path}"):
+            run = self.runs.get(match[1])
+            if run is None:
+                return 404, {"error": "no such run", "code": "unknown_run"}
+            return self._run(match[1], run) if match[2] is None else self._output(run, match[2])
+        return 404, {"error": "no such operation", "code": "unknown_operation"}
+
+    def _start(self, request: dict[str, Any]) -> tuple[int, Any]:
+        if self.refusal:
+            return self.refusal[0], {"error": "refused by the test", "code": self.refusal[1]}
+        if set(request) != _FIELDS or len(request["task"].encode()) > 64 * 1024:
+            return 422, {"error": "a field is wrong", "code": "invalid_request"}
+        if request["agent"] not in self.agents:
+            return 422, {"error": f"unknown agent {request['agent']!r}", "code": "invalid_request"}
+        bundle = self.bundles.pop(request["repository_id"], None)
+        if bundle is None:
+            return 404, {"error": "no such repository", "code": "unknown_repository"}
+        run_id = f"20261227T100000Z-{len(self.runs):016x}"
+        patch = self._work(bundle, request["base_commit"], request["task"])
+        self.runs[run_id] = Run(
+            request, patch, self.still_running, self.status, self.error, self.models
+        )
+        if self.faults_after_start:
+            return self._fault()
+        return 202, {"run_id": run_id, "status": "running"}
+
+    def _fault(self) -> tuple[int, Any]:
+        self.faults_after_start -= 1
+        return 500, {"error": "a fault in the service", "code": "service_error"}
+
+    def _work(self, bundle: bytes, commit: str, task: str) -> str:
+        with tempfile.TemporaryDirectory() as scratch:
+            folder = Path(scratch) / "workspace"
+            folder.mkdir()
+            (Path(scratch) / "start.bundle").write_bytes(bundle)
+            git(folder, "init", "--quiet")
+            # The commit's parents are missing in the bundle, as AMP asks for.
+            (folder / ".git/shallow").write_text(f"{commit}\n")
+            git(folder, "fetch", "--quiet", "../start.bundle", "refs/amp/base")
+            git(folder, "checkout", "--quiet", "FETCH_HEAD")
+            self.agent(folder, task)
+            git(folder, "add", "--all")
+            return git(folder, "diff", "--binary", "--cached", "FETCH_HEAD")
+
+    def _run(self, run_id: str, run: Run) -> tuple[int, Any]:
+        running = run.still_running > 0
+        run.still_running -= 1
+        kept = not running and run.patch and run.status == "succeeded"
+        return 200, {
+            "run_id": run_id,
+            "status": "running" if running else run.status,
+            "error": None if running else run.error,
+            "outputs": {"patch": "somewhere" if kept else None},
+        }
+
+    def _output(self, run: Run, name: str) -> tuple[int, Any]:
+        if name == "patch" and run.patch:
+            return 200, run.patch
+        if name == "factory_state":
+            return 200, {"schema_version": 1, "state": {"models": run.models}}
+        return 404, {"error": "no such output", "code": "unknown_output"}
+
+    def _handler(self) -> type[BaseHTTPRequestHandler]:
+        amp = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, format: str, *args: Any) -> None:
+                pass
+
+            def _serve(self) -> None:
+                body = self.rfile.read(int(self.headers.get("content-length", 0)))
+                amp.received.append(f"{self.command} {self.path}\n{self.headers}".encode() + body)
+                if self.command == "POST" and self.headers["content-type"] != "application/json":
+                    status, answer = 415, {"error": "no", "code": "wrong_content_type"}
+                else:
+                    status, answer = amp._answer(self.command, self.path, body)
+                data = (answer if isinstance(answer, str) else json.dumps(answer)).encode()
+                self.send_response(status)
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            do_GET = do_POST = do_PUT = _serve
+
+        return Handler
