@@ -39,7 +39,6 @@ The schema, with every field, is [`record.schema.json`](../packages/factory/src/
 - **Every action names an actor and a role.** The actor is a `person` or an `app` with its login on GitHub, or the `controller`. The role is `operator` for the one who runs the factory and for the controller, which works with the operator's access; `approver` for who releases, for who merges, and for a person who reviews and has write access when the pull request ends; `viewer` for every other reviewer, apps included. `factory stop` knows no login, so its actor is `operator`.
 - **Another release, and another commit of a pull request,** is another work item with a record of its own.
 - **Times** are UTC. Those of the release, the merge and other people's reviews are GitHub's, the rest are the controller's.
-- **A run of a pull request** can start from another commit than the pull request's own: `startCommit` is the one AMP got.
 
 ## What it does not hold
 
