@@ -16,6 +16,34 @@ CHANGE = {"price.py": "price = 2\n"}
 # --- Restart ----------------------------------------------------------------------------------
 
 
+# Python drops what is raised in a destructor. The standard library loses an exception elsewhere
+# too, for example while it prepares a request.
+SIGNAL_IN_A_DESTRUCTOR = """
+import os, signal, time
+sleep, is_sent = time.sleep, []
+class Dropped:
+    def __del__(self):
+        os.kill(os.getpid(), signal.{name})
+        sleep(0)
+def first_send(seconds):
+    if not is_sent:
+        is_sent.append(True)
+        Dropped()
+    sleep(seconds)
+time.sleep = first_send
+"""
+
+
+@pytest.mark.parametrize("by", [signal.SIGTERM, signal.SIGINT])
+def test_a_signal_ends_the_controller_also_when_python_loses_it(
+    by: signal.Signals, start: Start, tmp_path: Path
+) -> None:
+    (tmp_path / "sitecustomize.py").write_text(SIGNAL_IN_A_DESTRUCTOR.format(name=by.name))
+    with start(PYTHONPATH=str(tmp_path)) as controller:
+        assert controller.process.wait(timeout=10) == 0
+    assert controller.output().endswith("stopped\n")
+
+
 @pytest.mark.parametrize("by", [signal.SIGTERM, signal.SIGKILL])
 def test_a_run_goes_on_over_a_restart(
     by: signal.Signals, github: FakeGitHub, amp: FakeAmp, start: Start
