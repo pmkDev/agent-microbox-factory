@@ -36,7 +36,7 @@ _CREDENTIAL = re.compile(
     # An underscore may be before it, as in TOKEN_ghp_….
     r"|(?<![A-Za-z0-9])(?:"
     r"eyJ[\w-]{8,}\.eyJ[\w-]{8,}\.[\w-]*"
-    r"|gh[a-z]_[\w.-]{16,}|github_pat_\w{16,}"
+    r"|gh[oprsu]_[\w.-]{16,}|github_pat_\w{16,}"
     r"|sk-(?:ant|proj)-[\w-]{8,}|xox[a-z]-[\w-]{8,}|AIza[\w-]{30,}"
     r"|(?:AKIA|ASIA)[A-Z0-9]{16}(?![A-Za-z0-9])"
     r")"

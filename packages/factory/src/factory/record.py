@@ -142,6 +142,8 @@ class Records:
         the factory was to deliver; findings have only those of a review."""
         with self._change(item) as record:
             record["abortReason"] = aborted or None
+            others = _others_reviews(record)
+            record["reviews"] = others
             if must_fix is not None:
                 own = {
                     "at": None,
@@ -150,7 +152,7 @@ class Records:
                     "verdict": "commented",
                     "findings": {"mustFix": must_fix, "optional": optional},
                 }
-                record["reviews"] = [own, *_others_reviews(record)]
+                record["reviews"] = [own, *others]
 
     def said(self, item: WorkItem) -> None:
         """GitHub has the result. Without a record there is nothing left to tell about it."""
@@ -202,6 +204,8 @@ class Records:
         for file in list(self._followed[repository.lower()][number]):
             with self._change_file(file) as record:
                 pull = record["pullRequest"]
+                if ended.merge is None and pull["closedAt"] == ended.closed_at:
+                    continue  # known, with the rights that the reviewers had then
                 pull["closedAt"] = ended.closed_at
                 if ended.merge is not None:
                     pull["merge"] = {
@@ -227,9 +231,9 @@ class Records:
     @contextmanager
     def _change_file(self, file: Path, item: WorkItem | None = None) -> Generator[Record]:
         record = _new(item) if item is not None and not file.exists() else _read(file)
-        if item is not None:
+        if item is not None and item.commit:
             # An issue gets its commit when its first run is started.
-            record["workItem"]["commit"] = item.commit or None
+            record["workItem"]["commit"] = item.commit
         yield record
         _sum_up(record)
         write_json(file, _clean(record))

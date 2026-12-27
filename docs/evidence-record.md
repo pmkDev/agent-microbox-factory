@@ -48,7 +48,7 @@ The schema, with every field, is [`record.schema.json`](../packages/factory/src/
 
 ## How long it lasts
 
-The records are in `records/` in the controller's state directory, and nothing deletes them. They survive a restart of the controller and of AMP. What AMP forgets when it restarts, or deletes after 90 days, is copied when a run ends. Without the state directory they are gone, so back it up or export regularly.
+The records are in `records/` in the controller's state directory, and nothing deletes them. They survive a restart of the controller and of AMP. What AMP forgets when it restarts, or deletes after 90 days, is copied when a run ends. Without the state directory they are gone, so back it up or export regularly. If only `state.json` is lost, the records go on, but a run that was going on then never gets an end.
 
 The controller looks at pull requests until they are merged, also at closed ones, which can be opened again. It does so in the repositories of the factories it was started with; a merge while it was down is added later. When a closed pull request is opened again and merged between two looks, the record learns of it at the next start or within a day.
 

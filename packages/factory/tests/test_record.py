@@ -219,6 +219,25 @@ def test_a_pull_request_that_is_closed_can_be_opened_again_and_merged(
         until(controller, export, lambda record: record["pullRequest"]["merge"])
 
 
+def test_the_role_of_a_reviewer_is_the_one_when_the_pull_request_ended(
+    github: FakeGitHub, amp: FakeAmp, start: Start, export: Export
+) -> None:
+    amp.agent = leaves()
+    pull = github.open_pull(CHANGE, "ready-for-review")
+    github.review(pull, "APPROVED", by="colleague")
+    with start() as controller:
+        controller.wait_until(lambda: pull.reviews[1:])
+        until(controller, export, lambda record: record["endedAt"])
+        github.close_pull(pull)
+        until(controller, export, lambda record: record["pullRequest"]["closedAt"])
+    before = export()
+    github.permissions["colleague"] = "read"
+    with start() as controller:
+        looks_again(github, controller)
+    assert export() == before
+    assert before[0]["reviews"][1]["actor"] == person("colleague")
+
+
 def test_a_merge_during_the_review_is_kept_next_to_the_review(
     github: FakeGitHub, amp: FakeAmp, start: Start, export: Export
 ) -> None:
@@ -495,6 +514,10 @@ def test_a_crash_at_any_moment_leaves_no_false_record(
     assert came[0]["patch"]["sha256"]
     assert came[0]["factoryState"]
     assert came[0]["startedAt"]
+    # When AMP forgot the run before its result was safe, GitHub got no review.
+    was_reviewed = "Must fix" in pull.reviews[0]["body"]
+    assert bool(record["reviews"]) == was_reviewed
+    assert bool(record["abortReason"]) != was_reviewed
 
 
 def test_a_merge_while_the_controller_was_down_is_found_later(
@@ -528,6 +551,25 @@ def test_a_result_that_was_posted_before_the_state_was_lost_ends_its_record(
     (record,) = export()
     assert len(pull.reviews) == 1
     assert record["reviews"][0]["at"] == record["endedAt"]
+
+
+def test_a_finished_issue_that_is_found_again_without_the_state_keeps_its_record(
+    github: FakeGitHub,
+    amp: FakeAmp,
+    start: Start,
+    export: Export,
+    on_issues: Path,
+    state_dir: Path,
+) -> None:
+    amp.agent = leaves()
+    github.open_issue("ready-for-review")
+    with start(on_issues) as controller:
+        until(controller, export, lambda record: record["endedAt"])
+    before = export()
+    (state_dir / "state.json").unlink()
+    with start(on_issues) as controller:
+        looks_again(github, controller)
+    assert export() == before
 
 
 def test_a_patch_that_amp_has_deleted_is_said_to_be_unknown(
@@ -604,12 +646,14 @@ def test_a_record_contains_no_credential(
     issue = github.open_issue(
         "ready-for-review",
         title=f"Leaked {secrets[4]}",
-        text=f"Before {' and '.join(secrets)}, TOKEN_{secrets[0]}\n{key}\nafter",
+        text=f"Before {' and '.join(secrets)}, TOKEN_{secrets[0]}, "
+        f"test_gha_workflow_runs_on_main\n{key}\nafter",
     )
     with start(on_issues) as controller:
         controller.wait_until(issue.said)
         until(controller, export, lambda record: record["endedAt"])
     (record,) = export()
+    assert "test_gha_workflow_runs_on_main" in record["workItem"]["text"]
     assert record["workItem"]["text"].startswith("Before [credential removed] and ")
     assert record["workItem"]["text"].endswith("\n[credential removed]\nafter")
     assert record["workItem"]["title"] == "Leaked [credential removed]"
