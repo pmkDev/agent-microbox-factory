@@ -131,8 +131,9 @@ def test_a_pull_request_that_looks_like_a_git_repository_runs_nothing(
     reviewer: str, said: str, github: FakeGitHub, key_file: Path, tmp_path: Path
 ) -> None:
     """A box has no `.git`, so git takes such a folder for its repository and starts the program
-    that `config` names. Claude Code calls git by itself when it starts. The mock model asks for no
-    tool: that the reviewer's agent cannot start git is what its list of tools is for."""
+    that `config` names. This shows that Claude Code does not do so by itself. It does not show that
+    a model cannot have it done: the mock model asks for no tool. For that there is the list of
+    tools, whose text `test_controller.py` checks."""
     config = "[core]\nrepositoryformatversion = 0\nbare = false\nworktree = .\n"
     files = {
         "HEAD": "ref: refs/heads/main\n",
