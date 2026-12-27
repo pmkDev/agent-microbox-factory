@@ -53,7 +53,7 @@
       "properties": {
         "id": {
           "type": "string",
-          "description": "GitHub's id of the event that set the last label."
+          "description": "GitHub's id of the event that set the last label, or `draft` and the id of a pull request that the factory opened itself."
         },
         "at": { "$ref": "#/$defs/time" },
         "actor": { "$ref": "#/$defs/actor" },

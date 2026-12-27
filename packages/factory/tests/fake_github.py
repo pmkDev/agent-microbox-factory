@@ -24,6 +24,8 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 
 APP_ID = "4711"
 BOT = "example-factory[bot]"
+APP = {"login": BOT, "type": "Bot"}
+PERSON = {"login": "maintainer", "type": "User"}
 
 
 @dataclass
@@ -48,6 +50,10 @@ class Item:
     # A new title, or another base of a pull request.
     changed_at: str | None = field(default=None, kw_only=True)
     edited_at: str | None = field(default=None, kw_only=True)
+    opened_at: str = field(default="", kw_only=True)
+    opened_by: str = field(default="helper", kw_only=True)
+    # Who did the one or the other.
+    changed_by: str = field(default="", kw_only=True)
     updated_at: str = field(default="", kw_only=True)
     comments: list[dict[str, Any]] = field(default_factory=list[dict[str, Any]], kw_only=True)
 
@@ -61,6 +67,12 @@ class Pull(Item):
     head: str
     base: str
     from_fork: bool = False
+    # Who opened it, as REST has the account, and from which branch.
+    author: dict[str, str] = field(default_factory=lambda: dict(PERSON))
+    branch: str = "cheaper"
+    draft: bool = False
+    # The numbers of the issues that it closes.
+    closes: list[int] = field(default_factory=list[int])
     # When and by whom it was merged, and the commit that came of it.
     merged: dict[str, Any] | None = None
     closed_at: str | None = None
@@ -85,6 +97,16 @@ def git(folder: Path, *arguments: str, stdin: bytes | None = None) -> str:
     return done.stdout.decode()
 
 
+_LINKS = ("repository", "item", "closingIssuesReferences")
+
+
+def _hide(answer: Any, path: list[str | int]) -> None:
+    *parents, last = path
+    for key in parents:
+        answer = answer[key]
+    answer[last] = None
+
+
 class FakeGitHub:
     """One repository, `acme/shop`, in which one App is installed."""
 
@@ -106,6 +128,8 @@ class FakeGitHub:
         self.redirect_to = ""
         # The next review is accepted, but the controller never hears of it.
         self.lose_answer_to_review = False
+        # What GraphQL hides below the issues that a pull request closes, as the path to it.
+        self.hidden_path: list[str | int] | None = None
 
         key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
         self.key = key.private_bytes(
@@ -143,12 +167,14 @@ class FakeGitHub:
         *labels: str,
         title: str = "Raise the price",
         from_fork: bool = False,
+        **more: Any,
     ) -> Pull:
         """Opened with these labels, which the maintainer set."""
         number = len(self.pulls) + len(self.issues) + 1
         head = self._commit(f"pull-{number}", files)
         self._push(head, f"refs/pull/{number}/head")
-        pull = Pull(number, title, head, self.main, from_fork, updated_at=self.now())
+        pull = Pull(number, title, head, self.main, from_fork, updated_at=self.now(), **more)
+        pull.opened_at = pull.updated_at
         for name in labels:
             self.label(pull, name)
         self.pulls[number] = pull
@@ -156,7 +182,7 @@ class FakeGitHub:
 
     def open_issue(self, *labels: str, title: str = "Wrong price", text: str = "It is 1.") -> Item:
         number = len(self.pulls) + len(self.issues) + 1
-        issue = Item(number, title, text=text, updated_at=self.now())
+        issue = Item(number, title, text=text, updated_at=self.now(), opened_at=self.now())
         for name in labels:
             self.label(issue, name)
         self.issues[number] = issue
@@ -191,8 +217,10 @@ class FakeGitHub:
         item.updated_at = self.now()
         item.comments.append({"body": text, "user": {"login": by, "type": kind}})
 
-    def edit(self, item: Item, *, title: str | None = None, text: str | None = None) -> None:
-        item.updated_at = self.now()
+    def edit(
+        self, item: Item, *, title: str | None = None, text: str | None = None, by: str = ""
+    ) -> None:
+        item.updated_at, item.changed_by = self.now(), by
         if title is not None:
             item.title, item.changed_at = title, item.updated_at
         if text is not None:
@@ -267,6 +295,14 @@ class FakeGitHub:
             if match[1] == "nobody":
                 return 404, {"message": "nobody is not a user"}
             return 200, {"permission": self.permissions.get(match[1], "read")}
+        if match := re.fullmatch(r"GET /repos/acme/shop/contents/([\w.]+)", route):
+            if "contents" not in rights:
+                return 403, {"message": "Resource not accessible by integration"}
+            assert request.headers["accept"] == "application/vnd.github.raw+json"
+            (branch,) = parse_qs(url.query)["ref"]
+            if match[1] not in git(self._work, "ls-tree", "--name-only", branch).split("\n"):
+                return 404, {"message": "Not Found"}
+            return 200, git(self._work, "show", f"{branch}:{match[1]}")
         if route == "POST /graphql":
             return self._graphql(json.loads(request.body), rights)
         if match := re.fullmatch(r"(GET|POST) /repos/acme/shop/issues/(\d+)/comments", route):
@@ -338,6 +374,7 @@ class FakeGitHub:
             {"contents": "read"},
             {"pull_requests": "write"},
             {"issues": "write"},
+            {"issues": "read", "pull_requests": "read"},
         )
         # What GitHub's tokens look like since October 2026.
         token = f"ghs_{APP_ID}_eyJkdW1teSI6.eyJkdW1teSI6.dummy-secret-{len(self.tokens):04}"
@@ -355,11 +392,26 @@ class FakeGitHub:
         item = (self.pulls if is_pull else self.issues).get(given["number"])
         if ("pull_requests" if is_pull else "issues") not in rights or item is None:
             return 200, {"data": None, "errors": [{"message": "Could not resolve"}]}
+        if "closingIssuesReferences(" in asked["query"]:
+            assert isinstance(item, Pull)
+            linked = [self._linked(number, rights) for number in item.closes]
+            found = _item({"body": item.text, "closingIssuesReferences": {"nodes": linked}})
+            paths = [["nodes", i] for i, issue in enumerate(linked) if issue is None]
+            if self.hidden_path is not None:
+                paths.append(self.hidden_path)
+                _hide(found, ["data", *_LINKS, *self.hidden_path])
+            message = "Resource not accessible by integration"
+            errors = [
+                {"type": "FORBIDDEN", "path": [*_LINKS, *path], "message": message}
+                for path in paths
+            ]
+            return 200, {**found, **({"errors": errors} if errors else {})}
         node: dict[str, Any] = {
             "title": item.title,
             "body": item.text,
             "state": item.state.upper(),
             "updatedAt": item.updated_at,
+            "lastEditedAt": item.edited_at,
             "labels": {"nodes": [{"name": name} for name in item.labels]},
             "labelled": {"nodes": item.labelled[-100:]},
             "changed": {"nodes": [{"createdAt": item.changed_at}] if item.changed_at else []},
@@ -369,23 +421,55 @@ class FakeGitHub:
                 "headRefOid": item.head,
                 "baseRefName": item.base,
                 "isCrossRepository": item.from_fork,
+                "id": f"PR_{item.number}",
+                "createdAt": item.opened_at,
+                "headRefName": item.branch,
+                "isDraft": item.draft,
+                "author": {
+                    "__typename": item.author["type"],
+                    "login": item.author["login"].removesuffix("[bot]"),
+                },
             }
-        else:
-            node["lastEditedAt"] = item.edited_at
-        return 200, {"data": {"repository": {"item": node}}}
+        return 200, _item(node)
+
+    def _linked(self, number: int, rights: dict[str, str]) -> dict[str, Any] | None:
+        """An issue that a pull request closes. One of another repository has a negative number."""
+        if "issues" not in rights or (number not in self.issues and number > 0):
+            return None
+        issue = self.issues[abs(number)]
+        by = {"__typename": "User", "login": issue.changed_by}
+        renamed = [{"createdAt": issue.changed_at, "actor": by}] if issue.changed_at else []
+        name = "acme/shop" if number > 0 else "acme/other"
+        shown = {"number": issue.number, "title": issue.title, "body": issue.text}
+        return {
+            **shown,
+            "repository": {"nameWithOwner": name},
+            "createdAt": issue.opened_at,
+            "author": {"__typename": "User", "login": issue.opened_by},
+            "lastEditedAt": issue.edited_at,
+            "editor": by if issue.edited_at else None,
+            "renamed": {"nodes": renamed},
+        }
 
     def _issue(self, item: Item) -> dict[str, Any]:
         """GitHub lists pull requests among the issues, and says so."""
         mark: dict[str, Any] = {"pull_request": {}} if isinstance(item, Pull) else {}
-        return {"number": item.number, "labels": [{"name": n} for n in item.labels], **mark}
+        shown = {"number": item.number, "labels": [{"name": n} for n in item.labels]}
+        return {**shown, "user": PERSON, **mark}
 
     def _pull(self, pull: Pull) -> dict[str, Any]:
         return {
             "number": pull.number,
             "title": pull.title,
             "body": pull.text,
-            "head": {"sha": pull.head},
-            "base": {"sha": pull.base, "ref": pull.base},
+            "user": pull.author,
+            "draft": pull.draft,
+            "head": {
+                "sha": pull.head,
+                "ref": pull.branch,
+                "repo": {"full_name": "stranger/shop" if pull.from_fork else "acme/shop"},
+            },
+            "base": {"sha": pull.base, "ref": pull.base, "repo": {"full_name": "acme/shop"}},
             "labels": [{"name": name} for name in pull.labels],
             "state": pull.state,
             "closed_at": pull.closed_at,
@@ -481,6 +565,10 @@ class FakeGitHub:
                 self.wfile.write(body)
 
         return Handler
+
+
+def _item(node: dict[str, Any]) -> dict[str, Any]:
+    return {"data": {"repository": {"item": node}}}
 
 
 def _page[T](rows: list[T], query: str) -> list[T]:
