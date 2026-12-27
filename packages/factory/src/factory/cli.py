@@ -23,7 +23,8 @@ from factory.state import State, StateError, StopMark
 
 # In the state directory.
 _RECORDS = "records"
-# Long enough to clean up after the first time.
+_INTERRUPTS = (signal.SIGTERM, signal.SIGINT, signal.SIGALRM)
+# Cleaning up is rarely this slow. When it is, it can leave a scratch folder behind.
 _INTERRUPT_AGAIN_SECONDS = 1.0
 
 
@@ -207,11 +208,12 @@ def _run(options: argparse.Namespace) -> int:
     records = Records(options.state_dir / _RECORDS)
     controller = Controller(plans, allowed, state, records, github, options.github_url, amp, _say)
     try:
-        for number in (signal.SIGTERM, signal.SIGINT, signal.SIGALRM):
+        for number in _INTERRUPTS:
             signal.signal(number, _interrupt)
         controller.work(options.poll_seconds)
     except KeyboardInterrupt:
-        signal.signal(signal.SIGALRM, signal.SIG_IGN)
+        for number in _INTERRUPTS:
+            signal.signal(number, signal.SIG_IGN)
         _say("stopped")
     return 0
 

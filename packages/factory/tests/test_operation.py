@@ -18,19 +18,21 @@ CHANGE = {"price.py": "price = 2\n"}
 
 # Python drops what is raised in a destructor. The standard library loses an exception elsewhere
 # too, for example while it prepares a request.
+# Here the signal is lost, and so is the first time that it is raised again.
 SIGNAL_IN_A_DESTRUCTOR = """
 import os, signal, time
-sleep, is_sent = time.sleep, []
+sleep, losses = time.sleep, []
 class Dropped:
     def __del__(self):
-        os.kill(os.getpid(), signal.{name})
-        sleep(0)
-def first_send(seconds):
-    if not is_sent:
-        is_sent.append(True)
+        if len(losses) == 1:
+            os.kill(os.getpid(), signal.{name})
+        sleep(5)
+def sleep_and_lose_two(seconds):
+    if len(losses) < 2:
+        losses.append(True)
         Dropped()
     sleep(seconds)
-time.sleep = first_send
+time.sleep = sleep_and_lose_two
 """
 
 
