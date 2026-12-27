@@ -361,6 +361,7 @@ def test_the_text_of_an_agent_stays_text(github: FakeGitHub, amp: FakeAmp, start
         "eyJkdW1teSI6" + ".eyJkdW1teSI6.dummy-secret-0000",
         "github_" + "pat_dummysecret0000dummysecret0000",
         "AKIA" + "DUMMYSECRET00000",
+        "ASIA" + "DUMMYSECRET00000",
         "AIza" + "dummy-secret-0000-dummy-secret-0000",
         "sk-proj-" + "dummy-secret-0000",
         "xoxb-" + "dummy-secret-0000",

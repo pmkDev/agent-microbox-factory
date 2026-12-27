@@ -2,6 +2,8 @@
 
 The controller is the program that carries out a factory: it finds work on GitHub, has it done by [AMP](https://github.com/pmkDev/agent-microbox-platform) and says on GitHub what came of it. It runs as one container next to AMP.
 
+**A review can be forged by the author of the pull request.** When its `.amp.toml` names lockfiles, AMP installs the packages in the reviewer's box, and an install script there can write the findings ([#27](https://github.com/pmkDev/agent-microbox-factory/issues/27)). It gets no credential and no way out of the box.
+
 **So far it can carry out a review factory, for trying it out.** It does not check yet who set a label and keeps no limits ([#5](https://github.com/pmkDev/agent-microbox-factory/issues/5)): everyone who may set labels in a target repository can start runs, as many as they like. A new commit in a labelled pull request starts a new one. Do not let it work on a repository that matters before that ticket is done.
 
 ## What it does

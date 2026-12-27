@@ -143,4 +143,4 @@ A run of AMP is a shell command. For `scripted`, AMP's definition without a mode
 - one stage, with the proof `none` and `to: end`, without `inputs` and `outputs`;
 - one worker, the foreman, who works on that stage;
 - triggers with the event `pull_request_labeled`;
-- no `x-amp` in `factory.yaml`: limits and paths are not kept yet.
+- no `x-amp` at the top of `factory.yaml`: limits and paths are not kept yet.

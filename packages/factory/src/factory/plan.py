@@ -77,6 +77,7 @@ def _claude(prompt: str) -> str:
     # The files are the author's, and Claude Code would take orders from them. Safe mode leaves out
     # hooks, CLAUDE.md, skills and MCP servers, but not .claude/settings.json, which can name a
     # program to run or another address for the model. The setting sources leave that out.
+    # Neither stops code that AMP runs in the box before, to install packages (docs/controller.md).
     command = ["claude", "-p", "--safe-mode", "--setting-sources", "user"]
     command += ["--permission-mode", "bypassPermissions"]
     command += ["--max-budget-usd", str(_BUDGET)]
