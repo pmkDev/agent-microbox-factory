@@ -96,8 +96,8 @@ def has_ended(check: Check) -> bool:
 def broken_baseline(checks: Sequence[Check], outputs: Mapping[str, str] | None) -> str | None:
     """Why nothing can be proven on a commit whose checks came to this, or None when all passed.
 
-    The outputs are None when they are too large to be read. Then those of the next run would be,
-    too, and that one costs money.
+    The outputs are None when they are too large to be read. The agent's run would hardly print
+    less, and what its checks print is the proof. So the work ends before that run is paid.
     """
     if not checks:
         return (
