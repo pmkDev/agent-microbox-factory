@@ -21,6 +21,10 @@ packages/factory/tests/examples/bugfix: accepted
 
 What a directory may hold is in [docs/factory-format.md](docs/factory-format.md).
 
+## The GitHub App
+
+The factory works on GitHub as a private App of its operator, and a rule on `main` keeps it from merging. How to create the App and apply the rule is in [docs/github-app.md](docs/github-app.md).
+
 ## Contributing
 
 [AGENTS.md](AGENTS.md) has the rules and commands, [GLOSSARY.md](GLOSSARY.md) the terms, [docs/adr/](docs/adr/) the decisions.
