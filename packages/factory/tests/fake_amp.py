@@ -44,6 +44,8 @@ class Run:
     models: dict[str, Any]
     upstream: dict[str, Any]
     usage: dict[str, Any] | None
+    # The entries of its run log. A test adds them.
+    log: list[dict[str, Any]] = field(default_factory=list[dict[str, Any]])
 
 
 @dataclass
@@ -136,6 +138,11 @@ class FakeAmp:
                 {"run_id": name, "repository_id": run.request["repository_id"]}
                 for name, run in self.runs.items()
             ]
+        if match := re.fullmatch(r"GET /v1/runs/([\w-]+)/log\?from=(\d+)", f"{method} {path}"):
+            if match[1] not in self.runs:
+                return 404, {"error": "no such run", "code": "unknown_run"}
+            entries = [e for e in self.runs[match[1]].log if e["sequence"] >= int(match[2])]
+            return 200, "".join(f"{json.dumps(e, ensure_ascii=False)}\n" for e in entries)
         if match := re.fullmatch(r"GET /v1/runs/([\w-]+)(?:/outputs/(\w+))?", f"{method} {path}"):
             run = self.runs.get(match[1])
             if run is None:

@@ -10,6 +10,7 @@ resolution-markers = [
 [manifest]
 members = [
     "agent-microbox-factory",
+    "agent-microbox-factory-page",
 ]
 
 [manifest.dependency-groups]
@@ -40,6 +41,11 @@ requires-dist = [
     { name = "pyyaml", specifier = "==6.0.5" },
     { name = "referencing", specifier = "==0.37.0" },
 ]
+
+[[package]]
+name = "agent-microbox-factory-page"
+version = "0.1.0"
+source = { editable = "packages/page" }
 
 [[package]]
 name = "attrs"

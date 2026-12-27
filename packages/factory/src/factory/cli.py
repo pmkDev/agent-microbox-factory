@@ -12,6 +12,7 @@ from factory.amp import Amp
 from factory.controller import Controller, stop_runs
 from factory.directory import Factory, load_factory
 from factory.github import GitHub, KeyFileError
+from factory.interface import Interface
 from factory.labels import create_missing_labels
 from factory.limits import Allowed, Limits
 from factory.plan import load_plan
@@ -154,6 +155,11 @@ def _describe_run(run: argparse.ArgumentParser) -> None:
     _with_state(run)
     run.add_argument("--github-url", type=_url, default="https://github.com", help="git on GitHub")
     run.add_argument(
+        "--interface",
+        type=Path,
+        help="the socket to make for the page, which reads there (docs/page.md); none without it",
+    )
+    run.add_argument(
         "--poll-seconds", type=_seconds, default=60.0, help="the time between two looks"
     )
     limits = Limits()
@@ -229,6 +235,12 @@ def _run(options: argparse.Namespace) -> int:
     amp = Amp(options.amp_url)
     records = Records(options.state_dir / _RECORDS)
     controller = Controller(plans, allowed, state, records, github, options.github_url, amp, _say)
+    if options.interface is not None:
+        interface = Interface(
+            plans, allowed, options.state_dir, _RECORDS, options.github_url, amp, _say
+        )
+        interface.serve(options.interface)
+        _say(f"the page can read at {options.interface}")
     try:
         for number in _INTERRUPTS:
             signal.signal(number, _interrupt)

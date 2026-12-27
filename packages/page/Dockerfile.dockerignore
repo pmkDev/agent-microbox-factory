@@ -1,0 +1,6 @@
+# Only what is named here gets into the build, so that no key lying around does.
+*
+!packages/page/src/factory_page/*.py
+!packages/page/src/factory_page/static/*.html
+!packages/page/src/factory_page/static/*.css
+!packages/page/src/factory_page/static/*.js

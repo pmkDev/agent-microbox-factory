@@ -24,4 +24,6 @@ Terms from AMP (run, run interface, run log, factory state, check, agent definit
 | **Test path** | A place in a target repository where its tests are. A reproduction touches nothing else, a fix never touches it. | |
 | **Protected path** | A file that no patch of an agent may touch. A person has to take over. | |
 | **Operator** | Who runs the factory, with their own access to GitHub and AMP. The operator's limits hold over a factory's. | admin |
-| **Page** | The read-only web page that shows factories, runs and the state of AMP. | dashboard (Grafana's) |
+| **Page** | The read-only web page that shows factories, runs and the state of AMP ([docs/page.md](docs/page.md)). | dashboard (Grafana's) |
+| **Interface** | What the page may ask the controller for. It only reads. Not AMP's run interface. | API |
+| **Door** | The container through which a browser reaches the page, which has no network. | proxy (AMP's key proxy) |

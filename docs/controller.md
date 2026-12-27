@@ -296,6 +296,7 @@ docker run --rm --name factory --network host \
 - `--network host`: AMP listens on the loopback address of the machine.
 - `--user`: your own user, who can read the key file and write the state.
 - Several factories: mount each directory and name them one after the other.
+- For the page: one more folder and one more option ([page.md](page.md)).
 - `docker stop factory` ends it. A run that is going on goes on in AMP, and the next start picks it up.
 
 | Option | Default | |
@@ -304,6 +305,7 @@ docker run --rm --name factory --network host \
 | `--key-file` | required | The App's private key. It is read once, at the start. |
 | `--amp-url` | `http://127.0.0.1:8080` | |
 | `--github-api-url`, `--github-url` | GitHub's | For the tests, and for a GitHub of your own. |
+| `--interface` | none | The socket to make for [the page](page.md). Without it there is no page. |
 | `--poll-seconds` | 60 | The time between two looks. |
 | `--state-dir` | `/var/lib/factory` | See [Restart and stop](#restart-and-stop). |
 | `--max-…` | | See [Limits](#limits). |

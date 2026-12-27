@@ -15,6 +15,8 @@ LONGEST_TASK = 64 * 1024
 KILLED = "platform_killed"
 # It holds the task of every run since AMP's last start.
 _LARGEST_LIST = 200 * 1024 * 1024
+# About 4 MiB of a log at once, but always a whole entry, which can hold a whole model call.
+_LARGEST_LOG = 64 * 1024 * 1024
 
 
 class UnansweredStartError(ServiceError):
@@ -143,6 +145,15 @@ class Amp:
         lines = self._service.ask("GET", f"/v1/runs/{run_id}/outputs/checks").split(b"\n")
         entries = [json.loads(line) for line in lines if line]
         return {entry["name"]: entry["output"] for entry in entries}
+
+    def log(self, run_id: str, first: int) -> list[Any]:
+        """Entries of the run's log from this sequence number on, none when there are no more."""
+        path = f"/v1/runs/{run_id}/log?from={first}"
+        lines = self._service.ask("GET", path, largest=_LARGEST_LOG).split(b"\n")
+        try:
+            return [json.loads(line) for line in lines if line]
+        except ValueError as error:
+            raise ServiceError("AMP answered a log that is not JSON") from error
 
     def _ask(self, method: str, path: str, **options: Any) -> Any:
         return self._service.ask_json(method, path, **options)
