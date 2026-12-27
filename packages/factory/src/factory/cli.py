@@ -184,6 +184,12 @@ def _describe_run(run: argparse.ArgumentParser) -> None:
         type=_dollars,
         help="no other run starts for one that has cost this much, as above; no limit without it",
     )
+    run.add_argument(
+        "--max-review-hours",
+        type=_hours,
+        default=Allowed.review_hours,
+        help="how long a draft of the factory may wait for its review, before a person takes over",
+    )
     _with_mock_model(run)
 
 
@@ -214,6 +220,13 @@ def _count(text: str) -> int:
     if count < 1:
         raise argparse.ArgumentTypeError("must be at least 1")
     return count
+
+
+def _hours(text: str) -> float:
+    hours = float(text)
+    if not 0 < hours <= 24 * 365:
+        raise argparse.ArgumentTypeError("must be more than 0 and at most a year")
+    return hours
 
 
 def _dollars(text: str) -> float:
@@ -250,6 +263,7 @@ def _run(options: argparse.Namespace) -> int:
         ),
         amp_runs=options.max_amp_runs,
         mock_model=options.allow_mock_model,
+        review_hours=options.max_review_hours,
     )
     for plan in plans:
         where = ", ".join(plan.repositories)

@@ -1,0 +1,93 @@
+schemaVersion: "0.2.0"
+name: Bugfix factory
+description: Proves a reported bug with a test, fixes it, and reworks the fix after its review.
+repositories:
+  - owner: pmkDev
+    name: agent-microbox-platform
+workerDefaults: {}
+x-amp:
+  limits:
+    reworkRounds: 2
+  testPaths:
+    - packages/*/tests/**
+    - crates/*/tests/**
+    - workers/sandbox/test/**
+  protectedPaths:
+    # What decides how the checks run and what they see. The factory protects .amp.toml, .github/,
+    # lockfiles and files that name dependencies by itself.
+    - "**/conftest.py"
+    - "**/pytest.ini"
+    - "**/.pytest.ini"
+    - "**/pytest.toml"
+    - "**/.pytest.toml"
+    - "**/tox.ini"
+    - "**/ruff.toml"
+    - "**/.ruff.toml"
+    - "**/pyrightconfig.json"
+    - "**/clippy.toml"
+    - "**/.clippy.toml"
+    - "**/rustfmt.toml"
+    - "**/.rustfmt.toml"
+    - "**/tsconfig.json"
+    - .shellcheckrc
+    # Tests that a package ships for others.
+    - packages/*/src/*/testing/**
+    - packages/*/src/*/testing.py
+    # What CI measures the evals against. A box does not run them.
+    - packages/amp-eval/src/amp_eval/baselines/**
+    - packages/amp-eval/src/amp_eval/datasets/**
+    - docs/evidence/**
+    # Versions, and what may be used at all.
+    - rust-toolchain.toml
+    - .python-version
+    - workers/sandbox/.node-version
+    - deploy/pins.env
+    - "**/spacy-models.env"
+    - deny.toml
+    - renovate.json
+    # What people have decided, and what agents are told.
+    - "**/AGENTS.md"
+    - "**/CLAUDE.md"
+    - "**/.claude/**"
+    - docs/adr/**
+    - docs/spec/**
+blueprint:
+  worker: foreman
+  start:
+    to: reproduce
+  stages:
+    reproduce:
+      displayName: Reproduce
+      worker: implementer
+      prompt:
+        file: stages/reproduce.md
+      to: fix
+      x-amp:
+        proof: reproduced
+    fix:
+      displayName: Fix
+      worker: implementer
+      prompt:
+        file: stages/fix.md
+      to: review
+      x-amp:
+        proof: fixed
+    review:
+      displayName: Review
+      worker: foreman
+      prompt: The controller waits here for the review of the draft. No agent gets this text.
+      to:
+        - stage: rework
+          when: The review found something that must be fixed.
+        - stage: end
+          when: The review found nothing that must be fixed.
+      x-amp:
+        proof: reviewed
+    rework:
+      displayName: Rework
+      worker: implementer
+      prompt:
+        file: stages/rework.md
+      to: review
+      x-amp:
+        proof: fixed

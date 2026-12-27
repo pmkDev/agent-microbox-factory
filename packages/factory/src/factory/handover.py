@@ -3,6 +3,7 @@
 import base64
 import os
 import subprocess
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -52,11 +53,18 @@ class Bundle:
 
 
 def bundle_commit(
-    url: str, token: str | None, commit: str, folder: Path, *, configs: bool, patch: str = ""
+    url: str,
+    token: str | None,
+    commit: str,
+    folder: Path,
+    *,
+    configs: bool,
+    patches: Sequence[str] = (),
 ) -> Bundle:
     """The commit without its history, in a file in `folder`.
 
-    With a `patch`, it is a commit that has these changes as well. Raises `UnusablePatchError`.
+    With `patches`, it is a commit that has these changes as well, each on top of the one before.
+    Raises `UnusablePatchError`.
 
     Without `configs`, a commit that has files that configure a run in AMP is replaced by one with
     all others. So nothing of a commit that its author chose runs in the box before the agent does.
@@ -66,9 +74,9 @@ def bundle_commit(
     """
     bundle = folder / "start.bundle"
     repository = fetched(url, token, commit, folder)
-    if patch:
-        message = f"The files of {commit} with the test that reproduces the bug"
-        commit = _commit(repository, tree_with(repository, commit, patch), message)
+    if patches:
+        message = f"The files of {commit} with what is proven so far: the test, and any fix"
+        commit = _commit(repository, tree_after(repository, commit, patches), message)
     if not configs:
         commit = _without_configs(repository, commit)
     git(repository, "update-ref", _REF, commit)
@@ -85,16 +93,23 @@ def fetched(url: str, token: str | None, commit: str, folder: Path) -> Path:
 
 
 def rewritten(
-    url: str, token: str, commit: str, folder: Path, patch: bytes, *, before: str
+    url: str, token: str, commit: str, folder: Path, patch: bytes, *, before: Sequence[str]
 ) -> bytes:
     """What this patch changes, in the words of the git that runs here. It is for the files of
-    `commit` with the patch `before`. Raises `UnusablePatchError`."""
+    `commit` with the patches `before`. Raises `UnusablePatchError`."""
     repository = fetched(url, token, commit, folder)
-    start = tree_with(repository, commit, before) if before else commit
+    start = tree_after(repository, commit, before)
     tree = tree_with(repository, start, patch.decode(errors="surrogateescape"))
     changes_between(repository, start, tree)
     how = ("-r", "-p", "--binary", "--find-renames", "--no-ext-diff", "--no-textconv")
     return git(repository, "diff-tree", *how, start, tree)
+
+
+def tree_after(repository: Path, start: str, patches: Sequence[str]) -> str:
+    """`start` with these patches, one after the other: each is for the files with those before."""
+    for patch in patches:
+        start = tree_with(repository, start, patch)
+    return start
 
 
 def tree_with(repository: Path, start: str, patch: str) -> str:

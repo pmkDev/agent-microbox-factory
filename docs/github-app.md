@@ -15,7 +15,7 @@ You need about ten minutes and an account that owns the target repository.
    |---|---|---|
    | Contents | Read and write | push the branch with test and fix |
    | Issues | Read and write | labels and comments |
-   | Pull requests | Read and write | open pull requests, post reviews |
+   | Pull requests | Read and write | open pull requests, mark them as ready, post reviews |
    | Metadata | Read-only | GitHub sets it for every App |
    | every other permission | No access | above all Workflows and Administration |
    | Webhook, Active | off | the controller asks GitHub, nothing calls in |
@@ -105,6 +105,8 @@ The maintainer applied all three to this repository, agent-microbox and agent-mi
 - `updatedAt` is no help: a comment changes it too.
 - The REST timeline lists a new title, but not an edited text.
 - Times are in whole seconds. An edit in the same second as the label has to count as an edit after it.
+
+**Marking a draft as ready** works only through GraphQL (`markPullRequestReadyForReview`), and others report that an App's token needs `Contents: write` for it besides `Pull requests: write` ([one report](https://github.com/agentes-chat/agentes-chat/issues/1310)). The controller asks for both. Not tried with this App yet; if GitHub refuses, the draft stays a draft and the issue says why.
 
 **What right does the account have that set the label?** The App may ask `GET /repos/{owner}/{repo}/collaborators/{login}/permission`.
 

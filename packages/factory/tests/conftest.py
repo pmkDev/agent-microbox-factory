@@ -19,15 +19,24 @@ def github(tmp_path: Path) -> Iterator[FakeGitHub]:
     yield fake
     fake.close()
     # In no scenario does the controller write anything but tokens, comments, labels and, for a
-    # draft of its own, new commits on a new branch. So nothing is ever merged or approved.
+    # draft of its own, new commits on a branch of its own, and that the draft is ready. So nothing
+    # is ever merged or approved.
     for request in fake.requests:
         if request.path.startswith("/api/") and request.method != "GET":
             if re.fullmatch(r"/api/repos/acme/shop/issues/\d+/labels(/[\w-]+)?", request.path):
                 assert request.method in ("POST", "DELETE")
                 continue
+            if re.fullmatch(r"/api/repos/acme/shop/git/refs/heads/factory/.+", request.path):
+                assert request.method == "PATCH"
+                assert json.loads(request.body)["force"] is False
+                continue
             assert request.method == "POST"
             if request.path == "/api/graphql":
-                assert json.loads(request.body)["query"].startswith("query")
+                asked = json.loads(request.body)["query"]
+                is_ready = asked.startswith(
+                    "mutation($id: ID!) {\n  markPullRequestReadyForReview("
+                )
+                assert is_ready or asked.startswith("query")
                 continue
             if re.fullmatch(r"/api/repos/acme/shop/(issues/\d+/comments|labels)", request.path):
                 continue

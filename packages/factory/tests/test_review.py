@@ -5,12 +5,11 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from factories import Start, leaves, looks_again
+from factories import SHIPPED, Start, for_the_shop, leaves, looks_again
 from factory.cli import main
 from fake_amp import FakeAmp
 from fake_github import APP, BOT, PERSON, FakeGitHub
 
-ROOT = Path(__file__).parents[3]
 CHANGE = {"price.py": "price = 2\n"}
 OWN: dict[str, Any] = {"author": APP, "branch": "factory/issue-1", "draft": True}
 
@@ -18,22 +17,11 @@ OWN: dict[str, Any] = {"author": APP, "branch": "factory/issue-1", "draft": True
 @pytest.fixture
 def review(tmp_path: Path) -> Path:
     """`factories/review`, for the repository of the fake."""
-    folder = tmp_path / "review"
-    for file in (ROOT / "factories/review").rglob("*"):
-        if file.is_file():
-            copy = folder / file.relative_to(ROOT / "factories/review")
-            copy.parent.mkdir(parents=True, exist_ok=True)
-            text = file.read_text()
-            if file.name == "factory.yaml":
-                start, end = text.index("repositories:"), text.index("workerDefaults:")
-                one = "repositories:\n  - owner: acme\n    name: shop\n"
-                text = text[:start] + one + text[end:]
-            copy.write_text(text)
-    return folder
+    return for_the_shop("review", tmp_path)
 
 
 def test_the_check_command_accepts_the_review_factory(capsys: pytest.CaptureFixture[str]) -> None:
-    assert main(["check", str(ROOT / "factories/review")]) == 0
+    assert main(["check", str(SHIPPED / "review")]) == 0
     assert "accepted" in capsys.readouterr().out
 
 

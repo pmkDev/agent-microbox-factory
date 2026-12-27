@@ -13,6 +13,7 @@ Start = Callable[..., ControllerProgram]
 Agent = Callable[[Path, str], None]
 
 EXAMPLES = Path(__file__).parent / "examples"
+SHIPPED = Path(__file__).parents[3] / "factories"
 
 
 def leaves(*findings: dict[str, Any]) -> Callable[[Path, str], None]:
@@ -93,6 +94,8 @@ def in_turn(*agents: Agent | dict[str, Any]) -> Agent:
 
 
 FIXED = {"price.py": "def price() -> int:\n    return 2\n"}
+# The same with an answer to a finding.
+REWORKED = {"price.py": "def price() -> int:\n    return 1 + 1\n"}
 
 
 def fixes(files: dict[str, str] | None = None, **changed: Any) -> Agent:
@@ -143,4 +146,46 @@ def limited_attempts(folder: Path, limits: str) -> Path:
     text = file.read_text()
     assert "x-amp:\n  testPaths" in text
     file.write_text(text.replace("x-amp:\n  test", f"x-amp:\n  limits: {{{limits}}}\n  test"))
+    return factory
+
+
+def rework_factory(folder: Path, limits: str = "") -> Path:
+    """The example that fixes bugs, whose draft waits for a review, with these limits (YAML)."""
+    factory = shutil.copytree(EXAMPLES / "fix", folder / "rework")
+    file = factory / "factory.yaml"
+    text = file.read_text()
+    assert text.count("      to: end\n") == 1
+    text = text.replace("      to: end\n", "      to: review\n")
+    text = text.replace("x-amp:\n  test", f"x-amp:\n  limits: {{{limits}}}\n  test")
+    file.write_text(f"{text}{REVIEWED}")
+    return factory
+
+
+REVIEWED = """\
+    review:
+      worker: foreman
+      prompt: Wait for the review of the draft.
+      to:
+        - stage: rework
+          when: Something must be fixed.
+        - stage: end
+          when: Nothing must be fixed.
+      x-amp:
+        proof: reviewed
+    rework:
+      worker: implementer
+      prompt: Fix what the review found.
+      to: review
+      x-amp:
+        proof: fixed
+"""
+
+
+def for_the_shop(name: str, folder: Path) -> Path:
+    """`factories/<name>`, one that this repository ships, for the repository of the fake."""
+    factory = shutil.copytree(SHIPPED / name, folder / name)
+    file = factory / "factory.yaml"
+    text = file.read_text()
+    start, end = text.index("repositories:"), text.index("workerDefaults:")
+    file.write_text(f"{text[:start]}repositories:\n  - owner: acme\n    name: shop\n{text[end:]}")
     return factory

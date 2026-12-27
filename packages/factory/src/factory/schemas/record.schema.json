@@ -82,7 +82,11 @@
       "minimum": 0,
       "description": "Runs without the baseline and those of the foreman, also starts of which no run came."
     },
-    "reworkRounds": { "type": "integer", "minimum": 0 },
+    "reworkRounds": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "How often a review sent the fix back to a worker."
+    },
     "cost": {
       "type": ["object", "null"],
       "description": "What its runs cost together, from their usage. Null before one has ended. Older records have none.",
@@ -111,6 +115,7 @@
               "workItemsPerDay",
               "runsPerWorkItem",
               "dollarsPerWorkItem",
+              "reworkRounds",
               "ampRuns"
             ]
           },
@@ -221,7 +226,11 @@
             "number": { "type": "integer", "minimum": 1 },
             "openedWith": {
               "$ref": "#/$defs/commit",
-              "description": "The newest commit of the draft that the factory opened for an issue, which is the fix. Missing for a pull request that it reviewed."
+              "description": "The commit that the draft for an issue was opened with, which is the fix. Missing for a pull request that it reviewed."
+            },
+            "lastCommit": {
+              "$ref": "#/$defs/commit",
+              "description": "The last commit that the factory put there: openedWith, or a rework after a review. Older records have none."
             },
             "closedAt": { "anyOf": [{ "$ref": "#/$defs/time" }, { "type": "null" }] },
             "merge": {

@@ -43,7 +43,7 @@ blueprint:
         - stage: end
           when: Nothing must be fixed.
       x-amp:
-        proof: none
+        proof: reviewed
     rework:
       worker: implementer
       prompt: Fix the findings. Do not touch a test.
