@@ -25,7 +25,7 @@ Rejected:
 
 ## Consequences
 
-- Whoever can read the file can act as the App in its repositories until the key is revoked in the App's settings. They cannot merge into `main`, change workflows, write to a branch outside `factory/` or set a tag, because rules on GitHub refuse it ([docs/github-app.md](../github-app.md)).
+- Whoever can read the file can act as the App in its repositories until the key is revoked in the App's settings. They cannot change workflows, because the App has no right to. Where the [rules](../github-app.md) are applied, they cannot merge into `main`, write to a branch outside `factory/` or set a tag either. They can still write issues and pull requests, and rewrite GitHub releases ([#45](https://github.com/pmkDev/agent-microbox-factory/issues/45)).
 - What the App does is told apart from the maintainer on GitHub.
 - That GitHub's rule can refuse the App while allowing Renovate's automerge, and that the App's commits count as signed, had to be proven before the App gets write access to a repository that matters. It was, on 2026-12-27; what was tried and the rule itself are in [docs/github-app.md](../github-app.md).
 - A test has to show that the key is in no log, comment, record, task or image.

@@ -48,7 +48,7 @@ If the key may have leaked: suspend the installation first (your account's **Set
 
 - **Keep it separate from the other rules.** An exemption counts for a whole ruleset. In the ruleset with the required checks it would let both skip the checks.
 - **Leave "Allow auto-merge" off.** GitHub's own automerge does not use exemptions, [as others report](https://github.com/orgs/community/discussions/162623). With the setting off, Renovate merges by itself, and its exemption counts.
-- An exempt App has to be installed in the repository, otherwise GitHub refuses the ruleset ("Actor Renovate integration must be part of the ruleset source or owner organization"). Without Renovate, remove the entry `2740`.
+- An exempt App has to be installed in the repository, otherwise GitHub refuses the ruleset ("Actor Renovate integration must be part of the ruleset source or owner organization").
 
 ## The rule for branches
 
@@ -65,19 +65,25 @@ It covers all other branches instead of only `renovate/`, so a new kind of branc
 
 ## The rule for tags
 
-[`tag-rule.json`](tag-rule.json) lets only the maintainer's account create, move and delete tags. The App's right to contents includes tags, and in agent-microbox a version tag starts a release.
+[`tag-rule.json`](tag-rule.json) lets only the maintainer's account create, move and delete tags. The App's right to contents includes tags, and in agent-microbox a version tag starts the workflow that publishes a new version.
 
-Not covered by any rule: the same right lets the App edit GitHub releases and their files. That matters in a repository that publishes files there. agent-microbox does not: its releases hold notes only, and its signed images are in the registry.
+**Not covered by any rule:** the same right lets the App rewrite GitHub releases, their notes included. In agent-microbox the notes hold the image digest and the command that verifies it, so a changed note could lead people to a foreign image. Do not install the App there until [#45](https://github.com/pmkDev/agent-microbox-factory/issues/45) is decided.
 
 ## Apply the rules
 
-An administrator of the repository runs this for each target repository. Another operator first puts their own ID in place of `4198905` (`gh api user --jq .id`), and the name of the default branch in place of `main`.
+An administrator of the repository runs this for each target repository. Change the files first where the repository differs:
+
+- another operator: their own ID (`gh api user --jq .id`) in place of `4198905`, in all three files
+- no Renovate: remove the entry `2740` from `merge-rule.json` and `branch-rule.json`
+- another default branch: its name in place of `main` in `branch-rule.json`
 
 ```sh
 for rule in merge-rule branch-rule tag-rule; do
-  gh api -X POST repos/<owner>/<repository>/rulesets --input "docs/$rule.json"
+  gh api -X POST repos/<owner>/<repository>/rulesets --input "docs/$rule.json" --jq '.name + ": " + .enforcement' || break
 done
 ```
+
+Three lines with `active` have to appear. If fewer do, a rule is missing and the App must not be installed there yet.
 
 The maintainer applied all three to this repository, agent-microbox and agent-microbox-platform on 2026-12-27. To undo a rule, delete it in the repository's settings under **Rules**: *who may merge*, *who may write to which branch*, *who may set tags*.
 
@@ -136,3 +142,5 @@ In this repository, with the rules themselves, on branches and tags made for it.
 | The maintainer's Claude session pushes with `git` | allowed |
 | Renovate updates its branch ([#16](https://github.com/pmkDev/agent-microbox-factory/pull/16)) | allowed |
 | Renovate merges a pull request, deletes its branch and creates a new one, in agent-microbox ([#82](https://github.com/pmkDev/agent-microbox/pull/82), then `renovate/rust-crates`) | allowed |
+
+Not tried: a release with a new tag name, and *Update branch* or a merge into a `renovate/` branch. They should meet the same rules.
