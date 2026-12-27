@@ -3,7 +3,6 @@
 import base64
 import os
 import subprocess
-from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -20,8 +19,8 @@ _SUBMODULE = "160000"
 # Of the files that a patch changes, before and after it together. More cannot go into a pull
 # request, and as text it would fill the memory.
 _LARGEST = 20 * 1024 * 1024
-# What git may take of the memory at once for a patch, in which a small text can stand for much.
-_MEMORY_AT_ONCE = "64m"
+# In KiB, what git may take of the memory for a patch: a small one can stand for gigabytes.
+_MOST_MEMORY = 1024 * 1024
 
 
 class RefusedByGitError(ServiceError):
@@ -102,11 +101,18 @@ def tree_with(repository: Path, start: str, patch: str) -> str:
     """The id of the files of `start`, a commit or a tree, with this patch. It has every byte that
     is not UTF-8 as Python's `surrogateescape` has it. Nothing is written but git's own files."""
     git(repository, "read-tree", start)
-    limit = {"GIT_ALLOC_LIMIT": _MEMORY_AT_ONCE}
     try:
         # What a line ends with is the business of the target repository.
         changes = patch.encode(errors="surrogateescape")
-        git(repository, "apply", "--cached", "--whitespace=nowarn", "-", stdin=changes, more=limit)
+        git(
+            repository,
+            "apply",
+            "--cached",
+            "--whitespace=nowarn",
+            "-",
+            stdin=changes,
+            memory=_MOST_MEMORY,
+        )
     except RefusedByGitError as error:
         raise UnusablePatchError(f"its patch does not fit: {error}") from error
     return git(repository, "write-tree").decode().strip()
@@ -151,16 +157,15 @@ def git(
     *arguments: str,
     token: str | None = None,
     stdin: bytes | None = None,
-    more: Mapping[str, str] | None = None,
+    memory: int | None = None,
 ) -> bytes:
-    """What it prints. `more` is for its environment."""
+    """What it prints. `memory` is the most that it may take, in KiB."""
     # Without the operator's settings for git: one of them could write the token to a trace.
     environment = {name: v for name, v in os.environ.items() if not name.startswith("GIT_")}
     environment |= {
         "GIT_CONFIG_GLOBAL": os.devnull,
         "GIT_CONFIG_NOSYSTEM": "1",
         "GIT_TERMINAL_PROMPT": "0",
-        **(more or {}),
     }
     # For the commit that is made here.
     for role in ("AUTHOR", "COMMITTER"):
@@ -176,9 +181,12 @@ def git(
         for number, (key, value) in enumerate(settings.items()):
             environment[f"GIT_CONFIG_KEY_{number}"] = key
             environment[f"GIT_CONFIG_VALUE_{number}"] = value
+    command = ["git", *arguments]
+    if memory is not None:
+        command = ["sh", "-c", 'ulimit -v "$0" && exec "$@"', str(memory), *command]
     try:
         done = subprocess.run(  # noqa: S603 - fixed arguments, a URL and a commit from GitHub
-            ["git", *arguments],  # noqa: S607
+            command,
             cwd=folder,
             env=environment,
             input=stdin,

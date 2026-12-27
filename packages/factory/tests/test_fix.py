@@ -397,15 +397,22 @@ def test_a_submodule_with_a_new_name_is_refused(
     assert github.pulls == {}
 
 
-def test_a_small_patch_for_a_huge_file_is_refused(
-    github: FakeGitHub, amp: FakeAmp, start: Start
+def test_a_small_patch_for_gigabytes_is_refused(
+    github: FakeGitHub, amp: FakeAmp, start: Start, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def agent(folder: Path, task: str) -> None:
         fixes()(folder, task)
-        (folder / "zeros.bin").write_bytes(bytes(100 * 1024 * 1024))
+        (folder / "zeros.bin").write_bytes(bytes(60 * 1024 * 1024))
+
+    def more_of_it(patch: bytes) -> bytes:
+        head, mark, zeros = patch.partition(b"diff --git a/zeros.bin")
+        copies = [(mark + zeros).replace(b"zeros.bin", b"zeros%d.bin" % n) for n in range(20)]
+        return head + b"".join(copies) if mark else patch
+
+    forges(monkeypatch, more_of_it)
 
     amp.agent = in_turn(attempts(), agent, proposes(GIVE_UP))
-    assert "over limit" in said_at_the_end(github, start)
+    assert "Out of memory" in said_at_the_end(github, start)
     assert github.pulls == {}
 
 
