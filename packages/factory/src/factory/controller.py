@@ -681,13 +681,16 @@ class Controller:
             self._records.proposed(item, assignment, run_id, refusal.step, str(refusal))
             said = without_credentials(str(refusal))
             self._say(f"{item}: the foreman's proposal is refused: {said}")
-            is_last = refusal.is_final or bool(assignment.refusal)
-            if not is_last and self._runs_left(item, FOREMAN) >= _RUNS_OF_A_CHOICE:
-                assignment.refusal = str(refusal)
-                return None
+            reasons = [*filter(None, [assignment.refusal]), str(refusal)]
+            more = [_quoted("\n".join(reasons))]
+            if not refusal.is_final and len(reasons) == 1:
+                if self._runs_left(item, FOREMAN) >= _RUNS_OF_A_CHOICE:
+                    assignment.refusal = str(refusal)
+                    return None
+                self._records.waits(item, "runsPerWorkItem", self._runs_allowed(item))
+                more.append(_NO_RUNS_LEFT)
             what = "The foreman, an agent, proposed no next step that is allowed."
-            reasons = "\n".join(filter(None, [assignment.refusal, str(refusal)]))
-            return _instead(assignment, READY_FOR_HUMAN, what, _quoted(reasons))
+            return _instead(assignment, READY_FOR_HUMAN, what, *more)
         self._records.proposed(item, assignment, run_id, step, None)
         self._say(f"{item}: the foreman chose: {step.decision} {step.stage}".rstrip())
         because = f"The foreman, an agent, chose this step because:\n\n{_quoted(step.reason)}"
@@ -882,15 +885,17 @@ def _nothing(item: WorkItem, what: str, reason: str) -> Outcome:
 
 
 def _ended(assignment: Assignment, *more: str, aborted: str = "") -> Outcome:
-    """The work ends with what its runs came to. `aborted` says why, when they do not."""
+    """The work ends with what its runs came to. `aborted` says why there."""
     last, result = assignment.results[-1], assignment.shown or assignment.results[-1]
     parts = [result.text]
     if result is not last:
         what = "That was proven at an earlier stage. The last run proved nothing more:"
-        parts += [what, as_text(f"{last.stage}: {last.aborted}")]
+        parts += [what, _quoted(f"{last.stage}: {last.aborted}")]
     if result.proven:
         parts += [_NO_FIX_YET]
-    return Outcome("\n\n".join([*parts, *more]), result.label, aborted=last.aborted or aborted)
+    return Outcome(
+        "\n\n".join([*parts, *more]), result.label, aborted=f"{last.aborted} {aborted}".strip()
+    )
 
 
 def _instead(assignment: Assignment, label: str, what: str, *more: str) -> Outcome:

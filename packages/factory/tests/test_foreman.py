@@ -365,7 +365,7 @@ def test_a_later_stage_does_not_undo_what_was_proven(
 
 
 def test_a_run_that_amp_refuses_does_not_undo_what_was_proven(
-    github: FakeGitHub, amp: FakeAmp, start: Start
+    github: FakeGitHub, amp: FakeAmp, start: Start, state_dir: Path
 ) -> None:
     amp.agent = attempts()
     amp.agents = ("scripted", "claude-implementing")
@@ -374,6 +374,8 @@ def test_a_run_that_amp_refuses_does_not_undo_what_was_proven(
     assert "No further run was started." in said
     assert "unknown agent 'claude-judging'" in said
     assert "Nothing came of this issue" not in said
+    (file,) = (state_dir / "records").iterdir()
+    assert "unknown agent 'claude-judging'" in json.loads(file.read_text())["abortReason"]
 
 
 def test_a_result_that_is_too_long_for_the_foreman_ends_the_work(
@@ -414,6 +416,7 @@ def test_a_refused_proposal_is_not_repeated_without_a_run_for_its_step(
     amp.agent = in_turn(FOUND_NOTHING, DONE)
     said = said_at_the_end(github, start, "ready-for-human", limited(tmp_path, 3))
     assert "the work cannot end here as done" in said
+    assert "allows no more runs" in said
 
 
 def test_starts_of_the_foreman_that_never_become_a_run_end_with_the_last_result(
