@@ -38,7 +38,7 @@ Anyone reading the repository later must be able to follow how a feature came ab
 
 ## Commands
 
-Python is a uv workspace; its packages are members under `packages/`. `packages/factory` holds the `factory` command.
+Python is a uv workspace; its packages are members under `packages/`. `packages/factory` holds the `factory` command and the image of the controller ([docs/controller.md](docs/controller.md)).
 
 ```sh
 uv sync --locked --all-packages               # install the workspace and dev tools
@@ -48,13 +48,18 @@ uv run --locked pyright                       # types (strict)
 uv run --locked pytest                        # tests
 uv run --locked python scripts/ofs_schemas.py check   # the copied schemas are the pinned commit's (needs github.com)
 uv run --locked factory check <directory>     # is this a factory that can be used?
+
+# T2: files named t2_*.py, which pytest runs only when they are named
+docker build --file packages/factory/Dockerfile --tag factory .
+FACTORY_IMAGE=factory uv run --locked pytest packages/factory/tests/t2_container.py   # needs Docker
+FACTORY_IMAGE=factory uv run --locked pytest packages/factory/tests/t2_amp.py         # needs AMP too, with the mock model
 ```
 
-CI (`.github/workflows/ci.yml`) runs all but the last on every pull request and on every push to `main`.
+CI runs all but `factory check` on every pull request and on every push to `main`: `.github/workflows/ci.yml` what needs nothing, `.github/workflows/t2.yml` the T2 tests, with an AMP in full mode that it installs on a runner with KVM.
 
 ## Pins
 
-Everything is pinned: `uv.lock`, exact versions in every `pyproject.toml`, uv itself, GitHub Actions by full commit SHA with the version as a comment, the runner image, and the commit of the Open Factory Spec. Renovate (`renovate.json`) proposes updates after a minimum release age of 3 days; its vulnerability alerts wait for none, and neither does a new commit of the Open Factory Spec, because a branch has no release date to wait for (a person reads every one). A plain-text pin in a workflow sits on the line below a comment that tells Renovate where to look:
+Everything is pinned: `uv.lock`, exact versions in every `pyproject.toml`, uv itself, GitHub Actions by full commit SHA with the version as a comment, the runner image, the images in the `Dockerfile` by digest, the commit of the Open Factory Spec, and the commit of AMP that the T2 tests install. Renovate (`renovate.json`) proposes updates after a minimum release age of 3 days; its vulnerability alerts wait for none, and neither does a new commit of the Open Factory Spec, because a branch has no release date to wait for (a person reads every one). A plain-text pin in a workflow sits on the line below a comment that tells Renovate where to look:
 
 ```yaml
 # renovate: datasource=pypi depName=uv
@@ -64,6 +69,8 @@ UV_VERSION: "0.13.15"
 When you add or raise a pin, pick a release at least 3 days old, also for what `uv lock` brings in along with it. The exceptions are the commit of the Open Factory Spec and a pin that fixes a known vulnerability: its commit and PR name the advisories.
 
 The commit of the Open Factory Spec is in `scripts/ofs_schemas.py`. After raising it, run the script with `update`, read what changed in the schemas and in the spec's text, and adapt `factory/subset.py` and [docs/factory-format.md](docs/factory-format.md): a new optional part must be supported or refused by name. A test fails for every new key in `factory.yaml`, a worker or an automation, but not for a new meaning of an old one.
+
+The commit of AMP is in `.github/workflows/t2.yml` and is raised by hand: when the factory needs something new of AMP, and after reading what changed in its run interface since.
 
 ## Agent skills
 

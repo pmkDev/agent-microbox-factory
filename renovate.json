@@ -35,8 +35,8 @@
       "minimumReleaseAge": null
     },
     {
-      "description": "uv moves as one: the workflow's pin and the build backend.",
-      "matchPackageNames": ["uv", "uv_build", "uv-build"],
+      "description": "uv moves as one: the workflows' pins, the build backend and the image.",
+      "matchPackageNames": ["uv", "uv_build", "uv-build", "docker.io/astral/uv"],
       "groupName": "uv"
     },
     {
