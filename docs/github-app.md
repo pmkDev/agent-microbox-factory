@@ -2,7 +2,7 @@
 
 The factory works on GitHub as a private GitHub App of its operator. It may write branches, issues and pull requests. It may not merge: GitHub refuses that by a rule on `main`, not the factory by good behaviour.
 
-**Status:** draft. The results of the trial ([#3](https://github.com/pmkDev/agent-microbox-factory/issues/3)) are not in yet.
+Why it is an App and how its key is kept is in [ADR-0004](adr/0004-github-app-and-its-key.md). All of this was tried out on GitHub on 2026-12-27: see [What was tried](#what-was-tried).
 
 ## Create the App
 
@@ -46,3 +46,52 @@ If the key may have leaked, delete it on the App's page under **Private keys**. 
 
 - **Keep it separate from the other rules.** An exemption counts for a whole ruleset. In the ruleset with the required checks it would let both skip the checks.
 - **Leave "Allow auto-merge" off.** GitHub's own automerge does not use exemptions, [as others report](https://github.com/orgs/community/discussions/162623). With the setting off, Renovate merges by itself, and its exemption counts.
+- An exempt App has to be installed in the repository, otherwise GitHub refuses the ruleset.
+
+To apply it, an administrator of the repository runs this. Another operator first puts their own ID in place of `4198905` (`gh api user --jq .id`).
+
+```sh
+gh api -X POST repos/<owner>/<repository>/rulesets --input docs/merge-rule.json
+```
+
+To undo it, delete the ruleset *who may merge* in the repository's settings under **Rules**.
+
+## What the controller has to know
+
+**Commits.** GitHub signs a commit the App makes through the API, but only if the request names no author or committer ([GitHub's docs](https://docs.github.com/en/authentication/managing-commit-signature-verification/about-commit-signature-verification#signature-verification-for-bots)). With an author of its own choice the commit is unsigned. A squash merge is signed by GitHub in both cases.
+
+**Was the issue edited after its release?** Compare the times of three things from GitHub's GraphQL interface:
+
+| Question | Field |
+|---|---|
+| When was it released, and by whom? | the last `LabeledEvent` with the release label: `createdAt`, `actor` |
+| Was the text edited since? | `lastEditedAt` of the issue |
+| Was the title changed since? | `RenamedTitleEvent`: `createdAt` |
+
+- The title does not count for `lastEditedAt`, so both checks are needed.
+- `updatedAt` is no help: a comment changes it too.
+- The REST timeline lists a new title, but not an edited text.
+- Times are in whole seconds. An edit in the same second as the label has to count as an edit after it.
+
+**What right does the account have that set the label?** The App may ask `GET /repos/{owner}/{repo}/collaborators/{login}/permission`.
+
+## What was tried
+
+In this repository, on a branch with the merge rule and the rules `main` has in the other two repositories (signed commits, linear history, squash merges of pull requests only, one required check). Every answer is in the [result](https://github.com/pmkDev/agent-microbox-factory/issues/3#issuecomment-8118213510).
+
+| Tried | GitHub's answer |
+|---|---|
+| The App merges, check green ([#17](https://github.com/pmkDev/agent-microbox-factory/pull/17)) | refused: "Cannot update this protected ref." |
+| The App pushes to the branch directly | refused, same reason |
+| The App switches on automerge, with "Allow auto-merge" on for the trial, then the check goes green ([#21](https://github.com/pmkDev/agent-microbox-factory/pull/21)) | still not merged after 90 seconds |
+| The App changes the ruleset, or adds a workflow | refused: no right to |
+| The maintainer merges ([#17](https://github.com/pmkDev/agent-microbox-factory/pull/17)) | merged |
+| The maintainer's Claude session merges ([#23](https://github.com/pmkDev/agent-microbox-factory/pull/23)) | merged |
+| An App on the list merges ([#21](https://github.com/pmkDev/agent-microbox-factory/pull/21), our App added for one minute) | merged |
+| Renovate's automerge on `main` | not seen yet; the rule has to be on `main` first |
+| A token without write access to contents merges ([#17](https://github.com/pmkDev/agent-microbox-factory/pull/17)) | refused: no right to |
+| Commits by the App: contents API, Git data API, GraphQL | signed |
+| Commit by the App with another author ([#20](https://github.com/pmkDev/agent-microbox-factory/pull/20)) | unsigned; the maintainer could squash-merge it |
+| Issue: label, comment, new title, new text ([#22](https://github.com/pmkDev/agent-microbox-factory/issues/22)) | as described above |
+
+Not tried: a merge by another person's account. The App stands for it: it has write access, and the rule refused it. The maintainer is the only account with access to this repository.
