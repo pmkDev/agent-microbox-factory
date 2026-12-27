@@ -374,7 +374,7 @@ def test_a_run_that_amp_refuses_does_not_undo_what_was_proven(
     assert "No further run was started." in said
     assert "unknown agent 'claude-judging'" in said
     assert "Nothing came of this issue" not in said
-    (file,) = (state_dir / "records").iterdir()
+    (file,) = (state_dir / "records").glob("*.json")
     assert "unknown agent 'claude-judging'" in json.loads(file.read_text())["abortReason"]
 
 
@@ -480,7 +480,7 @@ def test_a_choice_goes_on_after_a_restart_without_its_factory(
     assert by_agents(amp) == ["worker", "foreman", "foreman", "worker"]
     assert "Write the smallest test" in amp.tasks()[-1]
     # The evidence record tells all of it.
-    (file,) = (state_dir / "records").iterdir()
+    (file,) = (state_dir / "records").glob("*.json")
     record = json.loads(file.read_text())
     refused, taken = record["proposals"]
     ids = [run["id"] for run in record["runs"] if run["worker"] == "foreman"]
@@ -504,7 +504,7 @@ def test_the_record_keeps_every_attempt_and_why_the_work_ended(
 ) -> None:
     amp.agent = in_turn(FOUND_NOTHING, DONE, AGAIN, FOUND_NOTHING, GIVE_UP)
     said_at_the_end(github, start, "ready-for-human")
-    (file,) = (state_dir / "records").iterdir()
+    (file,) = (state_dir / "records").glob("*.json")
     record = json.loads(file.read_text())
     assert [proof["holds"] for proof in record["proofs"]] == [False, False]
     refused, *others = record["proposals"]
