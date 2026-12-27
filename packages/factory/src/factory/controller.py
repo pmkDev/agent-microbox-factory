@@ -143,7 +143,7 @@ class Controller:
         if release is None:
             return None
         if isinstance(release, NoRelease):
-            if self._is_begun(listed, release.id, subject.commit):
+            if self._is_begun(plan.name, listed, release.id, subject.commit):
                 return None
             text = f"{release.reason} {_RELEASE_AGAIN}"
             self._comment_once(listed, f"{plan.name}: no release {release.id}", text)
@@ -167,10 +167,11 @@ class Controller:
             return None
         return _Candidate(plan, trigger, listed, subject, item)
 
-    def _is_begun(self, listed: Listed, release: str, commit: str) -> bool:
+    def _is_begun(self, factory: str, listed: Listed, release: str, commit: str) -> bool:
         """Whether this very thing was released before it was changed, and is done or in work."""
         return any(
-            (item.repository, item.number, item.release) == (*_where(listed), release)
+            (item.factory, item.repository, item.number, item.release)
+            == (factory, listed.repository, listed.number, release)
             and (item.kind == "issue" or item.commit == commit)
             and (item.done or item.in_work)
             for item in self._state.items.values()
@@ -195,6 +196,7 @@ class Controller:
             self._wait_for(item.key, reason, str(item))
             return
         self._waiting.pop(item.key, None)
+        item.model = plan.model
         if not item.commit:
             item.commit = self._github.newest_commit(item.repository)
         try:
@@ -203,7 +205,7 @@ class Controller:
             self._without_run(item, "GitHub does not give out a patch of this size")
             return
         if task is None:
-            return  # there is a newer commit; the next look finds it
+            return  # it has another commit or base; the next look finds that
         if not task:
             what = "patch" if item.kind == "pull" else "issue"
             self._without_run(item, f"the {what} is too large for one task")
@@ -237,7 +239,7 @@ class Controller:
         plan, item, subject = candidate.plan, candidate.item, candidate.subject
         prompt = candidate.trigger.prompt
         if item.kind == "pull":
-            patch = self._github.patch(item.repository, item.number, item.commit)
+            patch = self._github.patch(subject)
             return None if patch is None else plan.review_task(subject, prompt, patch) or ""
         comments = [
             comment.text
@@ -340,6 +342,8 @@ class Controller:
             answered = "AMP does not know which model answered."
         else:
             answered = f"Model: {', '.join(models) or 'none'}."
+        if upstream is None:
+            answered += " AMP cannot tell whether that was the mock model."
         if item.kind == "issue":
             said = "The run ended as `succeeded`. The factory cannot use its patch yet."
             return f"{said}\n\n{answered}"
@@ -399,10 +403,6 @@ def stop_runs(state: State, amp: Amp, say: Callable[[str], None]) -> bool:
             say(f"{item}: {error}")
             answered = False
     return answered
-
-
-def _where(listed: Listed) -> tuple[str, int]:
-    return listed.repository, listed.number
 
 
 def _mark(key: str) -> str:

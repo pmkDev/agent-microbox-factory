@@ -320,7 +320,11 @@ class FakeGitHub:
             "changed": {"nodes": [{"createdAt": item.changed_at}] if item.changed_at else []},
         }
         if isinstance(item, Pull):
-            node |= {"headRefOid": item.head, "isCrossRepository": item.from_fork}
+            node |= {
+                "headRefOid": item.head,
+                "baseRefName": item.base,
+                "isCrossRepository": item.from_fork,
+            }
         else:
             node["lastEditedAt"] = item.edited_at
         return 200, {"data": {"repository": {"item": node}}}
@@ -336,7 +340,7 @@ class FakeGitHub:
             "title": pull.title,
             "body": pull.text,
             "head": {"sha": pull.head},
-            "base": {"sha": pull.base},
+            "base": {"sha": pull.base, "ref": pull.base},
             "labels": [{"name": name} for name in pull.labels],
         }
 

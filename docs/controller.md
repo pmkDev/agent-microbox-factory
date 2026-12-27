@@ -37,6 +37,7 @@ Every review is a comment. There is no code that approves, asks for changes or m
 | AMP refused the run | For example because it has no agent definition of this name. |
 | The run ended as `<status>` | It failed; the [status](https://github.com/pmkDev/agent-microbox-platform/blob/main/docs/run-interface.md#statuses) is AMP's. `unknown_run`: AMP restarted and forgot it. |
 | Another model answered than the factory names | The worker's `model` is compared with what AMP saw. When AMP does not know, the findings are posted and the review says so. |
+| The mock model answered | AMP was switched to it between the check and the start. |
 | The run left no findings | The file is missing or breaks the schema below. It is also missing when the repository's `.gitignore` hides `.factory/`. |
 | The findings are too long for a review | GitHub takes 65,536 characters. |
 | The text holds something that looks like a credential | It is not posted. |
@@ -50,9 +51,9 @@ The label is the release: it says that the work may cost money. The controller a
 | | Starts | Otherwise |
 |---|---|---|
 | Every needed label was set by a person who may write to the repository | yes | A comment says so, once. An app never counts, whatever its name. |
-| Issue: neither title nor text was changed since the last of these labels | yes | A comment asks for a new release. A change in the same second counts as one after it. |
+| Issue: neither title nor text was changed since the last of these labels | yes | If the work is not begun, a comment asks for a new release. A change in the same second counts as one after it. |
 | Pull request from a branch of the repository itself | yes, and so does each later commit | |
-| Pull request from another repository, a stranger's | at the released commit only | A later commit, a new title and another base need a new release. A comment says so, once for each release. |
+| Pull request from another repository, a stranger's | at the released commit only | A later commit, a new title and another base need a new release, unless the work at this commit is begun already. A comment says so, once for each release. |
 
 **A new release** is to remove the label and set it again. It also starts work again that has ended, for example a review of a commit that has one.
 
@@ -72,7 +73,7 @@ The label is the release: it says that the work may cost money. The controller a
 - **A run counts** from its start, also when AMP did not answer and does not know it later. A start that AMP refuses does not count.
 - **All factories of one AMP belong into one controller,** because it counts only the runs it started itself.
 
-**The mock model:** while it answers in AMP, work waits, unless the operator starts the controller with `--allow-mock-model`. It also waits while AMP does not know its model or is in a [switch](https://github.com/pmkDev/agent-microbox-platform/blob/main/docs/run-interface.md#operations) that is not complete. If the mock model answered a run all the same, because of a switch after its start, its result is not used.
+**The mock model:** while it answers in AMP, work waits, unless the operator starts the controller with `--allow-mock-model`. It also waits while AMP does not know its model or is in a [switch](https://github.com/pmkDev/agent-microbox-platform/blob/main/docs/run-interface.md#operations) that is not complete. If the mock model answered a run all the same, its result is not used. After a switch during a run AMP cannot tell what answered, and the review says so.
 
 ## Restart and stop
 
@@ -85,7 +86,7 @@ docker exec factory factory stop
 docker exec factory factory resume   # work can start again
 ```
 
-When the container is not up, the same works with `docker run`, `--network host` and the state directory as below. If AMP does not answer, the command ends with 1; the controller goes on trying. A work item whose run was stopped ends after `resume`, with a review or comment that says so. A new release starts it again.
+When the container is not up, the same works with `docker run`, with `--network host`, `--user` and the state directory as below. If AMP does not answer, the command ends with 1; the controller goes on trying. A work item whose run was stopped ends after `resume`, with a review or comment that says so. A new release starts it again.
 
 ## The findings file
 

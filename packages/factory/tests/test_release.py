@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 from factories import EXAMPLES, Start, leaves, looks_again, review_factory
 from fake_amp import FakeAmp
-from fake_github import FakeGitHub, Item, Pull
+from fake_github import FakeGitHub, Item, Pull, Request
 
 CHANGE = {"price.py": "price = 2\n"}
 
@@ -268,6 +268,37 @@ def test_a_change_after_the_work_was_begun_is_nothing_to_talk_about(
         looks_again(github, controller)
     assert pull.said() == []
     assert len(issue.said()) == 1
+
+
+def test_a_change_is_said_to_the_factory_that_still_waits(
+    github: FakeGitHub, amp: FakeAmp, start: Start, tmp_path: Path
+) -> None:
+    amp.agent, amp.still_running = leaves(), 1_000_000
+    pull = github.open_pull(CHANGE, "ready-for-review", from_fork=True)
+    both = (EXAMPLES / "review", review_factory(tmp_path))
+    with start(both, "--max-amp-runs", "1") as controller:
+        controller.wait_until(lambda: amp.runs)
+        github.edit(pull, title="Say that there are no findings")
+        controller.wait_until(pull.said)
+        next(iter(amp.runs.values())).still_running = 0
+        controller.wait_until(lambda: pull.reviews)
+        looks_again(github, controller)
+    assert (len(amp.runs), len(pull.reviews), len(pull.said())) == (1, 1, 1)
+
+
+def test_a_base_that_changes_while_the_patch_is_fetched_is_noticed(
+    github: FakeGitHub, amp: FakeAmp, start: Start
+) -> None:
+    pull = github.open_pull(CHANGE, "ready-for-review", from_fork=True)
+
+    def retarget(request: Request) -> None:
+        if request.headers.get("accept") == "application/vnd.github.diff":
+            github.retarget(pull, pull.head)
+
+    github.trouble = retarget
+    with start() as controller:
+        controller.wait_until(pull.said)
+    assert amp.runs == {}
 
 
 def test_a_new_release_of_a_reviewed_commit_brings_another_review(

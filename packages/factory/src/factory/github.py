@@ -43,7 +43,7 @@ _QUERIES = {
     "pull": _QUERY
     % {
         "item": "pullRequest",
-        "fields": "headRefOid isCrossRepository",
+        "fields": "headRefOid baseRefName isCrossRepository",
         "changes": "RENAMED_TITLE_EVENT, BASE_REF_CHANGED_EVENT",
         "when_changed": "... on RenamedTitleEvent { createdAt } "
         "... on BaseRefChangedEvent { createdAt }",
@@ -106,8 +106,10 @@ class Subject:
     updated_at: str
     # When the text or title of an issue, or the title or base of a pull request, last changed.
     edited_at: str | None = None
-    # A pull request's newest commit, and whether it comes from another repository.
+    # A pull request's newest commit, the branch it goes to, and whether it comes from another
+    # repository.
     commit: str = ""
+    base: str = ""
     from_fork: bool = False
 
 
@@ -184,6 +186,7 @@ class GitHub:
             updated_at=node["updatedAt"],
             edited_at=max(edited + changed, default=None),
             commit=node.get("headRefOid", ""),
+            base=node.get("baseRefName", ""),
             from_fork=node.get("isCrossRepository", False),
         )
 
@@ -210,9 +213,10 @@ class GitHub:
         """Of the default branch."""
         return self._ask_json(repository, "GET", f"/repos/{repository}/commits/HEAD", _FETCH)["sha"]
 
-    def patch(self, repository: str, number: int, commit: str) -> str | None:
-        """What the pull request changes, or None when it has moved on to another commit."""
-        path, right = f"/repos/{repository}/pulls/{number}", _RIGHTS["pull"]
+    def patch(self, pull: Subject) -> str | None:
+        """What the pull request changes, or None when it has another commit or base by now."""
+        repository = pull.repository
+        path, right = f"/repos/{repository}/pulls/{pull.number}", _RIGHTS["pull"]
         accept = {"Accept": "application/vnd.github.diff"}
         try:
             patch = self._ask(repository, "GET", path, right, headers=accept)
@@ -222,9 +226,10 @@ class GitHub:
             if error.status == 406:
                 raise TooLargeError(str(error)) from error
             raise
-        # GitHub gives the patch of whatever is the newest commit now.
+        # GitHub gives the patch of whatever is the newest commit and the base now.
         now = self._ask_json(repository, "GET", path, right)
-        return patch.decode(errors="replace") if now["head"]["sha"] == commit else None
+        is_same = (now["head"]["sha"], now["base"]["ref"]) == (pull.commit, pull.base)
+        return patch.decode(errors="replace") if is_same else None
 
     def has_reviewed(self, repository: str, number: int, commit: str, mark: str) -> bool:
         """Whether this App has posted a review of this commit that begins with this mark."""

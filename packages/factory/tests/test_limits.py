@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 from factories import EXAMPLES, Start, leaves, looks_again, review_factory
 from fake_amp import FakeAmp
-from fake_github import FakeGitHub, Pull
+from fake_github import FakeGitHub, Pull, Request
 
 FOREVER = 1_000_000
 
@@ -225,7 +225,23 @@ def test_the_operator_can_allow_the_mock_model_but_no_unfinished_switch(
         controller.wait_until(lambda: pull.reviews)
 
 
-def test_what_the_mock_model_answered_after_a_switch_is_not_used(
+def test_what_the_mock_model_answered_after_a_switch_before_the_start_is_not_used(
+    github: FakeGitHub, amp: FakeAmp, start: Start
+) -> None:
+    amp.agent = leaves()
+
+    def switch(request: Request) -> None:
+        if request.path.startswith("/acme/shop.git"):  # the upstream was asked for before
+            amp.upstream = {"name": "mock", "leaving": None}
+
+    github.trouble = switch
+    (pull,) = pulls(github, 1)
+    with start() as controller:
+        controller.wait_until(lambda: pull.reviews)
+    assert "The mock model answered." in pull.reviews[0]["body"]
+
+
+def test_a_review_says_when_the_mock_model_may_have_answered(
     github: FakeGitHub, amp: FakeAmp, start: Start
 ) -> None:
     amp.agent, amp.still_running = leaves(), FOREVER
@@ -235,4 +251,4 @@ def test_what_the_mock_model_answered_after_a_switch_is_not_used(
         amp.upstream = {"name": "mock", "leaving": None}
         end_runs(amp)
         controller.wait_until(lambda: pull.reviews)
-    assert "The mock model answered." in pull.reviews[0]["body"]
+    assert "AMP cannot tell whether that was the mock model." in pull.reviews[0]["body"]

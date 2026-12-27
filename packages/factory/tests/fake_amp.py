@@ -31,6 +31,7 @@ class Run:
     status: str
     error: str | None
     models: dict[str, Any]
+    upstream: dict[str, Any]
 
 
 @dataclass
@@ -124,7 +125,7 @@ class FakeAmp:
         run_id = f"20261227T100000Z-{len(self.runs):016x}"
         patch = self._work(bundle, request["base_commit"], request["task"])
         self.runs[run_id] = Run(
-            request, patch, self.still_running, self.status, self.error, self.models
+            request, patch, self.still_running, self.status, self.error, self.models, self.upstream
         )
         if self.faults_after_start:
             return self._fault()
@@ -163,9 +164,11 @@ class FakeAmp:
         if name == "patch" and run.patch:
             return 200, run.patch
         if name == "factory_state":
+            # AMP names it only when it saw the same one at the start and at the end.
+            upstream = run.upstream["name"] if run.upstream == self.upstream else None
             return 200, {
                 "schema_version": 1,
-                "state": {"models": run.models, "model_upstream": {"value": self.upstream["name"]}},
+                "state": {"models": run.models, "model_upstream": {"value": upstream}},
             }
         return 404, {"error": "no such output", "code": "unknown_output"}
 

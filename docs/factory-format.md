@@ -101,7 +101,7 @@ x-amp:
 
 | Key | Default | Meaning |
 |---|---|---|
-| `limits.workItemsAtOnce` | 3 | Work items in work at the same time. |
+| `limits.workItemsAtOnce` | 3 | Work items that have a run at the same time. |
 | `limits.workItemsPerDay` | 10 | Work items started per UTC day. |
 | `limits.runsPerWorkItem` | 10 | Runs for one work item, retries included, the baseline not. |
 | `limits.reworkRounds` | 2 | Rounds of rework after a review. |
