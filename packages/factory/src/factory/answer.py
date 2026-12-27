@@ -12,6 +12,8 @@ from typing import Any
 from factory.schema import violations
 
 _LARGEST_FILE = 256 * 1024
+_LONGEST_REASON = 1000
+_HALF_CHARACTER = re.compile("[\ud800-\udfff]")
 
 
 class NoAnswerError(Exception):
@@ -38,9 +40,14 @@ def read_answer(patch: str, file: str, schema: str) -> Any:
         document: Any = json.loads(text)
     except (ValueError, RecursionError) as error:
         raise NoAnswerError(f"{file} is not JSON") from error
+    # JSON can name half a character ("\\ud800"), which can be neither sent nor stored later.
+    if _HALF_CHARACTER.search(json.dumps(document, ensure_ascii=False)):
+        raise NoAnswerError(f"{file} holds a character that does not exist")
     for place, reason in violations(document, schema):
         where = ".".join(map(str, place))
-        raise NoAnswerError(f"{file}: {f'{where}: ' if where else ''}{reason}")
+        text = f"{file}: {f'{where}: ' if where else ''}{reason}"
+        # It may name a key, which the agent can make as long as the file.
+        raise NoAnswerError(text if len(text) <= _LONGEST_REASON else f"{text[:_LONGEST_REASON]}…")
     return document
 
 

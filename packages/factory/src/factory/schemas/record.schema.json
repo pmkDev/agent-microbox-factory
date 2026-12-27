@@ -80,7 +80,7 @@
     "attempts": {
       "type": "integer",
       "minimum": 0,
-      "description": "Runs without the baseline, also starts of which no run came."
+      "description": "Runs without the baseline and those of the foreman, also starts of which no run came."
     },
     "reworkRounds": { "type": "integer", "minimum": 0 },
     "limitsHit": {
@@ -124,6 +124,35 @@
             "type": "array",
             "items": { "type": "string" },
             "description": "The ids of the runs it rests on. One can belong to another work item at the same commit."
+          }
+        }
+      }
+    },
+    "proposals": {
+      "description": "What the foreman, an agent, wanted to do next, and what the controller made of it. Older records have none.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["run", "at", "actor", "after", "allowed", "decision", "stage", "reason", "refusal"],
+        "properties": {
+          "run": { "type": "string", "description": "The id of the foreman's run." },
+          "at": { "$ref": "#/$defs/time" },
+          "actor": { "$ref": "#/$defs/actor", "description": "Who carried it out or refused it." },
+          "after": { "type": "string", "description": "The stage that was worked on last." },
+          "allowed": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "The stages that could be next, and end. To ask and to give up always could."
+          },
+          "decision": {
+            "enum": ["stage", "end", "ask", "give_up", null],
+            "description": "null when it cannot be read."
+          },
+          "stage": { "type": ["string", "null"], "description": "With the decision stage." },
+          "reason": { "type": ["string", "null"], "description": "The foreman's." },
+          "refusal": {
+            "type": ["string", "null"],
+            "description": "Why the controller refused it, or null when it carried it out."
           }
         }
       }

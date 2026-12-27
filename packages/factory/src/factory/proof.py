@@ -6,7 +6,7 @@ the text of a comment, and the label that says how it stands with the issue.
 
 import re
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from factory.amp import Check
 from factory.answer import NoAnswerError, read_answer, schema_text
@@ -79,6 +79,8 @@ class Outcome:
     aborted: str = ""
     # None when it did not come to a proof, or none is required.
     proof: Proof | None = None
+    # Nothing that another run could change: a person has to take over.
+    is_final: bool = False
     # How many findings a review has.
     must_fix: int | None = None
     optional: int | None = None
@@ -134,7 +136,8 @@ def judge_reproduction(
 
     paths = {path for change in changes for path in change.paths}
     if protected := matching(paths, [*_ALWAYS_PROTECTED, *protected_paths]):
-        return _unproven("The patch touches protected files.", _listed(protected), tried)
+        outcome = _unproven("The patch touches protected files.", _listed(protected), tried)
+        return replace(outcome, is_final=True)
     if elsewhere := sorted(paths - set(matching(paths, test_paths))):
         reason = "The patch touches files that are no tests."
         return _unproven(reason, _listed(elsewhere), tried)
@@ -170,8 +173,7 @@ def judge_reproduction(
         "passes. Whether it fails for the right reason is for a person to judge.\n\n"
         f"{as_text(test)}"
     )
-    todo = "The factory cannot fix a bug yet, so a person takes over from here."
-    return Outcome("\n\n".join([proven, tried, shown, results, todo]), proof=Proof(True))
+    return Outcome("\n\n".join([proven, tried, shown, results]), proof=Proof(True))
 
 
 def _not_reproduced(reason: str, *parts: str) -> Outcome:

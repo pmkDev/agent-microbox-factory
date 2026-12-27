@@ -36,7 +36,8 @@ def _explain(error: ValidationError) -> Iterator[tuple[tuple[str | int, ...], st
         for key in cast("dict[str, Any]", error.instance):
             if key not in schema["properties"] and not (extensible and key.startswith("x-")):
                 yield (*place, key), "unknown key"
-    elif error.schema is False:
+    # A key that is `false` in a schema comes without its place, one that is {"not": {}} with it.
+    elif error.schema is False or error.schema == {"not": {}}:
         yield place, "not allowed here"
     elif error.validator == "required":
         yield place, error.message.replace("is a required property", "is missing")
@@ -54,6 +55,7 @@ def _registry() -> Registry[Any]:
         schemas / "findings.schema.json",
         schemas / "record.schema.json",
         schemas / "reproduction.schema.json",
+        schemas / "step.schema.json",
     ]
     resources: list[tuple[str, Resource[Any]]] = [
         (file.name, Resource.from_contents(json.loads(file.read_text("utf-8"))))

@@ -14,6 +14,7 @@ Somebody has to decide after each run how a ticket goes on. A fixed script canno
 - **The controller is a program and the only part with rights.** It starts runs, talks to GitHub, keeps the limits and judges the proof. It checks the foreman's file against a schema and discards everything else in the patch.
 - **It offers only what is allowed now:** steps that the blueprint names and whose required proof holds. A proposal outside that list is refused once with the reason. The second one ends in `ready-for-human`.
 - **It asks only where there is a choice.** A stage with one way on needs no foreman run.
+- **Nobody judges their own work.** After a run of the foreman itself no foreman is asked (decided with ticket [#9](https://github.com/pmkDev/agent-microbox-factory/issues/9)).
 - **It does not merge or approve,** and has no code that could.
 
 Rejected:
@@ -25,4 +26,5 @@ Rejected:
 
 - The worst that a hidden instruction can do to the foreman is a bad choice among allowed steps, and a badly phrased task. Limits bound what that costs.
 - A decision costs a run, and with it time and money. Its reason is in the evidence record.
+- An attempt without a proof leads to the foreman, and not at once to a person. What another run cannot change ends at once: a red baseline, a protected file, the wrong model, a run that the operator stopped.
 - The conditions in a blueprint (`when`) are text for the foreman. The controller enforces the proof of a stage, not these sentences.
