@@ -124,6 +124,8 @@ class FakeGitHub:
         # A test puts in here what a request gets instead of an answer: a status, or None.
         self.trouble: Callable[[Request], int | None] = lambda _: None
         self.trouble_text = "Trouble"
+        # What GitHub says would have been enough, when a right is missing.
+        self.accepted_rights = ""
         # Where a redirect leads that a request with trouble is answered with.
         self.redirect_to = ""
         # The next review is accepted, but the controller never hears of it.
@@ -353,6 +355,9 @@ class FakeGitHub:
         if match := re.fullmatch(r"(GET|POST) /repos/acme/shop/pulls/(\d+)(/reviews)?", route):
             pull = self.pulls[int(match[2])]
             if match[1] == "GET" and not match[3]:
+                # Anyone may read it in a public repository. Here it is as in a private one.
+                if "contents" not in rights:
+                    return 403, {"message": "Resource not accessible by integration"}
                 if request.headers["accept"] == "application/vnd.github.diff":
                     return 200, git(self._work, "diff", f"{pull.base}...{pull.head}")
                 return 200, self._pull(pull)
@@ -458,6 +463,7 @@ class FakeGitHub:
         assert wanted["permissions"] in (
             {"contents": "read"},
             {"contents": "write"},
+            {"contents": "read", "pull_requests": "read"},
             {"contents": "read", "pull_requests": "write"},
             {"pull_requests": "write"},
             {"issues": "write"},
@@ -627,6 +633,8 @@ class FakeGitHub:
                 trouble = github.trouble(request)
                 if trouble is not None:
                     where = {"Location": github.redirect_to} if github.redirect_to else {}
+                    if github.accepted_rights:
+                        where["X-Accepted-GitHub-Permissions"] = github.accepted_rights
                     said = json.dumps({"message": github.trouble_text}).encode()
                     self._send(trouble, where, said)
                 elif self.path.startswith("/api/"):

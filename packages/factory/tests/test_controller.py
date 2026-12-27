@@ -454,6 +454,17 @@ def test_trouble_on_github_costs_no_second_run_and_brings_no_second_review(
     assert "GitHub answered 502: Trouble; trying again" in controller.output()
 
 
+def test_the_log_says_which_right_was_missing(github: FakeGitHub, start: Start) -> None:
+    github.trouble = lambda request: 403 if request.path.endswith("/pulls/1") else None
+    github.trouble_text = "Resource not accessible by integration"
+    github.accepted_rights = "contents=read"
+    github.open_pull({"price.py": "price = 2\n"}, "ready-for-review")
+    with start() as controller:
+        controller.wait_until(lambda: "trying again" in controller.output())
+    said = "GitHub answered 403: Resource not accessible by integration (it accepts contents=read)"
+    assert f"{said}; trying again" in controller.output()
+
+
 def test_a_run_that_started_without_an_answer_is_found_again(
     github: FakeGitHub, amp: FakeAmp, start: Start
 ) -> None:
@@ -491,7 +502,7 @@ def test_no_refusal_of_github_ends_a_review_before_its_run(
     pull = github.open_pull({"price.py": "price = 2\n"}, "ready-for-review")
     with start() as controller:
         controller.wait_until(lambda: pull.reviews)
-    assert len(refused) == 3
+    assert len(refused) == 4
     assert "No findings." in pull.reviews[0]["body"]
 
 
