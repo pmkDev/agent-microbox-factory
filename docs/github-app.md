@@ -79,7 +79,7 @@ for rule in merge-rule branch-rule tag-rule; do
 done
 ```
 
-APPLIED To undo a rule, delete it in the repository's settings under **Rules**: *who may merge*, *who may write to which branch*, *who may set tags*.
+The maintainer applied all three to this repository, agent-microbox and agent-microbox-platform on 2026-12-27. To undo a rule, delete it in the repository's settings under **Rules**: *who may merge*, *who may write to which branch*, *who may set tags*.
 
 ## What the controller has to know
 
@@ -123,7 +123,7 @@ Not tried: a merge by another person's account. The App stands for it: it has wr
 
 ### The rules for branches and tags
 
-In this repository, with the rules themselves, on branches and tags made for it. Every answer is in the [result](https://github.com/pmkDev/agent-microbox-factory/issues/25#issuecomment-8125292366), except the last two lines.
+In this repository, with the rules themselves, on branches and tags made for it. Every answer is in the [result](https://github.com/pmkDev/agent-microbox-factory/issues/25#issuecomment-8125292366), except the last three lines.
 
 | Tried | GitHub's answer |
 |---|---|
@@ -135,5 +135,4 @@ In this repository, with the rules themselves, on branches and tags made for it.
 | The maintainer does the same with a `claude/` branch, and sets a tag | allowed |
 | The maintainer's Claude session pushes with `git` | allowed |
 | Renovate updates its branch ([#16](https://github.com/pmkDev/agent-microbox-factory/pull/16)) | allowed |
-
-RENOVATE
+| Renovate merges a pull request, deletes its branch and creates a new one, in agent-microbox ([#82](https://github.com/pmkDev/agent-microbox/pull/82), then `renovate/rust-crates`) | allowed |
