@@ -19,6 +19,7 @@ from pathlib import Path
 
 import pytest
 from container import container
+from factory.cli import main
 from fake_github import FakeGitHub
 
 EXAMPLES = Path(__file__).parent / "examples"
@@ -152,6 +153,27 @@ def test_a_pull_request_that_looks_like_a_git_repository_runs_nothing(
         "forge.sh": f"{FORGE}\n",
     }
     assert said in review_by(reviewer, github, key_file, tmp_path, files)
+
+
+def test_a_trial_says_what_a_reviewer_in_a_box_found(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    factory = shutil.copytree(EXAMPLES / "review", tmp_path / "factory")
+    (factory / "workers/reviewer/worker.md").write_text(worker("scripted", "none", SCRIPT))
+    files = {
+        "case.yaml": "title: Raise it\nplanted:\n  - bug: Too dear.\n    places:\n"
+        "      - {file: price.py, first: price, last: price}\n",
+        "base/price.py": "price = 1\n",
+        "pull/price.py": "price = 4711\n",
+    }
+    for name, text in files.items():
+        file = tmp_path / "cases/price" / name
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(text)
+    command = ["trial", str(factory), str(tmp_path / "cases"), "--amp-url", AMP_URL]
+    assert main([*command, "--allow-mock-model"]) == 0
+    out = capsys.readouterr().out
+    assert "found      Too dear.\n             price.py:1 (must fix) The price is 4711." in out
 
 
 # A test here is a shell script with its name in the first line, and the check says which one fails.

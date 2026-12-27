@@ -1,0 +1,17 @@
+title: Give the age of a session in milliseconds
+issue:
+  title: Session ages are too coarse
+  text: |
+    `sessionAge` rounds to whole seconds. The new activity chart needs milliseconds. Let the
+    function return milliseconds.
+planted:
+  - bug: >-
+      `isExpired` still compares the age with a limit in seconds, so every session ends after
+      1.8 seconds instead of 30 minutes.
+    places:
+      - file: src/expiry.ts
+        first: "const LIMIT"
+        last: "return sessionAge"
+      - file: src/session.ts
+        first: "export function sessionAge"
+        last: "return now"

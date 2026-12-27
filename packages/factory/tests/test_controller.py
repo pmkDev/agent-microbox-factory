@@ -239,7 +239,10 @@ def test_a_patch_that_is_too_large_for_a_task_starts_no_run_and_the_review_says_
     assert amp.runs == {}
     (review,) = pull.reviews
     assert "This commit was not reviewed. No run was started." in review["body"]
-    assert "the patch is too large for one task" in review["body"]
+    assert (
+        "the patch, with its issues and the repository's rules, is too large for one task"
+        in review["body"]
+    )
 
 
 def test_a_patch_that_github_does_not_give_out_is_too_large_as_well(
@@ -488,7 +491,7 @@ def test_no_refusal_of_github_ends_a_review_before_its_run(
     pull = github.open_pull({"price.py": "price = 2\n"}, "ready-for-review")
     with start() as controller:
         controller.wait_until(lambda: pull.reviews)
-    assert len(refused) == 2
+    assert len(refused) == 3
     assert "No findings." in pull.reviews[0]["body"]
 
 

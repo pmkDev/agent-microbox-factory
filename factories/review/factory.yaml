@@ -1,0 +1,22 @@
+schemaVersion: "0.2.0"
+name: Review factory
+description: Reads a pull request with fresh eyes and posts its findings.
+repositories:
+  - owner: pmkDev
+    name: agent-microbox-platform
+  - owner: pmkDev
+    name: agent-microbox-factory
+workerDefaults: {}
+blueprint:
+  worker: reviewer
+  start:
+    to: review
+  stages:
+    review:
+      displayName: Review
+      worker: reviewer
+      prompt:
+        file: stages/review.md
+      to: end
+      x-amp:
+        proof: none

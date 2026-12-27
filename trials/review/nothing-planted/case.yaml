@@ -1,0 +1,6 @@
+title: Accept a quantity of 100
+issue:
+  title: 100 pieces of an article cannot be ordered
+  text: |
+    The page says "at most 100 pieces", but 100 is refused. 99 works.
+planted: []
