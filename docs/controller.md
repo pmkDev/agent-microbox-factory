@@ -1,0 +1,229 @@
+# The controller
+
+The controller is the program that carries out a factory: it finds work on GitHub, has it done by [AMP](https://github.com/pmkDev/agent-microbox-platform) and says on GitHub what came of it. It runs as one container next to AMP.
+
+**A review is a text by an agent, not a check.** Nothing that the author of the pull request wrote runs while it is made ([below](#what-an-author-can-do)), but what the author wrote is what the agent reads, and it can be talked into missing something.
+
+**So far it can carry out two kinds of factories, for trying them out:** one that reviews pull requests, and one that [reproduces a bug](#reproducing-a-bug) with a test. It cannot fix a bug yet.
+
+## What it does
+
+```mermaid
+sequenceDiagram
+  participant G as GitHub
+  participant C as Controller
+  participant A as AMP
+  loop every minute
+    C->>G: open pull requests?
+  end
+  G-->>C: one has the factory's label
+  C->>G: who set it, and may they write?
+  C->>G: its patch, and its commit with git
+  C->>A: the commit as a git bundle, a task
+  A-->>C: the run has ended, its patch
+  C->>G: a review of that commit
+```
+
+1. **It asks GitHub every minute** for the open pull requests and issues of the factories' repositories. Nothing calls it, so it needs no open port.
+2. **A label starts work when somebody with write access set it** ([below](#release)). Each commit of a released pull request gets one review. When several automations of a factory fit, the first by name gives the prompt.
+3. **The run gets** the commit's files without their history, and a task: the worker's prompt, its skills, the prompts of the stage and of the automation, the pull request's title and its patch. The author's description is left out. For an issue see [below](#reproducing-a-bug). Claude Code starts in its safe mode and without the settings of a project, so it takes no hooks, settings, instructions or tools from the pull request's files (`.claude/`, `CLAUDE.md`, `.mcp.json`). A reviewer can read and search the files and write its findings, but start no program. A run ends when it has cost $2. That limit is fixed.
+4. **The run ends**, and the controller posts the findings, or why there are none. It does not repeat a run that failed; a new release does.
+
+Every review is a comment. There is no code that approves, asks for changes or merges.
+
+What happened to each work item, up to its merge, is kept in one file, its [evidence record](evidence-record.md). `factory export` copies them.
+
+| Said on the pull request instead of findings | Why |
+|---|---|
+| The patch is too large | A task has at most 64 KiB in AMP, the prompts and the patch together. |
+| AMP refused the run | For example because it has no agent definition of this name. |
+| The run ended as `<status>` | It failed; the [status](https://github.com/pmkDev/agent-microbox-platform/blob/main/docs/run-interface.md#statuses) is AMP's. `unknown_run`: AMP restarted and forgot it. |
+| Another model answered than the factory names | The worker's `model` is compared with what AMP saw. When AMP does not know, the findings are posted and the review says so. |
+| The mock model answered | AMP was switched to it between the check and the start. |
+| The run left no findings | The file is missing or breaks the schema below. It is also missing when the repository's `.gitignore` hides `.factory/`. |
+| The findings are too long for GitHub | GitHub takes 65,536 characters. |
+| The text holds something that looks like a credential | It is not posted. |
+
+When GitHub or AMP does not answer, is overloaded or, in AMP's case, was killed, the controller tries again a minute later.
+
+## Reproducing a bug
+
+An issue with `bug` and `ready-for-agent` gets a test that provably fails because of the bug, or a question ([ADR-0003](adr/0003-proof-of-a-bug-fix.md)). It works on the newest commit of the default branch, in two runs:
+
+1. **The baseline:** the checks in the repository's `.amp.toml`, before anything is changed. AMP's agent `scripted` triggers them, so no model is asked. All have to pass. AMP cuts long output; should its answer still be over 10 MiB, the controller cannot read it and the work ends here, too. The result is kept for the commit and serves every issue there. When it stops the work, a later release lets them run again.
+2. **The reproduction:** the worker gets the issue's title, its text and the comments of people with write access, as they were when the work began. It writes one test and says what came of it in a [file](#the-reproduction-file). AMP runs the checks again, with its patch.
+
+The controller itself judges the proof. All of this has to hold:
+
+- The patch touches [test paths](factory-format.md#in-factoryyaml) only, and no protected file among them.
+- At least one check has `failed`. None has a result other than `failed` or `passed`.
+- A failed check says that the new test failed: it printed the test's name in a line that also marks a failure, as test runners do (`FAILED`, `not ok`, `✖` and the like). A line of the patch, as a formatter shows it, does not count, nor does the name in quotes, as in a linter's message. A check whose output shows the agent's own file, `.factory/reproduction.json`, says nothing about the test.
+- The name is in a line that the patch adds, and it is not the name of a file in the patch.
+
+**The labels** say how it stands. One replaces the other; `bug` and all others stay.
+
+| Label | When | The comment |
+|---|---|---|
+| `in-progress` | From the first run to the last. | none |
+| `needs-info` | The worker wrote no test, or its test passes on this commit. | What was tried, and a question. |
+| `ready-for-human` | Everything else: the bug is reproduced (the fix is a person's work so far), a check is red already, the repository has no checks, the patch touches other files, a check did not come to an end, or the run failed. | A report, with the test and the end of what the checks printed. |
+
+**To let the factory work on it again,** say in a comment or in the issue's text what is new, and set `ready-for-agent` again. The comments of people without write access are not read, so repeat what matters in them. A release while the work is going on is taken up after it.
+
+That a test fails for the reported reason stays a judgement: read it. The controller goes by what a check prints, and a program can print anything: a test that prints another one's name can deceive it. In doubt it says that nothing is proven.
+
+## Release
+
+The label is the release: it says that the work may cost money. The controller asks GitHub who set each label that a trigger needs, and what right that account has now.
+
+| | Starts | Otherwise |
+|---|---|---|
+| Every needed label was set by a person who may write to the repository | yes | A comment says so, once. An app never counts, whatever its name. |
+| Issue: neither title nor text was changed since the last of these labels | yes, as it is then | If the work is not begun, a comment asks for a new release. A change in the same second counts as one after it. |
+| Pull request from a branch of the repository itself | yes, and so does each later commit | |
+| Pull request from another repository, a stranger's | at the released commit only | A later commit, a new title and another base need a new release, unless the work at this commit is begun already. A comment says so, once for each release. |
+
+**A new release** is to remove the label and set it again. It also starts work again that has ended, for example a review of a commit that has one.
+
+**Which commit of a stranger was released:** GitHub does not tell when a commit arrived. So the controller takes the newest one if nothing at all has happened to the pull request since the label, and remembers it. When it first looks after something has happened, it asks for a new release rather than guess. One gap is left: GitHub's times are whole seconds, so a push in the very second of the label is not noticed. The review names its commit.
+
+## What an author can do
+
+A program that runs in the reviewer's box can write the findings. So for a review none runs that the author of the pull request wrote ([ADR-0006](adr/0006-a-reviewer-only-reads.md)):
+
+- **AMP installs nothing and runs no checks.** It gets the commit's files without `.amp.toml` and `.microbox.toml` at the root. For a commit that has one of them the controller makes another one, whose id AMP shows as the run's start commit. A change to these files is in the patch that the reviewer reads.
+- **The reviewer starts no program**, no test and no git either: Claude Code gets the tools `Read`, `Grep`, `Glob` and `Write` only. The price is that it cannot try out what it suspects. Tests are the work of the repository's CI.
+
+This holds for every pull request, whoever opened it. It does not hold for a worker with the agent `scripted`, whose task is a program of the factory's own: what that starts is up to its author.
+
+What remains is the text: a title, a patch or a file can try to talk the reviewer into a mild judgement. A run on an issue starts from the default branch, with that branch's `.amp.toml` and all tools.
+
+## Limits
+
+| Limit | Default | In `factory.yaml`, `x-amp.limits` | The operator's option |
+|---|---|---|---|
+| Work items in work at once, for each factory | 3 | `workItemsAtOnce` | `--max-work-items-at-once` |
+| Work items on one UTC day, for each factory | 10 | `workItemsPerDay` | `--max-work-items-per-day` |
+| Runs for one work item, without the baseline | 10 | `runsPerWorkItem` | `--max-runs-per-work-item` |
+| Runs in AMP at once, over all factories | 3 | | `--max-amp-runs` |
+
+- **The lower one of the two holds.** The operator's options have the same defaults, so a factory's file alone can lower a limit but not raise it.
+- **What is over a limit waits,** the oldest release first. The log says why, and nothing is said on GitHub. Only a work item whose own runs are used up ends, with a review or comment that says so.
+- **A run counts** from its start, also when AMP did not answer and does not know it later. A start that AMP refuses does not count.
+- **The baseline** counts as a run in AMP, but not as one of the work item: it costs no model call.
+- **All factories of one AMP belong into one controller,** because it counts only the runs it started itself.
+
+**The mock model:** while it answers in AMP, work waits, unless the operator starts the controller with `--allow-mock-model`. It also waits while AMP does not know its model or is in a [switch](https://github.com/pmkDev/agent-microbox-platform/blob/main/docs/run-interface.md#operations) that is not complete. A result is not used when AMP says that the mock model answered. When AMP cannot tell, for example after most switches during a run, the result is posted and says so.
+
+## Restart and stop
+
+**A restart** costs nothing. The controller writes each step into its state directory before it takes it, and goes on from there: a run that was going on is awaited, a result that was not posted is posted. That holds also for the work of a factory that is no longer named at the start. A run that AMP no longer knows counts as failed. Without the state directory it still repeats no review, but an issue that was in work keeps `in-progress` until somebody releases it again, and it forgets the runs that are going on and how many work items the day has had, and the evidence records are gone. It does not start with a state that it cannot read.
+
+**Stopping everything** is one command. It ends every run of the factories in AMP, and nothing starts any more, also after a restart:
+
+```sh
+docker exec factory factory stop
+docker exec factory factory resume   # work can start again
+```
+
+When the container is not up, the same works with `docker run`, with `--network host`, `--user` and the state directory as below. If AMP does not answer, the command ends with 1; the controller goes on trying. A work item whose run was stopped ends after `resume`, with a review or comment that says so. A new release starts it again.
+
+## The findings file
+
+Only a patch leaves a box. So the reviewer writes one file, `.factory/findings.json`, and the controller discards the rest of the patch:
+
+```json
+{
+  "schemaVersion": 1,
+  "findings": [
+    {
+      "file": "src/price.py",
+      "line": 12,
+      "problem": "The price can be negative.",
+      "consequence": "A customer gets money for buying.",
+      "mustFix": true
+    }
+  ]
+}
+```
+
+Its schema is [`findings.schema.json`](../packages/factory/src/factory/schemas/findings.schema.json); the task holds it too. The texts are shown in code blocks, so that no link, mention or image comes out of them. A file that is already in the pull request does not count.
+
+## The reproduction file
+
+A worker that is to reproduce a bug writes `.factory/reproduction.json`, also when it could not. It is no part of the proof, and the controller leaves it out of the test that it shows:
+
+```json
+{
+  "schemaVersion": 1,
+  "test": "test_price_is_two",
+  "tried": "Called price() with an empty basket and got 1.",
+  "question": "Which price did you expect for an empty basket?"
+}
+```
+
+`test` is the name of the new test as the test run prints it, or `null` when there is none. The question is asked only when there is no test or the test passes. The schema is [`reproduction.schema.json`](../packages/factory/src/factory/schemas/reproduction.schema.json).
+
+A repository whose `.gitignore` hides `.factory/` cannot be worked on.
+
+## Running it
+
+You need:
+
+- **A factory directory** whose worker names an agent definition that your AMP has (`x-amp.agent`).
+- **AMP** in full mode on the same machine, [reachable](https://github.com/pmkDev/agent-microbox-platform/blob/main/docs/run-interface.md#reaching-it) on its loopback address.
+- **A GitHub App** ([how to create it](github-app.md), [ADR-0004](adr/0004-github-app-and-its-key.md)), installed in the target repositories, with the rights `Contents: read` and `Pull requests: write`, and `Issues: write` for a factory that works on issues and for creating labels. The controller asks for tokens with one of these each, for one repository, also when the App has more.
+- **The App's private key** as a file that only you can read.
+- **A directory for its state** that only this controller uses.
+
+```sh
+docker build --file packages/factory/Dockerfile --tag factory .
+mkdir -p -m 700 "$HOME/.local/state/factory"
+docker run --rm --name factory --network host \
+  --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges \
+  --user "$(id -u):$(id -g)" \
+  --volume "$HOME/.config/factory/app-key.pem:/run/factory/app-key.pem:ro" \
+  --volume "$HOME/.local/state/factory:/var/lib/factory" \
+  --volume "<factory directory>:/run/factory/directory:ro" \
+  factory run /run/factory/directory --app-id <id> --key-file /run/factory/app-key.pem
+```
+
+- `--network host`: AMP listens on the loopback address of the machine.
+- `--user`: your own user, who can read the key file and write the state.
+- Several factories: mount each directory and name them one after the other.
+- `docker stop factory` ends it. A run that is going on goes on in AMP, and the next start picks it up.
+
+| Option | Default | |
+|---|---|---|
+| `--app-id` | required | The App's id, from its settings. |
+| `--key-file` | required | The App's private key. It is read once, at the start. |
+| `--amp-url` | `http://127.0.0.1:8080` | |
+| `--github-api-url`, `--github-url` | GitHub's | For the tests, and for a GitHub of your own. |
+| `--poll-seconds` | 60 | The time between two looks. |
+| `--state-dir` | `/var/lib/factory` | See [Restart and stop](#restart-and-stop). |
+| `--max-…` | | See [Limits](#limits). |
+| `--allow-mock-model` | off | Work also while AMP answers with the mock model. |
+
+### Creating the labels
+
+This creates the labels in every target repository of a factory that are missing there: those of its triggers and, for a factory that works on issues, `in-progress`, `needs-info` and `ready-for-human`. It changes no label that is there. The App needs `Issues: write` for it.
+
+```sh
+docker run --rm --user "$(id -u):$(id -g)" \
+  --volume "$HOME/.config/factory/app-key.pem:/run/factory/app-key.pem:ro" \
+  --volume "<factory directory>:/run/factory/directory:ro" \
+  factory labels /run/factory/directory --app-id <id> --key-file /run/factory/app-key.pem
+```
+
+### When it does not start
+
+An address that is not on this machine must begin with `https://`. The controller logs what it does to standard error. A directory that `factory check` accepts can still be refused, with the part that the controller [cannot carry out yet](factory-format.md#what-the-controller-carries-out-so-far).
+
+## The key and the tokens
+
+- No box gets a credential: neither the task nor the bundle holds one, and AMP is never told of them.
+- The key is no option and no environment variable, only the path of its file is. The build of the image lets in no file but the program's own (`packages/factory/Dockerfile.dockerignore`).
+- git gets a token that can only read the files of this repository, in the environment of its one process. It lives an hour at most.
+- Redirects are not followed, so a token goes to no other address.
+
+Tests look for the key, its signatures and the tokens in everything that leaves the controller (`packages/factory/tests/test_controller.py`, `t2_container.py`).

@@ -28,6 +28,7 @@ Rejected:
 ## Consequences
 
 - That the test fails for the reported reason and not for another one stays a judgement. The reviewer is asked exactly that.
+- "Names the new test" is read strictly ([docs/controller.md](../controller.md#reproducing-a-bug), decided with ticket [#8](https://github.com/pmkDev/agent-microbox-factory/issues/8)): the line has to mark the test as failed, as test runners do. A runner whose marks the controller does not know proves nothing until they are added. In doubt nothing is proven.
 - A repository without checks in its `.amp.toml` cannot use the bugfix factory.
 - Rust unit tests inside the source file they test are no test path. The reproducing test has to go into `tests/`.
 - What a box cannot run (KVM, a cluster, Docker) proves nothing here. CI still runs it on the pull request.

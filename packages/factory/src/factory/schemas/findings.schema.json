@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "The findings of a reviewer, version 1",
+  "description": "What a reviewer leaves in .factory/findings.json (docs/controller.md).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "findings"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "findings": {
+      "description": "The most important first. Empty when there is nothing to say.",
+      "type": "array",
+      "maxItems": 20,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["file", "line", "problem", "consequence", "mustFix"],
+        "properties": {
+          "file": {
+            "description": "The path from the root of the repository.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "line": {
+            "description": "In the file as the pull request leaves it.",
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10000000
+          },
+          "problem": { "type": "string", "pattern": "\\S", "maxLength": 1200 },
+          "consequence": { "type": "string", "pattern": "\\S", "maxLength": 1200 },
+          "mustFix": { "type": "boolean" }
+        }
+      }
+    }
+  }
+}

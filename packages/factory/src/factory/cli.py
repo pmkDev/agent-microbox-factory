@@ -1,35 +1,266 @@
 """The `factory` command."""
 
 import argparse
+import signal
 import sys
+from collections.abc import Callable
 from pathlib import Path
+from urllib.parse import urlsplit
 
+from factory.amp import Amp
+from factory.controller import Controller, stop_runs
 from factory.directory import Factory, load_factory
-from factory.problem import RefusedError
+from factory.github import GitHub, KeyFileError
+from factory.labels import create_missing_labels
+from factory.limits import Allowed, Limits
+from factory.plan import load_plan
+from factory.problem import Problem, RefusedError
+from factory.record import Records, export
+from factory.rules import FACTORY_FILE
+from factory.service import ServiceError
+from factory.state import State, StateError, StopMark
+
+# In the state directory.
+_RECORDS = "records"
 
 
 def main(arguments: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="factory")
     commands = parser.add_subparsers(dest="command", required=True)
+    formatter = argparse.ArgumentDefaultsHelpFormatter
     check = commands.add_parser(
         "check",
         help="say whether a factory directory can be used, without starting anything",
         description="Exits with 0 when the directory is accepted and with 1 when it is refused.",
     )
     check.add_argument("directory", type=Path)
-    directory: Path = parser.parse_args(arguments).directory
+    check.set_defaults(do=_check)
 
+    run = commands.add_parser(
+        "run",
+        help="carry out factories: find work on GitHub and have it done by AMP",
+        description="Runs until it is ended (docs/controller.md).",
+        formatter_class=formatter,
+    )
+    _describe_run(run)
+    run.set_defaults(do=_run)
+
+    stop = commands.add_parser(
+        "stop",
+        help="stop all work: end the runs of the factories and start nothing until `resume`",
+        formatter_class=formatter,
+    )
+    _with_state(stop)
+    _with_amp(stop)
+    stop.set_defaults(do=_stop)
+
+    resume = commands.add_parser(
+        "resume", help="let work start again after `stop`", formatter_class=formatter
+    )
+    _with_state(resume)
+    resume.set_defaults(do=_resume)
+
+    records = commands.add_parser(
+        "export",
+        help="copy the evidence records, one JSON file for each work item",
+        description="It can be used while the controller works (docs/evidence-record.md).",
+        formatter_class=formatter,
+    )
+    records.add_argument("target", type=Path, help="the directory to copy them to")
+    _with_state(records)
+    records.set_defaults(do=_export)
+
+    labels = commands.add_parser(
+        "labels",
+        help="create the labels that factories use in their target repositories, if missing",
+        formatter_class=formatter,
+    )
+    _with_factories(labels)
+    _with_github(labels)
+    labels.set_defaults(do=_labels)
+
+    options = parser.parse_args(arguments)
     try:
-        factory = load_factory(directory)
-    except RefusedError as refused:
-        print(_one_line(f"{directory}: refused"), file=sys.stderr)
+        return options.do(options)
+    except _RefusedDirectoryError as refused:
+        print(_one_line(f"{refused.directory}: refused"), file=sys.stderr)
         for problem in refused.problems:
             print(f"  {_one_line(str(problem))}", file=sys.stderr)
-        return 1
+    except (StateError, KeyFileError, ServiceError) as error:
+        _say(str(error))
+    return 1
+
+
+def _check(options: argparse.Namespace) -> int:
+    directory: Path = options.directory
+    (factory,) = _each([directory], load_factory)
     print(_one_line(f"{directory}: accepted"))
     for line in _summary(factory):
         print(f"  {_one_line(line)}")
     return 0
+
+
+def _with_factories(command: argparse.ArgumentParser) -> None:
+    command.add_argument("directory", type=Path, nargs="+", help="a factory directory")
+
+
+def _with_github(command: argparse.ArgumentParser) -> None:
+    command.add_argument("--app-id", required=True, help="the id of the GitHub App")
+    command.add_argument("--key-file", required=True, type=Path, help="the App's private key")
+    command.add_argument(
+        "--github-api-url", type=_url, default="https://api.github.com", help="GitHub's API"
+    )
+
+
+def _with_amp(command: argparse.ArgumentParser) -> None:
+    command.add_argument("--amp-url", type=_url, default="http://127.0.0.1:8080", help="AMP")
+
+
+def _with_state(command: argparse.ArgumentParser) -> None:
+    command.add_argument(
+        "--state-dir",
+        type=Path,
+        default=Path("/var/lib/factory"),
+        help="where the controller keeps what it has to know after a restart",
+    )
+
+
+def _describe_run(run: argparse.ArgumentParser) -> None:
+    _with_factories(run)
+    _with_github(run)
+    _with_amp(run)
+    _with_state(run)
+    run.add_argument("--github-url", type=_url, default="https://github.com", help="git on GitHub")
+    run.add_argument(
+        "--poll-seconds", type=_seconds, default=60.0, help="the time between two looks"
+    )
+    limits = Limits()
+    for option, default, what in (
+        ("--max-work-items-at-once", limits.at_once, "for each factory; its own can be lower"),
+        ("--max-work-items-per-day", limits.per_day, "in UTC, for each factory, as above"),
+        ("--max-runs-per-work-item", limits.runs, "retries included, as above"),
+        ("--max-amp-runs", Allowed.amp_runs, "runs in AMP at once, over all factories"),
+    ):
+        run.add_argument(option, type=_count, default=default, help=what)
+    run.add_argument(
+        "--allow-mock-model", action="store_true", help="work also while AMP has the mock model"
+    )
+
+
+def _url(text: str) -> str:
+    """Tokens and tasks travel to it, so it is encrypted or on this machine."""
+    url = urlsplit(text)
+    local = url.scheme == "http" and url.hostname in ("127.0.0.1", "localhost", "::1")
+    if not (url.hostname and (url.scheme == "https" or local)):
+        raise argparse.ArgumentTypeError("must be https://…, or http:// on this machine")
+    return text.rstrip("/")
+
+
+def _seconds(text: str) -> float:
+    seconds = float(text)
+    if not 0 < seconds <= 3600:
+        raise argparse.ArgumentTypeError("must be more than 0 and at most 3600")
+    return seconds
+
+
+def _count(text: str) -> int:
+    count = int(text)
+    if count < 1:
+        raise argparse.ArgumentTypeError("must be at least 1")
+    return count
+
+
+class _RefusedDirectoryError(Exception):
+    """A directory is refused, with every reason against it."""
+
+    def __init__(self, directory: Path, problems: list[Problem]) -> None:
+        super().__init__(str(directory))
+        self.directory = directory
+        self.problems = problems
+
+
+def _run(options: argparse.Namespace) -> int:
+    plans = _each(options.directory, load_plan)
+    names = [plan.name for plan in plans]
+    for directory, name in zip(options.directory, names, strict=True):
+        if names.count(name) > 1:
+            problem = Problem(FACTORY_FILE, "name", "another factory has the same name")
+            raise _RefusedDirectoryError(directory, [problem])
+    github = _github(options)
+    state = State(options.state_dir, to_write=True)
+    allowed = Allowed(
+        limits=Limits(
+            at_once=options.max_work_items_at_once,
+            per_day=options.max_work_items_per_day,
+            runs=options.max_runs_per_work_item,
+        ),
+        amp_runs=options.max_amp_runs,
+        mock_model=options.allow_mock_model,
+    )
+    for plan in plans:
+        where = ", ".join(plan.repositories)
+        _say(f"{plan.name}: looking for work in {where} every {options.poll_seconds:g} s")
+    amp = Amp(options.amp_url)
+    records = Records(options.state_dir / _RECORDS)
+    controller = Controller(plans, allowed, state, records, github, options.github_url, amp, _say)
+    # Raises KeyboardInterrupt, as Ctrl-C does: it also ends a request that nobody answers.
+    signal.signal(signal.SIGTERM, signal.default_int_handler)
+    try:
+        controller.work(options.poll_seconds)
+    except KeyboardInterrupt:
+        _say("stopped")
+    return 0
+
+
+def _stop(options: argparse.Namespace) -> int:
+    # First, so that it holds whatever happens to the rest. The controller sees it too, and stops
+    # a run that starts in this moment.
+    StopMark(options.state_dir).set()
+    _say("nothing starts any more, until `factory resume`")
+    everything = stop_runs(State(options.state_dir, to_write=False), Amp(options.amp_url), _say)
+    return 0 if everything else 1
+
+
+def _resume(options: argparse.Namespace) -> int:
+    StopMark(options.state_dir).clear()
+    _say("work can start again")
+    return 0
+
+
+def _export(options: argparse.Namespace) -> int:
+    count = export(options.state_dir / _RECORDS, options.target)
+    _say(f"{count} records are in {options.target}")
+    return 0
+
+
+def _labels(options: argparse.Namespace) -> int:
+    github = _github(options)
+    _each(options.directory, lambda directory: create_missing_labels(directory, github, _say))
+    return 0
+
+
+def _each[T](directories: list[Path], use: Callable[[Path], T]) -> list[T]:
+    done: list[T] = []
+    for directory in directories:
+        try:
+            done.append(use(directory))
+        except RefusedError as refused:
+            raise _RefusedDirectoryError(directory, refused.problems) from refused
+    return done
+
+
+def _github(options: argparse.Namespace) -> GitHub:
+    try:
+        return GitHub(options.github_api_url, options.app_id, options.key_file.read_text())
+    except (OSError, UnicodeDecodeError) as error:
+        reason = getattr(error, "strerror", None) or "not a text file"
+        raise KeyFileError(f"{options.key_file}: cannot be read: {reason}") from None
+    except KeyFileError as error:
+        raise KeyFileError(f"{options.key_file}: {error}") from None
+
+
+def _say(text: str) -> None:
+    print(_one_line(text), file=sys.stderr, flush=True)
 
 
 def _summary(factory: Factory) -> list[str]:

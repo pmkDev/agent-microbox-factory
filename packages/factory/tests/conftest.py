@@ -1,0 +1,87 @@
+import json
+import re
+import sys
+from collections.abc import Callable, Iterator
+from pathlib import Path
+
+import pytest
+from controller_program import ControllerProgram
+from factory.schema import violations
+from fake_amp import FakeAmp
+from fake_github import APP_ID, FakeGitHub
+
+EXAMPLES = Path(__file__).parent / "examples"
+
+
+@pytest.fixture
+def github(tmp_path: Path) -> Iterator[FakeGitHub]:
+    fake = FakeGitHub(tmp_path)
+    yield fake
+    fake.close()
+    # In no scenario does the controller write anything but tokens, comments and labels.
+    for request in fake.requests:
+        if request.path.startswith("/api/") and request.method != "GET":
+            if re.fullmatch(r"/api/repos/acme/shop/issues/\d+/labels(/[\w-]+)?", request.path):
+                assert request.method in ("POST", "DELETE")
+                continue
+            assert request.method == "POST"
+            if request.path == "/api/graphql":
+                assert json.loads(request.body)["query"].startswith("query")
+                continue
+            if re.fullmatch(r"/api/repos/acme/shop/(issues/\d+/comments|labels)", request.path):
+                continue
+            if re.fullmatch(r"/api/repos/acme/shop/pulls/\d+/reviews", request.path):
+                assert json.loads(request.body)["event"] == "COMMENT"
+            else:
+                assert request.path == "/api/app/installations/99/access_tokens"
+        assert "git-receive-pack" not in request.path
+
+
+@pytest.fixture
+def amp() -> Iterator[FakeAmp]:
+    fake = FakeAmp()
+    yield fake
+    fake.close()
+
+
+@pytest.fixture
+def key_file(github: FakeGitHub, tmp_path: Path) -> Path:
+    file = tmp_path / "app-key.pem"
+    file.write_text(github.key)
+    file.chmod(0o600)
+    return file
+
+
+@pytest.fixture
+def state_dir(tmp_path: Path) -> Iterator[Path]:
+    folder = tmp_path / "state"
+    folder.mkdir()
+    yield folder
+    # In no scenario does an evidence record break its schema.
+    for file in (folder / "records").glob("*.json"):
+        assert list(violations(json.loads(file.read_text()), "record.schema.json")) == [], file
+
+
+@pytest.fixture
+def start(
+    github: FakeGitHub, amp: FakeAmp, key_file: Path, state_dir: Path, tmp_path: Path
+) -> Callable[..., ControllerProgram]:
+    """Starts the controller between the two fakes, with the review example."""
+
+    def start(
+        directory: Path | tuple[Path, ...] = EXAMPLES / "review",
+        *options: str,
+        **environment: str,
+    ) -> ControllerProgram:
+        directories = directory if isinstance(directory, tuple) else (directory,)
+        command = [sys.executable, "-m", "factory.cli", "run", *map(str, directories)]
+        command += ["--app-id", APP_ID, "--key-file", str(key_file), "--poll-seconds", "0.1"]
+        command += ["--github-api-url", f"{github.url}/api", "--github-url", github.url]
+        command += ["--amp-url", amp.url, *options]
+        command += ["--state-dir", str(state_dir)]
+        scratch = tmp_path / "scratch"
+        scratch.mkdir(exist_ok=True)
+        environment = {"TMPDIR": str(scratch), **environment}
+        return ControllerProgram(command, tmp_path / "controller.log", environment)
+
+    return start

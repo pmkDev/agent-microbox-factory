@@ -18,7 +18,7 @@ The command reads the directory and nothing else. It starts nothing, writes noth
 
 It looks at each file on its own first. How the files fit together is checked only when each of them is right, so a second call can show new reasons.
 
-Two complete examples are in [`packages/factory/tests/examples/`](../packages/factory/tests/examples).
+Complete examples are in [`packages/factory/tests/examples/`](../packages/factory/tests/examples).
 
 ## Files
 
@@ -80,7 +80,7 @@ The Open Factory Spec leaves events and filters to the runtime. This one knows, 
 | `labels: {all: [<label>, …]}` | Every one of these labels is set. |
 | `repos: [<owner>/<name>, …]` | Only these repositories of `factory.yaml`. Without it, all of them. |
 
-A trigger says which events a factory looks at. Whether work may start is not in these files: the controller also checks who set a label ([spec](spec/review-and-bugfix-factory.md#github)).
+A trigger says which events a factory looks at. Whether work may start is not in these files: the controller also checks who set a label ([docs/controller.md](controller.md#release)).
 
 ## `x-amp`
 
@@ -101,14 +101,16 @@ x-amp:
 
 | Key | Default | Meaning |
 |---|---|---|
-| `limits.workItemsAtOnce` | 3 | Work items in work at the same time. |
+| `limits.workItemsAtOnce` | 3 | Work items that have a run at the same time. |
 | `limits.workItemsPerDay` | 10 | Work items started per UTC day. |
 | `limits.runsPerWorkItem` | 10 | Runs for one work item, retries included, the baseline not. |
 | `limits.reworkRounds` | 2 | Rounds of rework after a review. |
 | `testPaths` | none; required when a stage has a proof other than `none` | Where the target repositories keep their tests. |
 | `protectedPaths` | none | Files no patch may touch, in addition to those that are always protected: `.github/`, `.amp.toml`, `.microbox.toml`, lockfiles and dependency manifests. |
 
-The operator's limits hold over these. Paths are glob patterns from the root of the target repository: `*` stands for anything within one name, and `**`, which only stands alone between slashes, for any number of directories; `tests/**` is everything in `tests`. Other special characters, such as `!` or `?`, are refused, and so is a pattern for every file, such as `**` or `**/*`.
+**Lockfiles and dependency manifests** are these, in every directory: those of npm, Yarn, pnpm, Bun and Deno, of uv, Poetry, PDM, Pipenv and setuptools, `requirements*.txt` and `requirements*.in`, and those of Cargo, Go, Bundler, Composer, Maven, Gradle, NuGet, Mix, Pub and Swift. The file names are in [`proof.py`](../packages/factory/src/factory/proof.py). For another package manager, name its files in `protectedPaths`.
+
+The operator's limits hold over these ([docs/controller.md](controller.md#limits)). Paths are glob patterns from the root of the target repository: `*` stands for anything within one name, and `**`, which only stands alone between slashes, for any number of directories; `tests/**` is everything in `tests`. Other special characters, such as `!` or `?`, are refused, and so is a pattern for every file, such as `**` or `**/*`.
 
 ### At a stage
 
@@ -133,3 +135,14 @@ x-amp:
 ```
 
 Required. The name of the AMP [agent definition](https://github.com/pmkDev/agent-microbox-platform/blob/main/GLOSSARY.md) the worker runs as. Whether AMP has one of this name shows only when a run starts.
+
+A run of AMP is a shell command. For `scripted`, AMP's definition without a model, that is the text of the prompts, so the worker's prompt begins with the script and ends it with `exit 0`. For every other definition the controller starts Claude Code with the text as its prompt.
+
+## What the controller carries out so far
+
+`factory run` ([docs/controller.md](controller.md)) refuses a directory with more than this, and names the part:
+
+- one stage with `to: end`, without `inputs` and `outputs`. Its proof is `none` for a review of pull requests, and `reproduced` for a [test that reproduces a bug](controller.md#reproducing-a-bug);
+- one worker, the foreman, who works on that stage;
+- triggers with the event `pull_request_labeled` for the proof `none`, and `issue_labeled` for `reproduced`. The labels of the latter must hold `ready-for-agent`, which the controller replaces by those that say how it stands with the issue;
+- `x-amp` at the top of `factory.yaml` without `limits.reworkRounds`, and with paths only for the proof `reproduced`.
