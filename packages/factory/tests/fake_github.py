@@ -255,6 +255,9 @@ class FakeGitHub:
                 return 200, _page(item.comments, url.query)
             self.comment(item, json.loads(request.body)["body"], BOT, "Bot")
             return 201, item.comments[-1]
+        path = r"(GET|POST|DELETE) /repos/acme/shop/issues/(\d+)/labels(?:/([\w-]+))?"
+        if "issues" in rights and (match := re.fullmatch(path, route)):
+            return self._labels(match, request.body, url.query)
         if "issues" in rights:
             if route == "GET /repos/acme/shop/issues":
                 open_ones = [i for i in [*self.pulls.values(), *self.issues.values()]]
@@ -281,6 +284,21 @@ class FakeGitHub:
             if match[3]:
                 return self._review(pull, json.loads(request.body))
         return 404, {"message": "Not Found"}
+
+    def _labels(self, asked: re.Match[str], body: bytes, query: str) -> tuple[int, Any]:
+        """The App's own events for its labels are left out: they release nothing."""
+        method, number, name = asked.groups()
+        item = self.issues[int(number)]
+        if method == "GET":
+            return 200, _page([{"name": name} for name in item.labels], query)
+        item.updated_at = self.now()
+        if method == "POST":
+            item.labels += [n for n in json.loads(body)["labels"] if n not in item.labels]
+        elif name in item.labels:
+            item.labels.remove(name)
+        else:
+            return 404, {"message": "Label does not exist"}
+        return 200, [{"name": name} for name in item.labels]
 
     def _as_app(self, token: str, answer: Any) -> tuple[int, Any]:
         try:

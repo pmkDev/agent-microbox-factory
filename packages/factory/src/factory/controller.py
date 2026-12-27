@@ -15,24 +15,40 @@ from pathlib import Path
 from typing import NoReturn
 
 from factory.amp import KILLED, Amp, Run, UnansweredStartError
-from factory.findings import NoFindingsError, as_text, holds_credential, read_findings, shown
+from factory.answer import NoAnswerError
+from factory.findings import as_text, holds_credential, read_findings, shown
 from factory.github import GitHub, Listed, Subject, TooLargeError
 from factory.handover import bundle_commit
+from factory.labels import IN_PROGRESS, RELEASED, STATES
 from factory.limits import Allowed
-from factory.plan import Plan, Trigger
+from factory.plan import SCRIPTED, Plan, Trigger
+from factory.proof import (
+    BASELINE_TASK,
+    Outcome,
+    broken_baseline,
+    has_ended,
+    judge_reproduction,
+)
 from factory.release import NoRelease, release_of
 from factory.service import AnswerTooLargeError, RefusedRequestError, ServiceError
-from factory.state import Attempt, State, WorkItem, today
+from factory.state import BASELINE, Assignment, Attempt, Baseline, State, WorkItem, now, today
 
 # GitHub takes 65,536 characters.
 _LONGEST_REVIEW = 60_000
 _LONGEST_REASON = 1000
 # How soon a controller that sleeps sees that it is to stop.
 _NAP_SECONDS = 1.0
+# An issue that was deleted, or moved to another repository.
+_GONE = (301, 307, 308, 404, 410)
 
 _RELEASE_AGAIN = (
     "Nothing was started. To release it, somebody with write access removes the label and sets it "
     "again."
+)
+_HOW_TO_GO_ON = (
+    "\nTo let the factory work on it again, somebody with write access says in a comment or in the "
+    f"issue's text what is new, and then sets the label `{RELEASED}` again. Comments of others are "
+    "not read.\n"
 )
 
 
@@ -95,6 +111,7 @@ class Controller:
                 self._or_later(str(item), lambda i=item: self._advance(i))
         candidates = [candidate for plan in self._plans.values() for candidate in self._find(plan)]
         waiting = {candidate.item.key for candidate in candidates}
+        waiting |= {item.key for item in self._state.items.values() if item.in_work}
         self._waiting = {key: said for key, said in self._waiting.items() if key in waiting}
         # The oldest release first, so that nothing waits forever.
         for candidate in sorted(candidates, key=lambda c: (c.item.released_at, c.item.number)):
@@ -160,7 +177,7 @@ class Controller:
             model=plan.model,
         )
         item = self._state.items.get(item.key, item)
-        if item.done or item.in_work:
+        if item.done or item.in_work or self._is_other_release_in_work(item):
             return None
         if self._is_said(item):  # by a controller whose state is lost
             self._end(item)
@@ -177,6 +194,15 @@ class Controller:
             for item in self._state.items.values()
         )
 
+    def _is_other_release_in_work(self, item: WorkItem) -> bool:
+        """An issue is worked on once at a time. Its new release waits until the work has ended."""
+        return item.kind == "issue" and any(
+            (other.factory, other.kind, other.repository, other.number)
+            == (item.factory, item.kind, item.repository, item.number)
+            and other.in_work
+            for other in self._state.items.values()
+        )
+
     def _may_write(self, listed: Listed, login: str) -> bool:
         key = listed.repository, login
         if key not in self._writers:
@@ -187,11 +213,9 @@ class Controller:
 
     def _begin(self, candidate: _Candidate) -> None:
         plan, item = candidate.plan, candidate.item
-        if len(item.attempts) >= plan.limits.runs:
-            used = f"{len(item.attempts)} runs were started, and none is known to AMP"
-            self._without_run(item, f"{used}. The factory allows no more for one work item.")
+        if self._are_runs_used_up(item, plan.stage):
             return
-        reason = self._reason_to_wait(plan, item)
+        reason = self._no_room(plan, item) or self._amp_not_ready()
         if reason is not None:
             self._wait_for(item.key, reason, str(item))
             return
@@ -210,15 +234,35 @@ class Controller:
             what = "patch" if item.kind == "pull" else "issue"
             self._without_run(item, f"the {what} is too large for one task")
             return
-        self._start(plan, item, task)
+        if item.kind == "pull":
+            self._start(item, plan.stage, plan.agent, task)
+            return
+        paths = list(plan.test_paths), list(plan.protected_paths)
+        item.assignment = Assignment(plan.stage, plan.agent, task, *paths)
+        item.day, item.label = today(), IN_PROGRESS
+        self._keep(item)
+        self._advance(item)
 
-    def _reason_to_wait(self, plan: Plan, item: WorkItem) -> str | None:
+    def _are_runs_used_up(self, item: WorkItem, stage: str) -> bool:
+        """Whether this work item may start no run any more. Then it has ended."""
+        plan = self._plans.get(item.factory)  # the work of one that is gone goes on
+        started = item.runs(stage)
+        if started < (plan.limits if plan else self._allowed.limits).runs:
+            return False
+        used = f"{started} runs were started, and none is known to AMP"
+        self._without_run(item, f"{used}. The factory allows no more for one work item.")
+        return True
+
+    def _no_room(self, plan: Plan, item: WorkItem) -> str | None:
         limits, state = plan.limits, self._state
-        if state.running(plan.name) >= limits.at_once:
+        if state.busy(plan.name) >= limits.at_once:
             return f"{limits.at_once} work items at once are the limit"
         if item.day != today() and state.started_today(plan.name) >= limits.per_day:
             return f"{limits.per_day} work items a day are the limit"
-        if sum(1 for _ in state.with_runs()) >= self._allowed.amp_runs:
+        return None
+
+    def _amp_not_ready(self) -> str | None:
+        if sum(1 for _ in self._state.with_runs()) >= self._allowed.amp_runs:
             return f"{self._allowed.amp_runs} runs in AMP at once are the limit"
         upstream = self._amp.upstream()
         if upstream.is_switching:
@@ -248,7 +292,56 @@ class Controller:
         ]
         return plan.issue_task(subject, item.commit, prompt, comments) or ""
 
-    def _start(self, plan: Plan, item: WorkItem, task: str) -> None:
+    def _go_on(self, item: WorkItem, assignment: Assignment) -> None:
+        """The next run for an issue in work: the checks alone, then the assignment itself."""
+        if item.labelled != item.label:
+            try:
+                if self._is_released_anew(item):
+                    self._say(f"{item}: released again before its work began")
+                    self._end(item)
+                    return
+                self._show_label(item)
+            except RefusedRequestError as error:
+                if error.status not in _GONE:
+                    raise
+                self._say(f"{item}: {error}; the issue is gone")
+                self._end(item)
+                return
+        baseline = self._state.baseline(item)
+        if baseline and baseline.broken and item.released_at > baseline.ended_at:
+            baseline = None  # somebody released it all the same: the checks get another chance
+        if baseline and baseline.broken:
+            self._finish(item, Outcome(baseline.broken))
+            return
+        stage, agent, task = (
+            (assignment.stage, assignment.agent, assignment.task)
+            if baseline
+            else (BASELINE, SCRIPTED, BASELINE_TASK)
+        )
+        if self._are_runs_used_up(item, stage):
+            return
+        reason = self._amp_not_ready()
+        if not baseline and self._state.baseline_goes_on(item.repository, item.commit):
+            reason = "the checks run on its commit for another issue"
+        if reason is not None:
+            self._wait_for(item.key, reason, str(item))
+            return
+        self._waiting.pop(item.key, None)
+        self._start(item, stage, agent, task)
+
+    def _is_released_anew(self, item: WorkItem) -> bool:
+        """The work begins with taking the label away. When GitHub refused that for a while, it may
+        be another release by now, of another text."""
+        # Asked first, because this answer tells when the issue is gone.
+        if RELEASED not in self._github.labels_of(item.repository, item.number):
+            return False
+        listed = Listed(item.kind, item.repository, item.number, frozenset())
+        return any(
+            event.label == RELEASED and event.at > item.released_at
+            for event in self._github.subject(listed).labelled
+        )
+
+    def _start(self, item: WorkItem, stage: str, agent: str, task: str) -> None:
         with tempfile.TemporaryDirectory(prefix="factory-") as scratch:
             url = f"{self._github_url}/{item.repository}.git"
             token = self._github.fetch_token(item.repository)
@@ -263,12 +356,12 @@ class Controller:
         if self._state.stop.is_set:
             return
         # Written down before it is done: a run that nobody remembers would be paid for twice.
-        first_day, attempt = item.day, Attempt(repository_id)
+        first_day, attempt = item.day, Attempt(repository_id, stage=stage)
         item.day = item.day or today()
         item.attempts.append(attempt)
         self._keep(item)
         try:
-            attempt.run_id = self._amp.start(plan.agent, bundle.commit, repository_id, task)
+            attempt.run_id = self._amp.start(agent, bundle.commit, repository_id, task)
         except UnansweredStartError:
             raise
         except RefusedRequestError as error:
@@ -278,7 +371,7 @@ class Controller:
             self._refused(item, error)
             return
         self._keep(item)
-        self._say(f"{item}: started run {attempt.run_id}")
+        self._say(f"{item}: started run {attempt.run_id} ({stage})")
 
     def _refused(self, item: WorkItem, error: RefusedRequestError) -> None:
         """AMP takes no run. Raises the error when it may take it later."""
@@ -289,71 +382,129 @@ class Controller:
 
     def _without_run(self, item: WorkItem, reason: str) -> None:
         self._say(f"{item}: no run: {reason}")
-        item.result = _nothing(item, "No run was started.", reason)
-        self._keep(item)
+        self._finish(item, Outcome(_nothing(item, "No run was started.", reason)))
 
     # --- What comes of it -----------------------------------------------------------------------
 
     def _advance(self, item: WorkItem) -> None:
         attempt = item.last
-        if item.result is None and attempt is not None:
+        if item.result is None and attempt is not None and not attempt.over:
             if attempt.run_id is None:
                 attempt.run_id = self._amp.run_on(attempt.repository_id)
                 attempt.over = attempt.run_id is None
                 self._keep(item)
                 if attempt.run_id is None:
-                    return  # it is found again on GitHub, and starts within the limits
+                    return  # the next look starts another one, within the limits
                 self._say(f"{item}: found run {attempt.run_id}")
             run = self._amp.run(attempt.run_id)
             if run.status == "running":
                 return
             self._say(f"{item}: run {attempt.run_id} ended as {run.status}")
-            item.result = _fit_to_post(item, self._result(item, attempt.run_id, run))
+            outcome = self._judge(item, attempt.stage, attempt.run_id, run)
             attempt.over = True
+            if outcome is not None:
+                self._finish(item, outcome)
             self._keep(item)
+        if item.result is None:
+            if item.assignment is not None:
+                self._go_on(item, item.assignment)
+            return
         try:
             if not self._is_said(item):  # it may be, without an answer that reached the controller
                 self._post(item)
                 self._say(f"{item}: result posted")
+            if item.labelled != item.label:
+                self._show_label(item)
         except RefusedRequestError as error:
-            if error.status not in (404, 410, 422):
+            if error.status not in (*_GONE, 422):
                 raise
             self._say(f"{item}: {error}; the result is given up")
         self._end(item)
 
+    def _finish(self, item: WorkItem, outcome: Outcome) -> None:
+        """What came of it is known. The next look says it on GitHub."""
+        fitting = _fit_to_post(item, outcome)
+        item.result = fitting.text
+        if item.kind == "issue":
+            item.label = fitting.label
+        self._keep(item)
+
     def _end(self, item: WorkItem) -> None:
-        item.done, item.result = True, None
+        item.done, item.result, item.assignment = True, None, None
         self._keep(item)
 
     def _keep(self, item: WorkItem) -> None:
         self._state.items[item.key] = item
         self._state.save()
 
-    def _result(self, item: WorkItem, run_id: str, run: Run) -> str:
+    def _judge(self, item: WorkItem, stage: str, run_id: str, run: Run) -> Outcome | None:
+        """What came of the work item with this run, or None when it goes on."""
+        if stage == BASELINE:
+            return self._judge_baseline(item, run_id, run)
+        if item.assignment is None:
+            return Outcome(self._review(item, run_id, run))
+        unusable, answered = self._unusable(item, run_id, run)
+        if unusable:
+            return Outcome(unusable)
+        try:
+            outputs = self._amp.check_outputs(run_id) if run.checks else {}
+            patch = self._amp.patch(run_id) if run.has_patch else ""
+        except AnswerTooLargeError:
+            return Outcome(_nothing(item, "The patch of the run is too large to be read.", ""))
+        assignment = item.assignment
+        outcome = judge_reproduction(
+            patch, run.checks, outputs, assignment.test_paths, assignment.protected_paths
+        )
+        return replace(outcome, text=f"{outcome.text}\n\n{answered}")
+
+    def _judge_baseline(self, item: WorkItem, run_id: str, run: Run) -> Outcome | None:
         if run.status != "succeeded":
-            return _nothing(item, f"The run ended as `{_word(run.status)}`.", run.error)
+            what = f"The run for the repository's checks ended as `{_word(run.status)}`."
+            return Outcome(_nothing(item, what, run.error))
+        if not run.has_patch:
+            reason = (
+                "AMP runs them on a patch only, and the repository's .gitignore hides .factory/"
+            )
+            return Outcome(_nothing(item, "The repository's checks did not run.", reason))
+        outputs = self._amp.check_outputs(run_id) if run.checks else {}
+        broken = broken_baseline(run.checks, outputs)
+        if broken:
+            text = f"{broken}\n\nThe run of the checks: `{run_id}`."
+            broken = _fit_to_post(item, Outcome(text)).text
+        if all(map(has_ended, run.checks)):
+            self._state.keep_baseline(item, Baseline(now(), broken))
+        return Outcome(broken) if broken else None
+
+    def _unusable(self, item: WorkItem, run_id: str, run: Run) -> tuple[str, str]:
+        """Why nothing that an agent left in this run is used, or nothing; and who answered."""
+        if run.status != "succeeded":
+            return _nothing(item, f"The run ended as `{_word(run.status)}`.", run.error), ""
         named = item.model
         models, upstream = self._amp.models(run_id)
         if upstream == "mock" and not self._allowed.mock_model:
-            return _nothing(item, "The mock model answered.", "AMP was switched to it meanwhile")
+            reason = "AMP was switched to it meanwhile"
+            return _nothing(item, "The mock model answered.", reason), ""
         others = [model for model in models or [] if not _is(model, named)]
         if others:
             reason = f"{', '.join(others)} answered instead of {named}"
-            return _nothing(item, "Another model answered than the factory names.", reason)
+            return _nothing(item, "Another model answered than the factory names.", reason), ""
         if models is None:
             answered = "AMP does not know which model answered."
         else:
             answered = f"Model: {', '.join(models) or 'none'}."
         if upstream is None:
             answered += " AMP cannot tell whether that was the mock model."
-        if item.kind == "issue":
-            said = "The run ended as `succeeded`. The factory cannot use its patch yet."
-            return f"{said}\n\n{answered}"
+        return "", answered
+
+    def _review(self, item: WorkItem, run_id: str, run: Run) -> str:
+        unusable, answered = self._unusable(item, run_id, run)
+        if unusable:
+            return unusable
         if not run.has_patch:
             return _nothing(item, "The run left no findings.", "it changed no file")
         try:
             findings = shown(read_findings(self._amp.patch(run_id)))
-        except NoFindingsError as error:
+        except NoAnswerError as error:
             return _nothing(item, "The run left no findings.", str(error))
         except AnswerTooLargeError:
             return _nothing(item, "The run left no findings.", "its patch is too large to be read")
@@ -374,10 +525,27 @@ class Controller:
             f"{_mark(item.key)}\n## {what}\n\n{item.result}\n\n"
             f"_Commit {item.commit}{run}. Written by an agent: advice, not an approval._\n"
         )
+        if item.kind == "issue":
+            text += _HOW_TO_GO_ON
         if item.kind == "pull":
             self._github.post_review(item.repository, item.number, item.commit, text)
         else:
             self._github.post_comment(item.kind, item.repository, item.number, text)
+
+    def _show_label(self, item: WorkItem) -> None:
+        """Replaces the label that says how it stands with the issue. All others stay."""
+        where, label = (item.repository, item.number), item.label
+        there = self._github.labels_of(*where)
+        gone = (there & STATES) - {label}
+        if item.result is not None and item.labelled and RELEASED in gone:
+            # It was taken away when the work began, so somebody released it again. That holds now.
+            gone, label = gone - {RELEASED}, None
+        if label is not None and label not in there:
+            self._github.add_label(*where, label)
+        for name in sorted(gone):
+            self._github.remove_label(*where, name)
+        item.labelled = item.label
+        self._keep(item)
 
     def _comment_once(self, listed: Listed, key: str, text: str) -> None:
         if key in self._state.said:
@@ -430,10 +598,11 @@ def _nothing(item: WorkItem, what: str, reason: str) -> str:
     return f"{outcome}. {what}" + (f"\n\n{as_text(reason)}" if reason else "")
 
 
-def _fit_to_post(item: WorkItem, result: str) -> str:
-    if len(result) > _LONGEST_REVIEW:
-        return _nothing(item, "The findings are too long for a review.", "")
-    if holds_credential(result):
+def _fit_to_post(item: WorkItem, outcome: Outcome) -> Outcome:
+    if len(outcome.text) > _LONGEST_REVIEW:
+        what = "findings are" if item.kind == "pull" else "result is"
+        return Outcome(_nothing(item, f"The {what} too long for GitHub.", ""))
+    if holds_credential(outcome.text):
         reason = "the text holds something that looks like a credential"
-        return _nothing(item, "The result of the run is not shown.", reason)
-    return result
+        return Outcome(_nothing(item, "The result of the run is not shown.", reason))
+    return outcome
