@@ -1,0 +1,12 @@
+{
+  "name": "who may set tags",
+  "target": "tag",
+  "enforcement": "active",
+  "conditions": {
+    "ref_name": { "include": ["~ALL"], "exclude": [] }
+  },
+  "rules": [{ "type": "creation" }, { "type": "update" }, { "type": "deletion" }],
+  "bypass_actors": [
+    { "actor_type": "User", "actor_id": 4198905, "bypass_mode": "always" }
+  ]
+}

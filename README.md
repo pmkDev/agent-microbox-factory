@@ -27,7 +27,7 @@ What a directory may hold is in [docs/factory-format.md](docs/factory-format.md)
 
 ## The GitHub App
 
-The factory works on GitHub as a private App of its operator, and a rule on `main` keeps it from merging. How to create the App and apply the rule is in [docs/github-app.md](docs/github-app.md).
+The factory works on GitHub as a private App of its operator, and rules on GitHub keep it from merging and from everyone else's branches. How to create the App and apply the rules is in [docs/github-app.md](docs/github-app.md).
 
 ## Contributing
 
