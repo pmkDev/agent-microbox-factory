@@ -32,10 +32,7 @@ _QUERY = """query($owner: String!, $name: String!, $number: Int!) {
         nodes { ... on LabeledEvent { id createdAt actor { __typename login } label { name } } }
       }
       changed: timelineItems(last: 1, itemTypes: [%(changes)s]) {
-        nodes {
-          ... on RenamedTitleEvent { createdAt }
-          ... on BaseRefChangedEvent { createdAt }
-        }
+        nodes { %(when_changed)s }
       }
     }
   }
@@ -48,8 +45,16 @@ _QUERIES = {
         "item": "pullRequest",
         "fields": "headRefOid isCrossRepository",
         "changes": "RENAMED_TITLE_EVENT, BASE_REF_CHANGED_EVENT",
+        "when_changed": "... on RenamedTitleEvent { createdAt } "
+        "... on BaseRefChangedEvent { createdAt }",
     },
-    "issue": _QUERY % {"item": "issue", "fields": "lastEditedAt", "changes": "RENAMED_TITLE_EVENT"},
+    "issue": _QUERY
+    % {
+        "item": "issue",
+        "fields": "lastEditedAt",
+        "changes": "RENAMED_TITLE_EVENT",
+        "when_changed": "... on RenamedTitleEvent { createdAt }",
+    },
 }
 
 

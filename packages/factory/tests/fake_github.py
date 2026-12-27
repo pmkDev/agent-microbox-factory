@@ -310,7 +310,7 @@ class FakeGitHub:
         item = (self.pulls if is_pull else self.issues).get(given["number"])
         if ("pull_requests" if is_pull else "issues") not in rights or item is None:
             return 200, {"data": None, "errors": [{"message": "Could not resolve"}]}
-        node = {
+        node: dict[str, Any] = {
             "title": item.title,
             "body": item.text,
             "state": item.state.upper(),
@@ -389,7 +389,11 @@ class FakeGitHub:
                 pass
 
             def _serve(self) -> None:
-                body = self.rfile.read(int(self.headers.get("content-length", 0)))
+                length = int(self.headers.get("content-length", 0))
+                body = self.rfile.read(length)
+                if len(body) < length:  # the controller was ended while it was sending
+                    self.close_connection = True
+                    return
                 headers = {name.lower(): value for name, value in self.headers.items()}
                 request = Request(self.command, self.path, headers, body)
                 github.requests.append(request)
