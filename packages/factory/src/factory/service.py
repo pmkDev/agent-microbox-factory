@@ -102,11 +102,15 @@ class Service:
         return content
 
     def _refusal(self, error: urllib.error.HTTPError) -> RefusedRequestError:
-        """GitHub says why in `message`, AMP in `error` and `code`."""
+        """GitHub says why in `message`, AMP in `error` and `code`. Which right was missing, GitHub
+        says in a header only."""
         try:
             answer: Any = json.loads(error.read(_LARGEST_ANSWER))
         except (OSError, http.client.HTTPException, ValueError):
             answer = None
         said = cast("dict[str, Any]", answer) if isinstance(answer, dict) else {}
         reason = str(said.get("error") or said.get("message") or error.reason)
+        accepted = error.headers.get("X-Accepted-GitHub-Permissions")
+        if error.code == 403 and accepted:
+            reason += f" (it accepts {accepted})"
         return RefusedRequestError(self.name, error.code, str(said.get("code", "")), reason)

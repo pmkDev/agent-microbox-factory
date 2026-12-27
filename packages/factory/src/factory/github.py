@@ -28,6 +28,9 @@ _RIGHTS: dict[str, _Right] = {
     "pull": (("pull_requests", "write"),),
     "issue": (("issues", "write"),),
 }
+# One pull request, its patch included, which is what its files say. In a public repository
+# GitHub gives it to anyone.
+_READ_PULL: _Right = (("contents", "read"), ("pull_requests", "read"))
 _LINKED: _Right = (("issues", "read"), ("pull_requests", "read"))
 _COMMIT: _Right = (("contents", "write"),)
 # It names a branch, which only who may read the contents can see.
@@ -400,7 +403,7 @@ class GitHub:
     def patch(self, pull: Subject) -> str | None:
         """What the pull request changes, or None when it has another commit or base by now."""
         repository = pull.repository
-        path, right = f"/repos/{repository}/pulls/{pull.number}", _RIGHTS["pull"]
+        path, right = f"/repos/{repository}/pulls/{pull.number}", _READ_PULL
         accept = {"Accept": "application/vnd.github.diff"}
         try:
             patch = self._ask(repository, "GET", path, right, headers=accept)
@@ -417,7 +420,7 @@ class GitHub:
 
     def ended(self, repository: str, number: int) -> Ended | None:
         """What became of a pull request, or None while it is open."""
-        path, right = f"/repos/{repository}/pulls/{number}", _RIGHTS["pull"]
+        path, right = f"/repos/{repository}/pulls/{number}", _READ_PULL
         pull = self._ask_json(repository, "GET", path, right)
         if pull["state"] == "open":
             return None
@@ -529,7 +532,7 @@ class GitHub:
 
     def pull_state(self, repository: str, number: int) -> PullState:
         path = f"/repos/{repository}/pulls/{number}"
-        pull = self._ask_json(repository, "GET", path, _RIGHTS["pull"])
+        pull = self._ask_json(repository, "GET", path, _READ_PULL)
         return PullState(pull["node_id"], pull["state"] == "open", pull["merged"], pull["draft"])
 
     def own_reviews(self, repository: str, number: int, commit: str) -> list[str]:
