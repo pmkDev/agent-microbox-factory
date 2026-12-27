@@ -13,6 +13,7 @@ import re
 import subprocess
 import tempfile
 import threading
+import time
 import tomllib
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -72,6 +73,8 @@ class FakeAmp:
     patches_removed: bool = False
     # What happens when somebody asks for a run, before the answer.
     asked_for_run: Callable[[], None] = lambda: None
+    # It does not stop a run, and takes this many seconds to say so.
+    cannot_stop_after: float | None = None
     stopped: list[str] = field(default_factory=list[str])
     # The next run starts, but this often the caller gets an error instead of its id or of the list.
     faults_after_start: int = 0
@@ -126,6 +129,9 @@ class FakeAmp:
                 return 404, {"error": "no such run", "code": "unknown_run"}
             if run.still_running <= 0:
                 return 409, {"error": "it has ended", "code": "run_ended"}
+            if self.cannot_stop_after is not None:
+                time.sleep(self.cannot_stop_after)
+                return 500, {"error": "a fault in the service", "code": "service_error"}
             self.stopped.append(match[1])
             run.still_running, run.status = 0, "stopped"
             return 202, {"run_id": match[1], "status": "running"}
