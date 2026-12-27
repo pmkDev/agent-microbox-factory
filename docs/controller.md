@@ -141,7 +141,7 @@ The label is the release: it says that the work may cost money. The controller a
 - it is a draft;
 - its branch begins with `factory/` and is in the target repository itself.
 
-No other app and nobody from outside meets these. A release label that somebody without write access set there changes nothing. Who may write to the repository can push to such a branch, as to any other one. A label from a person with write access gets another review of the same commit.
+No other app and nobody from outside meets these. A release label that somebody without write access set there changes nothing. Who may write to the repository can push to such a branch; the [rule for branches](github-app.md#the-rule-for-branches) leaves these open. A label from a person with write access gets another review of the same commit.
 
 **Renovate's pull requests are never reviewed,** also not with a label, and nothing is said there. They are those of the account `renovate[bot]`.
 

@@ -1,0 +1,16 @@
+{
+  "name": "who may write to which branch",
+  "target": "branch",
+  "enforcement": "active",
+  "conditions": {
+    "ref_name": {
+      "include": ["~ALL"],
+      "exclude": ["refs/heads/main", "refs/heads/factory/*", "refs/heads/factory/**/*"]
+    }
+  },
+  "rules": [{ "type": "creation" }, { "type": "update" }, { "type": "deletion" }],
+  "bypass_actors": [
+    { "actor_type": "User", "actor_id": 4198905, "bypass_mode": "always" },
+    { "actor_type": "Integration", "actor_id": 2740, "bypass_mode": "always" }
+  ]
+}
