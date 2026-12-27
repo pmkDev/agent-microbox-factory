@@ -532,7 +532,7 @@ class GitHub:
 
     def pull_state(self, repository: str, number: int) -> PullState:
         path = f"/repos/{repository}/pulls/{number}"
-        pull = self._ask_json(repository, "GET", path, _RIGHTS["pull"])
+        pull = self._ask_json(repository, "GET", path, _READ_PULL)
         return PullState(pull["node_id"], pull["state"] == "open", pull["merged"], pull["draft"])
 
     def own_reviews(self, repository: str, number: int, commit: str) -> list[str]:
