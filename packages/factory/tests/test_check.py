@@ -60,7 +60,7 @@ def test_an_accepted_directory_is_summed_up() -> None:
         "  repositories: acme/shop",
         "  foreman: foreman",
         "  workers: foreman, implementer",
-        "  stages: reproduce (proof: reproduced), fix (proof: fixed), review (proof: none), "
+        "  stages: reproduce (proof: reproduced), fix (proof: fixed), review (proof: reviewed), "
         "rework (proof: fixed)",
         "  automations: issue-released",
     ]

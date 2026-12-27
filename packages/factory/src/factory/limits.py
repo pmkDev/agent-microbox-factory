@@ -15,6 +15,8 @@ class Limits:
     runs: int = 10
     # US dollars for one work item, or None for no such limit.
     dollars: float | None = None
+    # How often findings go back to a worker. Only a factory says that, not the operator.
+    rework_rounds: int = 2
 
     @classmethod
     def of(cls, limits: dict[str, Any]) -> "Limits":
@@ -24,6 +26,7 @@ class Limits:
             per_day=int(limits.get("workItemsPerDay", cls.per_day)),
             runs=int(limits.get("runsPerWorkItem", cls.runs)),
             dollars=limits.get("dollarsPerWorkItem", cls.dollars),
+            rework_rounds=int(limits.get("reworkRounds", cls.rework_rounds)),
         )
 
     def within(self, operators: "Limits") -> "Limits":
@@ -35,6 +38,7 @@ class Limits:
             dollars=min(
                 (one for one in (self.dollars, operators.dollars) if one is not None), default=None
             ),
+            rework_rounds=self.rework_rounds,
         )
 
     def why_no_more(self, cost: Cost | None) -> str | None:
@@ -57,3 +61,5 @@ class Allowed:
     # Over all factories, because the machine has to carry them.
     amp_runs: int = 3
     mock_model: bool = False
+    # How long a draft may wait for its review.
+    review_hours: float = 24

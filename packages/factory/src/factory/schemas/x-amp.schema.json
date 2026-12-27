@@ -31,7 +31,12 @@
               "type": "number",
               "exclusiveMinimum": 0
             },
-            "reworkRounds": { "type": "integer", "minimum": 0, "default": 2 }
+            "reworkRounds": {
+              "description": "How often findings that must be fixed go back to a worker. Needs a stage with the proof reviewed.",
+              "type": "integer",
+              "minimum": 0,
+              "default": 2
+            }
           }
         },
         "testPaths": {
@@ -52,7 +57,7 @@
       "properties": {
         "proof": {
           "description": "What the controller has to find proven before the stage counts as done.",
-          "enum": ["reproduced", "fixed", "none"]
+          "enum": ["reproduced", "fixed", "reviewed", "none"]
         }
       }
     },

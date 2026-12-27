@@ -23,6 +23,7 @@ const LIMITS = {
   workItemsPerDay: (n) => `${count(n, "work item", "work items")} a day`,
   runsPerWorkItem: (n) => `${count(n, "run", "runs")} for one work item`,
   dollarsPerWorkItem: (n) => `${dollars(n)} for one work item`,
+  reworkRounds: (n) => `${count(n, "round", "rounds")} of rework`,
   ampRuns: (n) => `${count(n, "run", "runs")} in AMP at once`,
 };
 // What AMP's Prometheus counts, and since when it does.

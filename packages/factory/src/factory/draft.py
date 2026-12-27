@@ -1,4 +1,5 @@
-"""The two commits of a proven fix: first the test that fails, then the fix that ends that.
+"""The commits of a proven fix: first the test that fails, then the fix that ends that, and then
+one for each rework after a review.
 
 GitHub signs a commit of the App only when its interface makes it (docs/github-app.md), so git
 pushes nothing. What GitHub has to make is worked out here, from the same commit and the same
@@ -6,7 +7,7 @@ patches as the runs had. The id of a tree stands for all files in it: when GitHu
 one, the draft holds what was proven.
 """
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -39,25 +40,24 @@ class CommitFiles:
 
 @dataclass(frozen=True)
 class DraftCommits:
-    # The id of all files of the commit that both build on.
+    # The id of all files of the commit that they build on.
     start: str
-    test: CommitFiles
-    fix: CommitFiles
+    # One for each patch.
+    commits: tuple[CommitFiles, ...]
 
 
 def commits_of(
-    url: str, token: str, commit: str, folder: Path, *, test: str, fix: str
+    url: str, token: str, commit: str, folder: Path, patches: Sequence[str]
 ) -> DraftCommits:
     """Raises `UnusablePatchError`."""
     repository = fetched(url, token, commit, folder)
     start = git(repository, "rev-parse", f"{commit}^{{tree}}").decode().strip()
-    with_test = tree_with(repository, start, test)
-    with_fix = tree_with(repository, with_test, fix)
-    return DraftCommits(
-        start,
-        CommitFiles(with_test, tuple(_files(repository, start, with_test))),
-        CommitFiles(with_fix, tuple(_files(repository, with_test, with_fix))),
-    )
+    commits, before = list[CommitFiles](), start
+    for patch in patches:
+        after = tree_with(repository, before, patch)
+        commits.append(CommitFiles(after, tuple(_files(repository, before, after))))
+        before = after
+    return DraftCommits(start, tuple(commits))
 
 
 def _files(repository: Path, old: str, new: str) -> Iterator[File]:
@@ -104,6 +104,7 @@ def text_of(
         f"(run `{test.run_id}`).\n"
         f"3. With the second commit every check passes (run `{fix.run_id}`).\n\n"
         f"The new test:\n\n{as_text(test.test_name)}\n\n{result}\n\n"
+        "Each later commit of the factory answers a review, and a comment here has its proof.\n\n"
         "Please judge whether the test fails for the reason that the issue reports. "
         "The factory does not merge.\n"
     )

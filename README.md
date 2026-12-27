@@ -2,7 +2,7 @@
 
 Turns released GitHub issues into reviewed pull requests with a proof. The runs of the coding agents are executed by [AMP](https://github.com/pmkDev/agent-microbox-platform), each in a microVM of [agent-microbox](https://github.com/pmkDev/agent-microbox).
 
-**Status:** in development. So far `factory check` checks a factory directory, and `factory run` carries out simple factories: a pull request gets a review by an agent in a box, and a labelled bug a test that provably fails because of it, its fix and a draft pull request with both ([docs/controller.md](docs/controller.md)). Only a label set with write access starts work, except on the factory's own drafts, and the work stays within limits. Each work item leaves an [evidence record](docs/evidence-record.md) that can be exported, and a [page](docs/page.md) shows factories, work items and runs with their live log. The first version will have a review factory and a bugfix factory; what they do and why is in the [spec](docs/spec/review-and-bugfix-factory.md).
+**Status:** in development. So far `factory check` checks a factory directory, and `factory run` carries out simple factories: a pull request gets a review by an agent in a box, and a labelled bug a test that provably fails because of it, its fix and a draft pull request with both, which becomes ready once a review finds nothing that must be fixed ([docs/controller.md](docs/controller.md)). Only a label set with write access starts work, except on the factory's own drafts, and the work stays within limits. Each work item leaves an [evidence record](docs/evidence-record.md) that can be exported, and a [page](docs/page.md) shows factories, work items and runs with their live log. Its two factories have not yet worked together on a real bug ([#14](https://github.com/pmkDev/agent-microbox-factory/issues/14)). What they do and why is in the [spec](docs/spec/review-and-bugfix-factory.md).
 
 ## Check a factory directory
 
@@ -15,7 +15,7 @@ packages/factory/tests/examples/bugfix: accepted
   repositories: acme/shop
   foreman: foreman
   workers: foreman, implementer
-  stages: reproduce (proof: reproduced), fix (proof: fixed), review (proof: none), rework (proof: fixed)
+  stages: reproduce (proof: reproduced), fix (proof: fixed), review (proof: reviewed), rework (proof: fixed)
   automations: issue-released
 ```
 
@@ -24,6 +24,14 @@ What a directory may hold is in [docs/factory-format.md](docs/factory-format.md)
 ## The review factory
 
 [`factories/review/`](factories/review) reads a pull request with fresh eyes and posts its findings: by itself on the factory's own drafts, and on any other pull request when somebody with write access sets `ready-for-review`. Which planted bugs it finds is measured with a [trial set](trials/review/README.md).
+
+## The bugfix factory
+
+[`factories/bugfix/`](factories/bugfix) works on issues of agent-microbox-platform that somebody with write access gave the labels `bug` and `ready-for-agent`: first a test that fails, then the fix, then up to two rounds of rework after the review. It is started together with the review factory:
+
+```sh
+factory run factories/bugfix factories/review …
+```
 
 ## The GitHub App
 

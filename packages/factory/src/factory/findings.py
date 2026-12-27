@@ -24,6 +24,13 @@ _CREDENTIAL = re.compile(
     r")"
 )
 
+# One finding, as `shown` writes it.
+_SHOWN = re.compile(
+    r"\*\*\d+\. (?P<weight>Must fix|Optional)\*\*\n\n"
+    r"(?P<fence>`{3,})text\n(?P<text>.*?)\n(?P=fence)(?:\n+|\Z)",
+    re.DOTALL,
+)
+
 
 @dataclass(frozen=True)
 class Finding:
@@ -63,6 +70,20 @@ def shown(findings: list[Finding]) -> str:
         text = f"{finding.file}:{finding.line}\n{finding.problem}\n\n{finding.consequence}"
         parts.append(f"**{number}. {weight}**\n\n{as_text(text)}")
     return "\n\n".join(parts)
+
+
+def must_fix_in(text: str) -> list[str] | None:
+    """The findings that must be fixed in a text that `shown` begins, or None when it does not begin
+    with findings. The fence of each is longer than any in it, so none can end itself."""
+    if text.startswith("No findings."):
+        return []
+    found, must_fix = 0, list[str]()
+    while finding := _SHOWN.match(text):
+        found += 1
+        if finding["weight"] == "Must fix":
+            must_fix.append(finding["text"])
+        text = text[finding.end() :]
+    return must_fix if found else None
 
 
 def as_text(untrusted: str) -> str:

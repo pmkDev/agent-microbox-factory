@@ -17,7 +17,14 @@ from typing import NoReturn
 from factory.amp import KILLED, Amp, Run, UnansweredStartError
 from factory.answer import NoAnswerError
 from factory.draft import commits_of, text_of
-from factory.findings import as_text, holds_credential, read_findings, shown, without_credentials
+from factory.findings import (
+    as_text,
+    holds_credential,
+    must_fix_in,
+    read_findings,
+    shown,
+    without_credentials,
+)
 from factory.foreman import END, RefusedStepError, Step, read_step
 from factory.github import (
     OWN_BRANCHES,
@@ -25,6 +32,7 @@ from factory.github import (
     LinkedIssue,
     Listed,
     OtherFilesError,
+    PullState,
     Subject,
     TooLargeError,
 )
@@ -62,6 +70,8 @@ from factory.state import (
 # GitHub takes 65,536 characters.
 _LONGEST_REVIEW = 60_000
 _LONGEST_REASON = 1000
+# The heading of a review. The bugfix factory finds the findings below it.
+_REVIEW = "Review by the factory"
 _NO_RUNS_LEFT = "The factory allows no more runs for this issue."
 # The foreman's own, and the one that it chooses.
 _RUNS_OF_A_CHOICE = 2
@@ -109,7 +119,8 @@ class _Wait:
 
 
 class _NoDraftError(Exception):
-    """No draft may be opened for a proven fix. Says why, for people."""
+    """What is proven may not go to GitHub as a draft, or not into the one that is open. Says why,
+    for people."""
 
 
 class Controller:
@@ -143,6 +154,9 @@ class Controller:
         self._open: dict[tuple[str, str], list[Listed] | None] = {}
         # When GitHub was last asked what became of a pull request.
         self._asked: dict[tuple[str, int], float] = {}
+        # Since when a draft waits for the review of a commit. Not kept over a restart or a stop:
+        # while the controller did not work, there may have been nobody to review it.
+        self._unreviewed: dict[tuple[str, str], float] = {}
 
     def work(self, poll_seconds: float) -> NoReturn:
         for item in self._state.items.values():
@@ -154,6 +168,7 @@ class Controller:
                 self._wait_for("everything", "stopped by the operator, until `factory resume`")
                 self._record_stop()
                 stop_runs(self._state, self._amp, self._say)
+                self._unreviewed.clear()
             else:
                 self._waiting.pop("everything", None)
                 self._look()
@@ -510,6 +525,16 @@ class Controller:
                 self._records.given_up(item, f"The issue is gone: {error}")
                 self._end(item)
                 return
+        if item.draft is not None or assignment.stages[assignment.stage].is_review:
+            try:
+                goes_on = self._follow_draft(item, assignment)
+            except RefusedRequestError as error:
+                if _may_pass(error):
+                    raise
+                self._finish(item, _ended(assignment, as_text(str(error)), aborted=str(error)))
+                return
+            if not goes_on:
+                return
         baseline = self._state.baseline(item)
         if baseline and baseline.broken and item.released_at > baseline.ended_at:
             baseline = None  # somebody released it all the same: the checks get another chance
@@ -564,13 +589,13 @@ class Controller:
             # An issue's run starts from what is on the default branch: people let that in. The
             # foreman changes nothing that a check could judge.
             trusted = item.kind == "issue" and work.stage != FOREMAN
-            patch = item.assignment.patch_before(work.stage) if item.assignment else ""
+            patches = item.assignment.patches_before(work.stage) if item.assignment else []
             try:
                 bundle = bundle_commit(
-                    url, token, item.commit, Path(scratch), configs=trusted, patch=patch
+                    url, token, item.commit, Path(scratch), configs=trusted, patches=patches
                 )
             except UnusablePatchError as error:
-                self._without_run(item, f"The test cannot be built upon: {error}")
+                self._without_run(item, f"What is proven cannot be built upon: {error}")
                 return
             try:
                 repository_id = self._amp.hand_over(bundle.file)
@@ -674,12 +699,18 @@ class Controller:
 
     def _finish(self, item: WorkItem, outcome: Outcome) -> None:
         """What came of it is known. The next look says it on GitHub."""
+        if item.draft is not None and item.assignment is not None:
+            outcome = _with_open_draft(item, item.draft, item.assignment, outcome)
+        self._close(item, outcome)
+
+    def _close(self, item: WorkItem, outcome: Outcome) -> None:
+        """As `_finish`, for an outcome that says itself what is with the draft."""
         fitting = _fit_to_post(item, outcome)
         self._records.result(item, fitting)
         item.result = fitting.text
         if item.kind == "issue":
-            item.label = fitting.label
-        item.needs_draft = fitting.is_fixed
+            item.label = fitting.label or None
+        item.needs_draft = fitting.is_fixed and item.draft is None
         self._keep(item)
 
     def _end(self, item: WorkItem) -> None:
@@ -769,7 +800,7 @@ class Controller:
                 item.commit,
                 Path(scratch),
                 patch,
-                before=assignment.patch_before(assignment.stage),
+                before=assignment.patches_before(assignment.stage),
             )
 
     # --- The way through the blueprint ----------------------------------------------------------
@@ -926,13 +957,29 @@ class Controller:
     def _draft(self, item: WorkItem, assignment: Assignment) -> None:
         """Opens the draft for a proven fix, and makes the result say so; or why there is none.
         Raises the error of a service that may answer later."""
+        failed = self._try_draft(item, assignment, item.result or "")
+        if failed is not None:
+            fitting = _fit_to_post(item, failed)
+            self._records.result(item, fitting)
+            item.result = fitting.text
+        else:
+            item.result = (
+                f"The bug is fixed in the draft #{item.draft}: a new test fails without the fix, "
+                "and with it every check passes. The proof is there. Whether it is merged is for "
+                "people to decide."
+            )
+        item.needs_draft = False
+        self._keep(item)
+
+    def _try_draft(self, item: WorkItem, assignment: Assignment, result: str) -> Outcome | None:
+        """Opens the draft, or says why there is none. `result` is what came of the fix."""
         test, fix = assignment.test, assignment.fix
-        if test is None or fix is None:  # only a proven fix needs a draft
-            return
+        if test is None or fix is None:
+            raise AssertionError("only a proven fix gets a draft")
         # This answer tells when the issue is gone.
         self._github.labels_of(item.repository, item.number)
         try:
-            number = self._open_draft(item, test, fix)
+            number = self._open_draft(item, test, fix, result)
         except (_NoDraftError, UnusablePatchError, OtherFilesError, RefusedRequestError) as error:
             if isinstance(error, RefusedRequestError) and _may_pass(error):
                 raise
@@ -943,26 +990,18 @@ class Controller:
                 f"builds on it, as that of the run `{fix.run_id}`."
             )
             text = f"No pull request was opened.\n\n{as_text(str(error))}\n\n{where}"
-            outcome = Outcome(f"{text}\n\n{item.result}", aborted=reason)
-            fitting = _fit_to_post(item, outcome)
-            self._records.result(item, fitting)
-            item.result = fitting.text
-        else:
-            self._records.drafted(item, number, item.draft_commit)
-            self._say(f"{item}: opened the draft #{number}")
-            item.result = (
-                f"The bug is fixed in the draft #{number}: a new test fails without the fix, and "
-                "with it every check passes. The proof is there. Whether it is merged is for "
-                "people to decide."
-            )
-        item.needs_draft = False
+            return Outcome(f"{text}\n\n{result}", aborted=reason)
+        self._records.drafted(item, number, item.draft_commit)
+        self._say(f"{item}: opened the draft #{number}")
+        item.draft = number
         self._keep(item)
+        return None
 
-    def _open_draft(self, item: WorkItem, test: ProvenPatch, fix: ProvenPatch) -> int:
+    def _open_draft(self, item: WorkItem, test: ProvenPatch, fix: ProvenPatch, result: str) -> int:
         """The number of the draft. What an earlier try left on GitHub is
         used, so that there are never two."""
         where = item.repository
-        branch = f"{OWN_BRANCHES}issue-{item.number}-{_hash(item.key)[:12]}"
+        branch = _branch_of(item)
         # First, because it is there whatever has happened since.
         opened = self._github.own_pull(where, branch)
         if opened is not None:
@@ -974,32 +1013,203 @@ class Controller:
                 self._github.fetch_token(where),
                 item.commit,
                 Path(scratch),
-                test=test.patch,
-                fix=fix.patch,
+                [test.patch, fix.patch],
             )
+        test_files, fix_files = made.commits
         there = self._github.branch(where, branch)
         if there is None:
             first = f"Add a test that fails because of issue {item.number}"
-            commit = self._github.commit(where, item.commit, made.start, first, made.test)
+            commit = self._github.commit(where, item.commit, made.start, first, test_files)
             second = f"Fix the bug of issue {item.number}"
-            commit = self._github.commit(where, commit, made.test.tree, second, made.fix)
+            commit = self._github.commit(where, commit, test_files.tree, second, fix_files)
             self._github.create_branch(where, branch, commit)
         else:
             commit, files = there
-            if files != made.fix.tree:
+            if files != fix_files.tree:
                 raise _NoDraftError(f"There is a branch {branch} with something else")
         # From here on there may be a draft, whether or not GitHub's answer arrives.
         item.draft_commit = commit
         self._keep(item)
         baseline = self._state.baseline(item)
         checked = baseline.run_id if baseline else None
-        text = text_of(item.number, item.commit, checked, test, fix, item.result or "")
+        text = text_of(item.number, item.commit, checked, test, fix, result)
         # Not the issue's own title. Anybody may have written that, and with a squash it becomes a
         # commit message on the default branch, where "closes #7" counts.
         title = f"Fix the bug of issue #{item.number}"
         # Once more: making the commits took a while.
         self._refuse_when_changed(item)
         return self._github.open_draft(where, branch, title, text)
+
+    # --- The review of the draft, and the rework after it ----------------------------------------
+
+    def _follow_draft(self, item: WorkItem, assignment: Assignment) -> bool:
+        """Brings what is proven to GitHub, waits for its review and acts on that. Whether a run is
+        to start now."""
+        if item.draft is None:
+            fitting = _fit_to_post(item, _ended(assignment))
+            failed = None
+            if fitting.is_fixed:
+                failed = self._try_draft(item, assignment, fitting.text)
+            if failed is not None or not fitting.is_fixed:
+                self._close(item, failed or fitting)
+            return False  # the review takes a while
+        number, stage = item.draft, assignment.stages[assignment.stage]
+        pull = self._github.pull_state(item.repository, number)
+        if not pull.is_open:
+            self._close(item, _taken_over(number, pull))
+            return False
+        is_pushed = assignment.pushed_reworks == len(assignment.reworks)
+        # The controller itself ends the draft last, so there it may be its own doing.
+        if not pull.is_draft and not (stage.is_review and is_pushed):
+            self._close(item, _taken_over(number, pull))
+            return False
+        if not stage.is_review:
+            return True
+        try:
+            if not is_pushed:
+                self._push_rework(item, assignment, number)
+                return False
+            self._read_review(item, assignment, number, pull)
+        except (_NoDraftError, UnusablePatchError, OtherFilesError, RefusedRequestError) as error:
+            if isinstance(error, RefusedRequestError) and _may_pass(error):
+                raise
+            self._say(f"{item}: the draft #{number} is left alone: {error}")
+            what = f"The factory stopped its work on the draft #{number}, and a person takes over."
+            text = f"{what}\n\n{as_text(str(error))}"
+            if not is_pushed:
+                run = assignment.reworks[-1].run_id
+                text += f"\n\nAMP has the last rework as the patch of the run `{run}`."
+            self._close(item, Outcome(text, aborted=f"{what} {error}"))
+        return False
+
+    def _push_rework(self, item: WorkItem, assignment: Assignment, number: int) -> None:
+        """Adds the last rework to the branch, with a comment that has its proof. What an earlier
+        try left there is used."""
+        where, branch, rework = item.repository, _branch_of(item), assignment.reworks[-1]
+        there = self._github.branch(where, branch)
+        if there is None:
+            raise _NoDraftError(f"The branch {branch} is gone")
+        with tempfile.TemporaryDirectory(prefix="factory-") as scratch:
+            made = commits_of(
+                f"{self._github_url}/{where}.git",
+                self._github.fetch_token(where),
+                item.commit,
+                Path(scratch),
+                [proven.patch for proven in assignment.proven_patches],
+            )
+        *_, before, after = made.commits
+        commit, files = there
+        if commit == item.draft_commit:
+            what = f"Rework the fix of issue {item.number}, round {assignment.rework_rounds}"
+            commit = self._github.commit(where, commit, before.tree, what, after)
+            self._github.move_branch(where, branch, commit)
+        elif files != after.tree:
+            raise _NoDraftError(f"Somebody else changed the branch {branch}")
+        self._say_rework(item, assignment, number, commit, rework)
+        self._records.reworked(item, commit)
+        item.earlier_commits.append(item.draft_commit)
+        item.draft_commit = commit
+        assignment.pushed_reworks += 1
+        self._keep(item)
+        self._say(f"{item}: pushed a rework to the draft #{number}")
+
+    def _say_rework(
+        self,
+        item: WorkItem,
+        assignment: Assignment,
+        number: int,
+        commit: str,
+        rework: ProvenPatch,
+    ) -> None:
+        mark = _mark(f"{item.key} rework {len(assignment.reworks)}")
+        if self._github.has_commented("pull", item.repository, number, mark):
+            return
+        text = (
+            f"{mark}\n## Rework by the factory\n\nCommit {commit} answers the review of "
+            f"{item.draft_commit}. It has the same proof as the fix, by the run "
+            f"`{rework.run_id}`."
+        )
+        result = assignment.shown.text if assignment.shown else ""
+        if len(result) < _LONGEST_REVIEW and not holds_credential(result):
+            text += f"\n\n{result}"
+        self._github.post_comment("pull", item.repository, number, f"{text}\n")
+
+    def _read_review(
+        self, item: WorkItem, assignment: Assignment, number: int, pull: PullState
+    ) -> None:
+        """Only what this App said about the newest commit counts, and of that the last."""
+        there = self._github.branch(item.repository, _branch_of(item))
+        newest = there[0] if there else None
+        # GitHub may still show the branch as it was before the last push.
+        if newest != item.draft_commit and newest not in item.earlier_commits:
+            raise _NoDraftError(f"Somebody else changed the branch {_branch_of(item)}")
+        said = [
+            _without_heading(text)
+            for text in self._github.own_reviews(item.repository, number, item.draft_commit)
+        ]
+        verdicts = [found for text in said if (found := must_fix_in(text)) is not None]
+        if not verdicts:
+            if not pull.is_draft:
+                self._close(item, _taken_over(number, pull))
+            elif said:
+                raise _NoDraftError(f"The review of {item.draft_commit} came to no result")
+            else:
+                self._wait_for_review(item, number)
+            return
+        self._waiting.pop(item.key, None)
+        findings = verdicts[-1]
+        reason = f"The review found {_count(len(findings))} that must be fixed."
+        proof = Proof(not findings, reason if findings else None)
+        self._records.judged(item, assignment, proof, item.draft_commit)
+        if not findings:
+            if pull.is_draft:
+                self._mark_ready(item, pull)
+            self._say(f"{item}: #{number} is ready")
+            self._close(item, _ready(item, assignment, number))
+        elif not pull.is_draft:
+            self._close(item, _taken_over(number, pull))
+        else:
+            self._send_back(item, assignment, findings)
+
+    def _mark_ready(self, item: WorkItem, pull: PullState) -> None:
+        try:
+            self._github.mark_ready(item.repository, pull.id)
+        except RefusedRequestError as error:
+            if _may_pass(error):
+                raise
+            raise _NoDraftError(
+                "The review found nothing that must be fixed, but the draft cannot be marked as "
+                f"ready: {error}"
+            ) from error
+
+    def _wait_for_review(self, item: WorkItem, number: int) -> None:
+        what = item.key, item.draft_commit
+        waited = time.monotonic() - self._unreviewed.setdefault(what, time.monotonic())
+        hours = self._allowed.review_hours
+        if waited > hours * 3600:
+            raise _NoDraftError(
+                f"Nobody reviewed {item.draft_commit} within {hours:g} hours. Is there a review "
+                "factory for this repository, and does it look at the factory's own drafts?"
+            )
+        self._wait_for(item.key, f"no review of the draft #{number} yet", str(item))
+
+    def _send_back(self, item: WorkItem, assignment: Assignment, findings: list[str]) -> None:
+        """What the review found goes to a worker, as often as the factory allows."""
+        assignment.findings = findings
+        allowed = self._limits_of(item).rework_rounds
+        found = _count(len(findings))
+        if assignment.rework_rounds >= allowed:
+            if allowed:
+                self._records.waits(item, "reworkRounds", allowed)
+            what = f"The last review found {found}, and the factory allows no more rework."
+            self._finish(item, Outcome(what, aborted=what))
+            return
+        assignment.rework_rounds += 1
+        ways = assignment.stages[assignment.stage].ways
+        assignment.go_to(next(way.stage for way in ways if way.stage != END))
+        self._records.sent_back(item, assignment.rework_rounds)
+        self._keep(item)
+        self._say(f"{item}: {found} must be fixed, round {assignment.rework_rounds}")
 
     def _refuse_when_changed(self, item: WorkItem) -> None:
         """Whoever reviews the draft judges it by the issue as it is then."""
@@ -1024,7 +1234,7 @@ class Controller:
         result = item.assignment.shown if item.assignment else None
         run_id = result.run_id if result else item.last and item.last.run_id
         run = f", run `{run_id}`" if run_id else ""
-        what = "Review by the factory" if item.kind == "pull" else "The factory's run"
+        what = _REVIEW if item.kind == "pull" else "The factory's run"
         text = (
             f"{_mark(item.key)}\n## {what}\n\n{item.result}\n\n"
             f"_Commit {item.commit}{run}. Written by an agent: advice, not an approval._\n"
@@ -1086,6 +1296,60 @@ def _mark(key: str) -> str:
 
 def _hash(key: str) -> str:
     return hashlib.sha256(key.encode()).hexdigest()
+
+
+def _branch_of(item: WorkItem) -> str:
+    return f"{OWN_BRANCHES}issue-{item.number}-{_hash(item.key)[:12]}"
+
+
+def _count(findings: int) -> str:
+    return "1 finding" if findings == 1 else f"{findings} findings"
+
+
+def _without_heading(review: str) -> str:
+    """What stands below the heading that `_post` gives a review."""
+    return review.partition(f"\n## {_REVIEW}\n\n")[2]
+
+
+def _ready(item: WorkItem, assignment: Assignment, number: int) -> Outcome:
+    rounds = assignment.rework_rounds
+    after = f", after {rounds} round{'s' * (rounds > 1)} of rework," if rounds else ""
+    return Outcome(
+        f"The pull request #{number} is ready. A new test fails without the fix, with it every "
+        f"check passes, and{after} the review of {item.draft_commit} found nothing that must be "
+        "fixed. The proof and the review are there. Whether it is merged is for people to decide."
+    )
+
+
+def _taken_over(number: int, pull: PullState) -> Outcome:
+    """A person did something with the pull request before the work on it was over."""
+    if pull.is_merged:
+        what, label = f"The pull request #{number} was merged", ""  # nothing is left to do
+    elif not pull.is_open:
+        what, label = f"The pull request #{number} was closed", READY_FOR_HUMAN
+    else:
+        what, label = f"Somebody marked the draft #{number} as ready", READY_FOR_HUMAN
+    what += " before its review and rework were over. The factory does nothing more to it."
+    return Outcome(what, label, aborted=what)
+
+
+def _with_open_draft(
+    item: WorkItem, number: int, assignment: Assignment, outcome: Outcome
+) -> Outcome:
+    """The work ends without a rework that satisfies the review."""
+    if not assignment.findings:
+        what = f"The draft #{number} stays a draft: it has no review yet."
+        text = f"{what}\n\n{outcome.text}"
+        return replace(outcome, text=text, aborted=f"{what} {outcome.aborted}".strip())
+    what = f"The draft #{number} stays a draft: its review found something that must be fixed."
+    findings = "\n\n".join(["**What must be fixed**", *map(as_text, assignment.findings)])
+    if len(findings) + len(outcome.text) > _LONGEST_REVIEW - len(what) - 100:
+        findings = f"What must be fixed is in the review of {item.draft_commit}."
+    return replace(
+        outcome,
+        text=f"{what}\n\n{outcome.text}\n\n{findings}",
+        aborted=f"{what} {outcome.aborted}".strip(),
+    )
 
 
 def _may_pass(error: RefusedRequestError) -> bool:
