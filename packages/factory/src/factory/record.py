@@ -2,8 +2,8 @@
 (docs/evidence-record.md).
 
 It holds facts and hashes, so that an auditor needs neither GitHub nor AMP nor the controller. Each
-change is written at once. A step that the controller takes again after a restart is written down
-again and not twice.
+change is written at once, a run only after the state has it: whatever a crash leaves out is added
+when the controller goes on, and nothing is written twice.
 """
 
 import hashlib
@@ -64,14 +64,18 @@ class Records:
         except OSError as error:
             raise StateError(f"{folder}: cannot be created: {error.strerror}") from error
         for file in _files(folder):
-            self._follow(file, _read(file))
+            self._follow(file, _checked(file))
 
     # --- What happens to a work item ----------------------------------------------------------
 
     def released(self, item: WorkItem, subject: Subject, labels: Sequence[str]) -> None:
-        """Somebody released it. What the label covered is kept as it was then."""
-        if self._file(item).exists():
-            return
+        """Somebody released it. Its title and text are those that its first run gets."""
+        file = self._file(item)
+        if file.exists():
+            known = _read(file)
+            # What was cleaned when it was written looks different, and stays.
+            if known["runs"] or known["workItem"]["title"] == without_credentials(subject.title):
+                return
         with self._change(item) as record:
             record["release"]["labels"] = sorted(labels)
             record["workItem"]["title"] = subject.title
@@ -87,27 +91,23 @@ class Records:
             hit = {"limit": limit, "allowed": allowed, "at": now(), "actor": _CONTROLLER}
             record["limitsHit"].append(hit)
 
-    def starting(
-        self, item: WorkItem, attempt: Attempt, commit: str, *, stage: str, worker: str, agent: str
-    ) -> None:
-        """A run is about to be started, on this commit."""
+    def run(self, item: WorkItem, attempt: Attempt) -> None:
+        """The state knows this run, or this start that may have become one."""
         with self._change(item) as record:
-            _run(record, item, attempt).update(
-                stage=stage, worker=worker, agent=agent, startCommit=commit, startedAt=now()
-            )
+            _run(record, item, attempt)
 
-    def not_started(self, item: WorkItem, attempt: Attempt) -> None:
+    def refused(self, item: WorkItem, attempt: Attempt) -> None:
         """AMP refused the start, so that there was no run."""
         with self._change(item) as record:
             record["runs"].remove(_run(record, item, attempt))
 
-    def unknown(self, item: WorkItem, attempt: Attempt) -> None:
+    def no_run_came(self, item: WorkItem, attempt: Attempt) -> None:
         """The start got no answer, and AMP knows no run that came of it."""
         with self._change(item) as record:
             _run(record, item, attempt).update(endedAt=now(), status="not_started")
 
     def ended(self, item: WorkItem, attempt: Attempt, run: Run, outputs: Outputs) -> None:
-        """A run is over."""
+        """A run is over. What is known of its end stays: AMP may have forgotten it since."""
         patch: dict[str, Any] | None = None
         if outputs.patch is not None:
             digest = hashlib.sha256(outputs.patch).hexdigest()
@@ -116,7 +116,10 @@ class Records:
             patch = {"sha256": None, "bytes": None, "unknown": outputs.no_patch}
         with self._change(item) as record:
             entry = _run(record, item, attempt)
+            if entry["endedAt"] is not None:
+                return
             entry.update(
+                endedAt=now(),
                 status=run.status,
                 error=run.error or None,
                 checks=[_check(check) for check in run.checks],
@@ -124,7 +127,6 @@ class Records:
                 usage=run.usage,
                 factoryState=outputs.factory_state,
             )
-            entry["endedAt"] = entry["endedAt"] or now()
 
     def stopped(self, item: WorkItem, at: str) -> None:
         """The operator stopped everything while it had a run."""
@@ -151,7 +153,9 @@ class Records:
                 record["reviews"] = [own, *_others_reviews(record)]
 
     def said(self, item: WorkItem) -> None:
-        """GitHub has the result."""
+        """GitHub has the result. Without a record there is nothing left to tell about it."""
+        if not self._file(item).exists():
+            return
         with self._change(item) as record:
             record["endedAt"] = record["endedAt"] or now()
             for review in _own_reviews(record):
@@ -166,10 +170,11 @@ class Records:
 
     # --- What becomes of its pull request -------------------------------------------------------
 
-    def followed(self, repository: str) -> dict[int, bool]:
-        """The pull requests that can still be merged, and whether each is known to be closed."""
+    def followed(self, repository: str) -> dict[int, set[bool]]:
+        """The pull requests that can still be merged, and what their records say about whether
+        each is closed. One that was made after it was opened again can differ from the others."""
         pulls = self._followed.get(repository.lower(), {})
-        return {number: all(files.values()) for number, files in pulls.items()}
+        return {number: set(files.values()) for number, files in pulls.items()}
 
     def reopened(self, repository: str, number: int) -> None:
         for file in list(self._followed[repository.lower()][number]):
@@ -249,11 +254,7 @@ def export(folder: Path, target: Path) -> int:
     # Before the first start of the controller there is none.
     if not folder.parent.is_dir():
         raise StateError(f"{folder.parent}: is not a directory")
-    records = {file.name: _read(file) for file in _files(folder)}
-    for name, record in records.items():
-        for place, reason in violations(record, _SCHEMA):
-            where = ".".join(map(str, place))
-            raise StateError(f"{folder / name}: is damaged: {where}: {reason}")
+    records = {file.name: _checked(file) for file in _files(folder)}
     try:
         target.mkdir(parents=True, exist_ok=True)
     except OSError as error:
@@ -280,6 +281,14 @@ def _read(file: Path) -> Record:
     return found
 
 
+def _checked(file: Path) -> Record:
+    record = _read(file)
+    for place, reason in violations(record, _SCHEMA):
+        where = "".join(f"{part}: " for part in place)
+        raise StateError(f"{file}: is damaged: {where}{reason}")
+    return record
+
+
 def _new(item: WorkItem) -> Record:
     is_pull = item.kind == "pull"
     return {
@@ -300,6 +309,7 @@ def _new(item: WorkItem) -> Record:
             "actor": {"kind": "person", "name": item.released_by, "role": "approver"},
             "labels": [],
         },
+        "foundAt": now(),
         "endedAt": None,
         "abortReason": None,
         "durationSeconds": None,
@@ -327,13 +337,13 @@ def _run(record: Record, item: WorkItem, attempt: Attempt) -> dict[str, Any]:
             "id": attempt.run_id,
             "repositoryId": attempt.repository_id,
             "actor": _CONTROLLER,
-            "stage": None,
-            "worker": None,
-            "agent": None,
+            "stage": attempt.stage,
+            "worker": attempt.worker,
+            "agent": attempt.agent,
             "model": item.model,
             "commit": item.commit,
-            "startCommit": None,
-            "startedAt": None,
+            "startCommit": attempt.start_commit,
+            "startedAt": attempt.started_at,
             "endedAt": None,
             "status": None,
             "error": None,
@@ -372,11 +382,8 @@ def _actor(account: Account, role: str) -> dict[str, str]:
 def _sum_up(record: Record) -> None:
     record["attempts"] = len(record["runs"])
     if record["endedAt"] is not None:
-        begun, ended = (
-            datetime.fromisoformat(at) for at in (record["release"]["at"], record["endedAt"])
-        )
-        # The first is GitHub's clock and the second the controller's.
-        record["durationSeconds"] = max(0, round((ended - begun).total_seconds()))
+        found, ended = (datetime.fromisoformat(record[at]) for at in ("foundAt", "endedAt"))
+        record["durationSeconds"] = max(0, round((ended - found).total_seconds()))
 
 
 def _clean(value: Any) -> Any:

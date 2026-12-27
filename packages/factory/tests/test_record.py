@@ -2,13 +2,14 @@
 
 import hashlib
 import json
+import signal
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 import pytest
 from controller_program import ControllerProgram
-from factories import Start, leaves, looks_again, review_factory
+from factories import EXAMPLES, Start, leaves, looks_again, review_factory
 from factory.schema import violations
 from fake_amp import FakeAmp
 from fake_github import FakeGitHub, Request
@@ -108,8 +109,8 @@ def test_a_record_follows_a_pull_request_from_its_release_to_its_merge(
     }
     assert record["approvalsRequired"] == 1
     assert (record["attempts"], record["reworkRounds"], record["abortReason"]) == (1, 0, None)
-    # The fake GitHub's clock is half an hour behind.
-    assert 1500 < record["durationSeconds"] < 2100
+    assert record["foundAt"] <= record["endedAt"]
+    assert 0 <= record["durationSeconds"] < 60
 
     (run,) = record["runs"]
     ((run_id, seen),) = amp.runs.items()
@@ -168,6 +169,7 @@ def test_a_record_holds_the_text_of_an_issue_as_it_was_released(
     )
     assert item["commit"] == github.main
     assert record["pullRequest"] is None
+    assert "cannot use its patch yet" in record["abortReason"]
     assert record["runs"][0]["patch"]["sha256"]
 
 
@@ -316,6 +318,68 @@ def test_a_record_names_the_operator_who_stopped_the_work(
     assert "stopped" in record["abortReason"]
 
 
+def test_a_stop_while_the_controller_looks_is_not_missed(
+    github: FakeGitHub, amp: FakeAmp, start: Start, export: Export, state_dir: Path
+) -> None:
+    amp.still_running = FOREVER
+    place = ["--state-dir", str(state_dir)]
+    pull = github.open_pull(CHANGE, "ready-for-review")
+
+    def stop() -> None:
+        amp.asked_for_run = lambda: None
+        assert factory("stop", *place, "--amp-url", amp.url).returncode == 0
+
+    with start() as controller:
+        controller.wait_until(lambda: "started run" in controller.output())
+        amp.asked_for_run = stop
+        controller.wait_until(lambda: pull.reviews)
+    (stopped,) = export()[0]["stops"]
+    assert stopped["actor"] == person("operator", "operator")
+
+
+def test_a_stop_and_a_resume_while_the_controller_is_down_are_not_missed(
+    github: FakeGitHub, amp: FakeAmp, start: Start, export: Export, state_dir: Path
+) -> None:
+    amp.still_running = FOREVER
+    place = ["--state-dir", str(state_dir)]
+    pull = github.open_pull(CHANGE, "ready-for-review")
+    with start() as controller:
+        controller.wait_until(lambda: "started run" in controller.output())
+    assert factory("stop", *place, "--amp-url", amp.url).returncode == 0
+    assert factory("resume", *place).returncode == 0
+    with start() as controller:
+        controller.wait_until(lambda: pull.reviews)
+    (stopped,) = export()[0]["stops"]
+    assert stopped["actor"] == person("operator", "operator")
+
+
+def test_the_limit_of_amps_runs_is_told_from_the_others(
+    github: FakeGitHub, amp: FakeAmp, start: Start, export: Export
+) -> None:
+    amp.still_running = FOREVER
+    for number in (2, 3):
+        github.open_pull({"price.py": f"{number}\n"}, "ready-for-review")
+    with start(EXAMPLES / "review", "--max-amp-runs", "1") as controller:
+        controller.wait_until(lambda: "waits" in controller.output())
+    assert [hit["limit"] for hit in export()[1]["limitsHit"]] == ["ampRuns"]
+
+
+def test_the_title_is_the_one_that_the_run_got(
+    github: FakeGitHub, amp: FakeAmp, start: Start, export: Export
+) -> None:
+    amp.agent, amp.upstream = leaves(), {"name": "mock", "leaving": None}
+    pull = github.open_pull(CHANGE, "ready-for-review", title="Old")
+    with start() as controller:
+        controller.wait_until(lambda: "mock model" in controller.output())
+        github.edit(pull, title="New")
+        amp.upstream = {"name": "anthropic", "leaving": None}
+        controller.wait_until(lambda: pull.reviews)
+        given = "New" if "The title: New" in amp.tasks()[0] else "Old"
+        github.edit(pull, title="Newer")
+        looks_again(github, controller)
+    assert export()[0]["workItem"]["title"] == given
+
+
 def test_a_run_that_failed_is_the_reason_of_an_abort(
     github: FakeGitHub, amp: FakeAmp, start: Start, export: Export
 ) -> None:
@@ -360,6 +424,7 @@ def test_a_record_survives_restarts_of_the_controller_and_of_amp(
         controller.process.kill()
         controller.process.wait(timeout=30)
     (begun,) = export()
+    assert (begun["runs"][0]["id"], begun["runs"][0]["status"]) == (next(iter(amp.runs)), None)
     next(iter(amp.runs.values())).still_running = 0
     with start() as controller:
         controller.wait_until(lambda: pull.reviews)
@@ -379,6 +444,59 @@ def test_a_record_survives_restarts_of_the_controller_and_of_amp(
     assert merged["runs"] == ended["runs"]
 
 
+# Ends the program at once before it puts the nth file in its place, as a power cut would.
+POWER_CUT = """
+import os, pathlib, signal
+replace, left = pathlib.Path.replace, [int(os.environ["CUT_AT"])]
+def cut(self, target):
+    left[0] -= 1
+    if not left[0]:
+        os.kill(os.getpid(), signal.SIGKILL)
+    return replace(self, target)
+pathlib.Path.replace = cut
+"""
+
+
+# With a refusal it writes fewer files.
+@pytest.mark.parametrize(
+    ("amp_refuses", "cut_at"),
+    [*((False, n) for n in range(1, 11)), *((True, n) for n in range(1, 10))],
+)
+def test_a_crash_at_any_moment_leaves_no_false_record(
+    amp_refuses: bool,
+    cut_at: int,
+    github: FakeGitHub,
+    amp: FakeAmp,
+    start: Start,
+    export: Export,
+    tmp_path: Path,
+) -> None:
+    amp.agent = leaves(FINDING)
+    amp.agents = () if amp_refuses else amp.agents
+    pull = github.open_pull(CHANGE, "ready-for-review")
+    (tmp_path / "sitecustomize.py").write_text(POWER_CUT)
+    with start(PYTHONPATH=str(tmp_path), CUT_AT=str(cut_at)) as controller:
+        assert controller.process.wait(timeout=30) == -signal.SIGKILL
+    seen = dict(amp.runs)
+    if any(run["endedAt"] for record in export() for run in record["runs"]):
+        amp.runs.clear()  # as if the whole machine had started again
+    with start() as controller:
+        controller.wait_until(lambda: pull.reviews)
+        until(controller, export, lambda record: record["endedAt"])
+    seen |= amp.runs
+    (record,) = export()
+    assert record["attempts"] == len(record["runs"])
+    if amp_refuses:
+        # The controller cannot tell a refusal it never wrote down from a start without an answer.
+        assert [run["status"] for run in record["runs"]] in ([], ["not_started"])
+        return
+    came = [run for run in record["runs"] if run["status"] != "not_started"]
+    assert [(run["id"], run["status"]) for run in came] == [(next(iter(seen)), "succeeded")]
+    assert came[0]["patch"]["sha256"]
+    assert came[0]["factoryState"]
+    assert came[0]["startedAt"]
+
+
 def test_a_merge_while_the_controller_was_down_is_found_later(
     github: FakeGitHub, amp: FakeAmp, start: Start, export: Export
 ) -> None:
@@ -386,9 +504,42 @@ def test_a_merge_while_the_controller_was_down_is_found_later(
     pull = github.open_pull(CHANGE, "ready-for-review")
     with start() as controller:
         controller.wait_until(lambda: pull.reviews)
+        github.close_pull(pull)
+        until(controller, export, lambda record: record["pullRequest"]["closedAt"])
+    github.reopen(pull)
     github.merge(pull)
     with start() as controller:
         until(controller, export, lambda record: record["pullRequest"]["merge"])
+
+
+def test_a_result_that_was_posted_before_the_state_was_lost_ends_its_record(
+    github: FakeGitHub, amp: FakeAmp, start: Start, export: Export, state_dir: Path
+) -> None:
+    amp.agent = leaves(FINDING)
+    github.lose_answer_to_review = True
+    pull = github.open_pull(CHANGE, "ready-for-review")
+    with start() as controller:
+        controller.wait_until(lambda: "GitHub cannot be reached" in controller.output())
+        controller.process.kill()
+        controller.process.wait(timeout=30)
+    (state_dir / "state.json").unlink()
+    with start() as controller:
+        until(controller, export, lambda record: record["endedAt"])
+    (record,) = export()
+    assert len(pull.reviews) == 1
+    assert record["reviews"][0]["at"] == record["endedAt"]
+
+
+def test_a_patch_that_amp_has_deleted_is_said_to_be_unknown(
+    github: FakeGitHub, amp: FakeAmp, start: Start, export: Export
+) -> None:
+    amp.agent, amp.patches_removed = leaves(FINDING), True
+    pull = github.open_pull(CHANGE, "ready-for-review")
+    with start() as controller:
+        controller.wait_until(lambda: pull.reviews)
+    (run,) = export()[0]["runs"]
+    assert run["patch"]["sha256"] is None
+    assert "the patch was removed" in run["patch"]["unknown"]
 
 
 def test_a_run_that_amp_forgot_has_a_record_too(
@@ -404,7 +555,7 @@ def test_a_run_that_amp_forgot_has_a_record_too(
     assert (run["status"], run["patch"], run["factoryState"]) == ("unknown_run", None, None)
 
 
-@pytest.mark.parametrize("content", ["", "[]", '{"schemaVersion": 2}'])
+@pytest.mark.parametrize("content", ["", "[]", '{"schemaVersion": 1}', '{"schemaVersion": 2}'])
 def test_a_record_that_cannot_be_read_is_not_passed_over(
     content: str, github: FakeGitHub, start: Start, state_dir: Path, tmp_path: Path
 ) -> None:
@@ -453,7 +604,7 @@ def test_a_record_contains_no_credential(
     issue = github.open_issue(
         "ready-for-review",
         title=f"Leaked {secrets[4]}",
-        text=f"Before {' and '.join(secrets)}\n{key}\nafter",
+        text=f"Before {' and '.join(secrets)}, TOKEN_{secrets[0]}\n{key}\nafter",
     )
     with start(on_issues) as controller:
         controller.wait_until(issue.said)

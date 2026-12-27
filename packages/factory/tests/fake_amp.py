@@ -54,6 +54,10 @@ class FakeAmp:
     largest: int = 100 * 1024 * 1024
     # The next starts end in an error, and no run comes of them.
     faults_before_start: int = 0
+    # It has deleted the large outputs, between the answer about a run and the one about its patch.
+    patches_removed: bool = False
+    # What happens when somebody asks for a run, before the answer.
+    asked_for_run: Callable[[], None] = lambda: None
     stopped: list[str] = field(default_factory=list[str])
     # The next run starts, but this often the caller gets an error instead of its id or of the list.
     faults_after_start: int = 0
@@ -114,7 +118,10 @@ class FakeAmp:
             run = self.runs.get(match[1])
             if run is None:
                 return 404, {"error": "no such run", "code": "unknown_run"}
-            return self._run(match[1], run) if match[2] is None else self._output(run, match[2])
+            if match[2] is None:
+                self.asked_for_run()
+                return self._run(match[1], run)
+            return self._output(run, match[2])
         return 404, {"error": "no such operation", "code": "unknown_operation"}
 
     def _start(self, request: dict[str, Any]) -> tuple[int, Any]:
@@ -179,6 +186,8 @@ class FakeAmp:
         }
 
     def _output(self, run: Run, name: str) -> tuple[int, Any]:
+        if name == "patch" and self.patches_removed:
+            return 410, {"error": "the patch was removed", "code": "output_removed"}
         if name == "patch" and run.patch:
             return 200, run.patch
         if name == "factory_state":

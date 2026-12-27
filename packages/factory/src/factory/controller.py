@@ -23,13 +23,15 @@ from factory.plan import Plan, Trigger
 from factory.record import Outputs, Records
 from factory.release import NoRelease, release_of
 from factory.service import AnswerTooLargeError, RefusedRequestError, ServiceError
-from factory.state import Attempt, State, WorkItem, today
+from factory.state import Attempt, State, WorkItem, now, today
 
 # GitHub takes 65,536 characters.
 _LONGEST_REVIEW = 60_000
 _LONGEST_REASON = 1000
 # How soon a controller that sleeps sees that it is to stop.
 _NAP_SECONDS = 1.0
+# How often GitHub is asked whether a closed pull request was opened again and merged.
+_ASK_AGAIN_SECONDS = 24 * 60 * 60
 
 _RELEASE_AGAIN = (
     "Nothing was started. To release it, somebody with write access removes the label and sets it "
@@ -98,8 +100,13 @@ class Controller:
         # The open issues or pull requests of a repository, None when GitHub did not say. Asked
         # once at every look.
         self._open: dict[tuple[str, str], list[Listed] | None] = {}
+        # When GitHub was last asked what became of a pull request.
+        self._asked: dict[tuple[str, int], float] = {}
 
     def work(self, poll_seconds: float) -> NoReturn:
+        for item in self._state.items.values():
+            if item.in_work and item.last is not None:  # the record may have missed its last step
+                self._records.run(item, item.last)
         while True:
             stopped = self._state.stop.is_set
             if stopped:
@@ -197,6 +204,7 @@ class Controller:
         if item.done or item.in_work:
             return None
         if self._is_said(item):  # by a controller whose state is lost
+            self._records.said(item)
             self._end(item)
             return None
         self._records.released(item, subject, sorted(trigger.labels))
@@ -228,10 +236,15 @@ class Controller:
             if listed is None:
                 continue
             still_open = {pull.number for pull in listed}
-            for number, was_closed in followed.items():
-                if number in still_open and was_closed:
-                    self._records.reopened(repository, number)
-                elif number not in still_open and not was_closed:
+            for number, closed in followed.items():
+                if number in still_open:
+                    if True in closed:
+                        self._records.reopened(repository, number)
+                    continue
+                # It can have been opened again and merged unseen.
+                asked = self._asked.get((repository, number))
+                is_due = asked is None or time.monotonic() - asked > _ASK_AGAIN_SECONDS
+                if False in closed or is_due:
                     pull = Listed("pull", repository, number, frozenset())
                     self._or_later(str(pull), lambda p=pull: self._record_end(p))
 
@@ -241,9 +254,11 @@ class Controller:
             self._records.closed(
                 pull.repository, pull.number, ended, lambda login: self._may_write(pull, login)
             )
+        self._asked[pull.repository, pull.number] = time.monotonic()
 
     def _record_stop(self) -> None:
-        at = self._state.stop.set_at()
+        """For all that have a run now. One that ended before this look is seen when it ends."""
+        at = self._state.stop.last_set_at()
         for item in self._state.with_runs():
             if at is not None:
                 self._records.stopped(item, at)
@@ -332,25 +347,32 @@ class Controller:
         if self._state.stop.is_set:
             return
         # Written down before it is done: a run that nobody remembers would be paid for twice.
-        first_day, attempt = item.day, Attempt(repository_id)
+        first_day = item.day
+        attempt = Attempt(
+            repository_id,
+            stage=plan.stage,
+            worker=plan.worker,
+            agent=plan.agent,
+            start_commit=item.commit,
+            started_at=now(),
+        )
         item.day = item.day or today()
         item.attempts.append(attempt)
-        self._records.starting(
-            item, attempt, item.commit, stage=plan.stage, worker=plan.worker, agent=plan.agent
-        )
         self._keep(item)
+        self._records.run(item, attempt)
         try:
             attempt.run_id = self._amp.start(plan.agent, item.commit, repository_id, task)
         except UnansweredStartError:
             raise
         except RefusedRequestError as error:
+            self._records.refused(item, attempt)
             item.attempts.remove(attempt)
             item.day = first_day
             self._keep(item)
-            self._records.not_started(item, attempt)
             self._refused(item, error)
             return
         self._keep(item)
+        self._records.run(item, attempt)
         self._say(f"{item}: started run {attempt.run_id}")
 
     def _refused(self, item: WorkItem, error: RefusedRequestError) -> None:
@@ -373,15 +395,19 @@ class Controller:
                 attempt.run_id = self._amp.run_on(attempt.repository_id)
                 attempt.over = attempt.run_id is None
                 if attempt.over:
-                    self._records.unknown(item, attempt)
+                    self._records.no_run_came(item, attempt)
                 self._keep(item)
                 if attempt.run_id is None:
                     return  # it is found again on GitHub, and starts within the limits
+                self._records.run(item, attempt)
                 self._say(f"{item}: found run {attempt.run_id}")
             run = self._amp.run(attempt.run_id)
             if run.status == "running":
                 return
             self._say(f"{item}: run {attempt.run_id} ended as {run.status}")
+            stop = self._state.stop.last_set_at()
+            if run.status == "stopped" and stop and stop >= (attempt.started_at or stop):
+                self._records.stopped(item, stop)
             outputs = self._outputs(attempt.run_id, run)
             self._records.ended(item, attempt, run, outputs)
             attempt.over = True

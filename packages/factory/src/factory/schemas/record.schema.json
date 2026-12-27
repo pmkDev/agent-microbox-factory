@@ -3,13 +3,13 @@
   "title": "Evidence record",
   "description": "All that happened to one work item. What the parts mean: docs/evidence-record.md.",
   "type": "object",
-  "additionalProperties": false,
   "required": [
     "schemaVersion",
     "factory",
     "workItem",
     "approvalsRequired",
     "release",
+    "foundAt",
     "endedAt",
     "abortReason",
     "durationSeconds",
@@ -27,7 +27,6 @@
     "factory": { "type": "string", "description": "The name in its factory.yaml." },
     "workItem": {
       "type": "object",
-      "additionalProperties": false,
       "required": ["kind", "repository", "number", "commit", "title", "text"],
       "properties": {
         "kind": { "enum": ["issue", "pull_request"] },
@@ -37,7 +36,7 @@
           "anyOf": [{"$ref": "#/$defs/commit"}, {"type": "null"}],
           "description": "The one its first run starts from. Null until an issue has a run."
         },
-        "title": { "type": ["string", "null"], "description": "At the release." },
+        "title": { "type": ["string", "null"], "description": "The one its first run got." },
         "text": {
           "type": ["string", "null"],
           "description": "Of an issue, at the release. Null for a pull request."
@@ -50,7 +49,6 @@
     },
     "release": {
       "type": "object",
-      "additionalProperties": false,
       "required": ["id", "at", "actor", "labels"],
       "properties": {
         "id": {
@@ -61,6 +59,10 @@
         "actor": { "$ref": "#/$defs/actor" },
         "labels": { "type": "array", "items": { "type": "string" } }
       }
+    },
+    "foundAt": {
+      "$ref": "#/$defs/time",
+      "description": "When the controller first saw this work item released."
     },
     "endedAt": {
       "anyOf": [{"$ref": "#/$defs/time"}, {"type": "null"}],
@@ -73,7 +75,7 @@
     "durationSeconds": {
       "type": ["integer", "null"],
       "minimum": 0,
-      "description": "From the release to the end, waiting included."
+      "description": "From foundAt to endedAt, waiting included."
     },
     "attempts": {
       "type": "integer",
@@ -85,7 +87,6 @@
       "type": "array",
       "items": {
         "type": "object",
-        "additionalProperties": false,
         "required": ["limit", "allowed", "at", "actor"],
         "properties": {
           "limit": {
@@ -101,7 +102,6 @@
       "type": "array",
       "items": {
         "type": "object",
-        "additionalProperties": false,
         "required": ["at", "actor"],
         "properties": { "at": { "$ref": "#/$defs/time" }, "actor": { "$ref": "#/$defs/actor" } }
       }
@@ -111,7 +111,6 @@
       "type": "array",
       "items": {
         "type": "object",
-        "additionalProperties": false,
         "required": ["stage", "proof", "at", "actor", "commit", "holds", "reason", "runs"],
         "properties": {
           "stage": { "type": "string" },
@@ -133,7 +132,6 @@
       "type": "array",
       "items": {
         "type": "object",
-        "additionalProperties": false,
         "required": ["at", "actor", "commit", "verdict", "findings"],
         "properties": {
           "at": {
@@ -150,7 +148,6 @@
             "anyOf": [
               {
                 "type": "object",
-                "additionalProperties": false,
                 "required": ["mustFix", "optional"],
                 "properties": {
                   "mustFix": { "type": "integer", "minimum": 0 },
@@ -168,7 +165,6 @@
       "anyOf": [
         {
           "type": "object",
-          "additionalProperties": false,
           "required": ["number", "closedAt", "merge"],
           "properties": {
             "number": { "type": "integer", "minimum": 1 },
@@ -177,7 +173,6 @@
               "anyOf": [
                 {
                   "type": "object",
-                  "additionalProperties": false,
                   "required": ["at", "actor", "commit", "headCommit"],
                   "properties": {
                     "at": { "$ref": "#/$defs/time" },
@@ -207,7 +202,6 @@
     "commit": { "type": "string", "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$" },
     "actor": {
       "type": "object",
-      "additionalProperties": false,
       "required": ["kind", "name", "role"],
       "properties": {
         "kind": { "enum": ["person", "app", "controller"] },
@@ -217,7 +211,6 @@
     },
     "run": {
       "type": "object",
-      "additionalProperties": false,
       "required": [
         "id",
         "repositoryId",
@@ -250,7 +243,10 @@
         "stage": { "type": ["string", "null"] },
         "worker": { "type": ["string", "null"] },
         "agent": { "type": ["string", "null"], "description": "AMP's agent definition." },
-        "model": { "type": "string", "description": "The one that had to answer." },
+        "model": {
+          "type": ["string", "null"],
+          "description": "The one that had to answer. Null for an agent without a model."
+        },
         "commit": { "$ref": "#/$defs/commit", "description": "The one of the work item." },
         "startCommit": {
           "anyOf": [{ "$ref": "#/$defs/commit" }, { "type": "null" }],
@@ -267,7 +263,6 @@
           "type": "array",
           "items": {
             "type": "object",
-            "additionalProperties": false,
             "required": ["name", "command", "result", "exitCode", "durationMs"],
             "properties": {
               "name": { "type": "string" },
@@ -282,7 +277,6 @@
           "anyOf": [
             {
               "type": "object",
-              "additionalProperties": false,
               "required": ["sha256", "bytes", "unknown"],
               "properties": {
                 "sha256": { "type": ["string", "null"], "pattern": "^[0-9a-f]{64}$" },

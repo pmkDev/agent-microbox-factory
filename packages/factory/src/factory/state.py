@@ -29,6 +29,12 @@ class Attempt:
     repository_id: str
     run_id: str | None = None
     over: bool = False
+    # For the evidence record: who works at which stage, on the commit that AMP got, since when.
+    stage: str | None = None
+    worker: str | None = None
+    agent: str | None = None
+    start_commit: str | None = None
+    started_at: str | None = None
 
 
 @dataclass
@@ -82,17 +88,21 @@ class StopMark:
 
     def __init__(self, folder: Path) -> None:
         self._file = folder / "stopped"
+        # The last one that was lifted. It keeps the time at which it was set.
+        self._lifted = folder / "stopped.last"
 
     @property
     def is_set(self) -> bool:
         return self._file.exists()
 
-    def set_at(self) -> str | None:
-        """When the operator stopped everything, or None when nothing is stopped."""
-        try:
-            return as_time(datetime.fromtimestamp(self._file.stat().st_mtime, UTC))
-        except OSError:
-            return None
+    def last_set_at(self) -> str | None:
+        """When the operator last stopped everything, also when work can start again since."""
+        for file in (self._file, self._lifted):
+            try:
+                return as_time(datetime.fromtimestamp(file.stat().st_mtime, UTC))
+            except OSError:
+                continue
+        return None
 
     def set(self) -> None:
         self._change(self._file.touch)
@@ -100,7 +110,11 @@ class StopMark:
     def clear(self) -> None:
         if not self._file.parent.is_dir():
             raise StateError(f"{self._file.parent}: is not a directory")
-        self._change(lambda: self._file.unlink(missing_ok=True))
+        self._change(self._lift)
+
+    def _lift(self) -> None:
+        if self.is_set:
+            self._file.replace(self._lifted)
 
     def _change(self, change: Callable[[], None]) -> None:
         try:

@@ -24,19 +24,19 @@ The schema, with every field, is [`record.schema.json`](../packages/factory/src/
 
 | Question | Fields |
 |---|---|
-| What was it about? | `factory`, `workItem`: an issue with its title and text as they were released, or a pull request at one commit with its title |
+| What was it about? | `factory`, `workItem`: an issue with its title and text as they were released, or a pull request at one commit with the title that its reviewer got |
 | Who allowed it, and when? | `release`; `approvalsRequired` is always 1 so far |
 | What was done? | `runs`, each with its stage, worker, agent definition, commit, times, status and error |
 | With what? | `factoryState` of a run: versions, image, models and more, [as AMP says it](https://github.com/pmkDev/agent-microbox-platform/blob/main/docs/run-interface.md#factory-state) |
-| What came of it? | In a run: the `patch` as SHA-256 and size, the results of the repository's own `checks`, and `usage`, the tokens and their cost [as AMP counts them](https://github.com/pmkDev/agent-microbox-platform/blob/main/docs/run-interface.md#usage) |
+| What came of it? | In a run: the `patch` as SHA-256 and size, or why they are unknown; the results of the repository's own `checks`, and `usage`, the tokens and their cost [as AMP counts them](https://github.com/pmkDev/agent-microbox-platform/blob/main/docs/run-interface.md#usage) |
 | Was it proven? | `proofs`. Empty so far: no stage with a proof can be carried out yet |
 | Who reviewed it? | `reviews`: the factory's own with the number of its findings and, once the pull request is closed, those of everybody else |
 | Who merged which commit? | `pullRequest.merge`: `commit` on the base branch, and `headCommit`, the newest one of the pull request. When `headCommit` is not `workItem.commit`, another commit was merged than this record is about |
-| How long, how often? | `durationSeconds` from the release to the posted result, waiting included; `attempts`; `reworkRounds`, 0 so far |
-| Why did it end without a result? | `abortReason`, `null` when it did not |
+| How long, how often? | `durationSeconds` from `foundAt`, when the controller first saw the released work, to the posted result, waiting included; `attempts`; `reworkRounds`, 0 so far |
+| Why did it end without a result? | `abortReason`. It is `null` when there was a result, and also while there is no `endedAt`: then the work goes on or waits, or its release was overtaken by a new commit, an edit or a removed label before it began |
 | What held it up? | `limitsHit`, each limit once with the first time; `stops`, when the operator stopped everything while it had a run |
 
-- **Every action names an actor and a role.** The actor is a `person` or an `app` with its login on GitHub, or the `controller`. The role is `operator` for the one who runs the factory and for the controller, which works with the operator's access; `approver` for who releases, for who merges, and for a reviewer with write access; `viewer` for every other reviewer. `factory stop` knows no login, so its actor is `operator`.
+- **Every action names an actor and a role.** The actor is a `person` or an `app` with its login on GitHub, or the `controller`. The role is `operator` for the one who runs the factory and for the controller, which works with the operator's access; `approver` for who releases, for who merges, and for a person who reviews and has write access when the pull request ends; `viewer` for every other reviewer, apps included. `factory stop` knows no login, so its actor is `operator`.
 - **Another release, and another commit of a pull request,** is another work item with a record of its own.
 - **Times** are UTC. Those of the release, the merge and other people's reviews are GitHub's, the rest are the controller's.
 - **A run of a pull request** can start from another commit than the pull request's own: `startCommit` is the one AMP got.
@@ -44,15 +44,15 @@ The schema, with every field, is [`record.schema.json`](../packages/factory/src/
 ## What it does not hold
 
 - **Logs, patches, tasks and the texts of findings.** The logs are in AMP, the findings on GitHub.
-- **Credentials.** What looks like one is replaced by `[credential removed]`, wherever it comes from, for example an issue. Known forms are recognised: private keys, signed tokens and the tokens of GitHub, AWS, Google, Slack and model providers. A password in a sentence is not.
+- **Credentials.** What looks like one is replaced by `[credential removed]`, wherever it comes from, for example an issue. Known forms are recognised: private keys, signed tokens, the tokens of GitHub, Slack and model providers, API keys of Google and access key IDs of AWS. A password in a sentence or an address is not, nor is a secret access key of AWS. After a private key without an end, the rest of the text is left out.
 - **A signature.** Whoever can write to the state directory can change a record.
 
 ## How long it lasts
 
 The records are in `records/` in the controller's state directory, and nothing deletes them. They survive a restart of the controller and of AMP. What AMP forgets when it restarts, or deletes after 90 days, is copied when a run ends. Without the state directory they are gone, so back it up or export regularly.
 
-The controller looks at pull requests until they are merged, also at closed ones, which can be opened again. It does so in the repositories of the factories it was started with; a merge while it was down is added later. If a pull request is reopened and merged between two looks, the record keeps saying that it was closed.
+The controller looks at pull requests until they are merged, also at closed ones, which can be opened again. It does so in the repositories of the factories it was started with; a merge while it was down is added later. When a closed pull request is opened again and merged between two looks, the record learns of it at the next start or within a day.
 
 ## Versions
 
-`schemaVersion` is 1. It is raised when a field goes away or changes its meaning. A new field does not raise it, so a reader ignores fields it does not know. The controller does not start with a record of another version, or with one it cannot read.
+`schemaVersion` is 1. It is raised when a field goes away or changes its meaning. A new field does not raise it: it is optional in the schema, because older records lack it, and a reader ignores fields it does not know. The controller does not start with a record of another version, or with one it cannot read.
