@@ -18,11 +18,21 @@ from typing import Any, cast
 
 from factory.amp import Check, Run
 from factory.findings import without_credentials
+from factory.foreman import Step
 from factory.github import Account, Ended, Subject
 from factory.plan import SCRIPTED
-from factory.proof import Outcome
+from factory.proof import Outcome, Proof
 from factory.schema import violations
-from factory.state import BASELINE, Attempt, StateError, WorkItem, now, write_json
+from factory.state import (
+    BASELINE,
+    FOREMAN,
+    Assignment,
+    Attempt,
+    StateError,
+    WorkItem,
+    now,
+    write_json,
+)
 
 SCHEMA_VERSION = 1
 _SCHEMA = "record.schema.json"
@@ -152,23 +162,49 @@ class Records:
                     "findings": {"mustFix": outcome.must_fix, "optional": outcome.optional},
                 }
                 record["reviews"] = [own, *others]
-            if item.assignment is not None:
-                # A crash can have kept one that the state never got, and it is judged again.
-                stage = item.assignment.stage
-                record["proofs"] = [p for p in record["proofs"] if p["stage"] != stage]
-                if outcome.proof is not None:
-                    record["proofs"].append(
-                        {
-                            "stage": stage,
-                            "proof": "reproduced",
-                            "at": now(),
-                            "actor": _CONTROLLER,
-                            "commit": item.commit,
-                            "holds": outcome.proof.holds,
-                            "reason": outcome.proof.reason,
-                            "runs": list(outcome.proof.runs),
-                        }
-                    )
+
+    def judged(self, item: WorkItem, assignment: Assignment, proof: Proof) -> None:
+        """What the stage in work had to prove, and whether it did."""
+        entry = {
+            "stage": assignment.stage,
+            "proof": assignment.stages[assignment.stage].proof,
+            "at": now(),
+            "actor": _CONTROLLER,
+            "commit": item.commit,
+            "holds": proof.holds,
+            "reason": proof.reason,
+            "runs": list(proof.runs),
+        }
+        with self._change(item) as record:
+            # A crash can have kept one that the state never got, and it is judged again.
+            others = [p for p in record["proofs"] if p["runs"] != entry["runs"]]
+            record["proofs"] = [*others, entry]
+
+    def proposed(
+        self,
+        item: WorkItem,
+        assignment: Assignment,
+        run_id: str,
+        step: Step | None,
+        refusal: str | None,
+    ) -> None:
+        """What the foreman wanted to do next in this run, and why the controller refused it, if it
+        did. `step` is None when that cannot be read."""
+        entry = {
+            "run": run_id,
+            "at": now(),
+            "actor": _CONTROLLER,
+            "after": assignment.stage,
+            "allowed": [way.stage for way in assignment.allowed_ways],
+            "decision": step.decision if step else None,
+            "stage": (step.stage or None) if step else None,
+            "reason": step.reason if step else None,
+            "refusal": refusal,
+        }
+        with self._change(item) as record:
+            # Older records have none. For a crash see `judged`.
+            others = [p for p in record.get("proposals", []) if p["run"] != run_id]
+            record["proposals"] = [*others, entry]
 
     def said(self, item: WorkItem) -> None:
         """GitHub has the result. Without a record there is nothing left to tell about it."""
@@ -410,8 +446,8 @@ def _actor(account: Account, role: str) -> dict[str, str]:
 
 
 def _sum_up(record: Record) -> None:
-    # The checks alone are no attempt at the work.
-    record["attempts"] = sum(run["stage"] != BASELINE for run in record["runs"])
+    # Neither the checks alone nor a choice of the next step is an attempt at the work.
+    record["attempts"] = sum(run["stage"] not in (BASELINE, FOREMAN) for run in record["runs"])
     if record["endedAt"] is not None:
         found, ended = (datetime.fromisoformat(record[at]) for at in ("foundAt", "endedAt"))
         record["durationSeconds"] = max(0, round((ended - found).total_seconds()))

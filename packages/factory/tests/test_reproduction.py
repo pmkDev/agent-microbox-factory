@@ -402,6 +402,7 @@ def nothing(_folder: Path, _task: str) -> None:
         (nothing, "it did not create the file .factory/reproduction.json"),
         (attempts(question=" "), "question: "),
         (attempts(merge=True), "merge: unknown key"),
+        (attempts(tried="\ud800"), "holds a character that does not exist"),
     ],
 )
 def test_a_run_that_does_not_say_what_came_of_it_is_no_proof(

@@ -586,8 +586,10 @@ def test_neither_the_key_nor_a_token_leaves_the_controller(
     posted = [request.body for request in github.requests]
     seen = [*amp.received, *in_box, *posted, controller.output().encode(), arguments, environment]
     seen += [request.path.encode() for request in github.requests]
-    kept = [file.read_bytes() for file in state_dir.rglob("*") if file.is_file()]
-    assert len(kept) == 3  # the state, its lock and the evidence record
+    files = [file for file in state_dir.rglob("*") if file.is_file()]
+    kept = [file.read_bytes() for file in files]
+    # The state, its lock and the evidence record. The end may come while one is written anew.
+    assert len([file for file in files if file.suffix != ".new"]) == 3
     assert any(pull.head.encode() in text for text in kept)
     seen += kept
     assert not [secret for secret in secrets if any(secret in text for text in seen)]
@@ -685,7 +687,10 @@ def test_a_factory_that_asks_for_more_than_a_review_is_refused_with_every_reason
         assert controller.process.wait(timeout=30) == 1
     first, *reasons = controller.output().splitlines()
     assert first == f"{EXAMPLES / 'bugfix'}: refused"
-    assert "  factory.yaml: blueprint.stages: only one stage can be carried out yet" in reasons
+    assert (
+        "  factory.yaml: blueprint.stages: only stages with a proof can follow each other yet"
+        in reasons
+    )
     assert "  factory.yaml: x-amp.limits.reworkRounds: is not kept yet" in reasons
     fixed = "blueprint.stages.fix.x-amp.proof: cannot be judged yet"
     assert f"  factory.yaml: {fixed}" in reasons
@@ -708,7 +713,7 @@ def test_nothing_that_is_not_carried_out_is_dropped_silently(start: Start, tmp_p
         assert controller.process.wait(timeout=30) == 1
     assert controller.output().splitlines()[1:] == [
         "  factory.yaml: blueprint.stages.review.inputs: is not handed to a worker yet",
-        "  workers/foreman/worker.md: a foreman without a stage is not asked yet",
+        "  workers/foreman/worker.md: the foreman is only asked about a stage with a proof yet",
     ]
 
 
