@@ -218,6 +218,8 @@ class WorkItem:
     labelled: str | None = None
     # Whether a draft with the fix of an issue is still to be opened.
     needs_draft: bool = False
+    # The newest commit of its branch, known before the draft is asked for.
+    draft_commit: str = ""
 
     @property
     def key(self) -> str:

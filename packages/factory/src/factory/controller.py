@@ -882,11 +882,11 @@ class Controller:
         # This answer tells when the issue is gone.
         self._github.labels_of(item.repository, item.number)
         try:
-            number, commit = self._open_draft(item, test, fix)
+            number = self._open_draft(item, test, fix)
         except (_NoDraftError, UnusablePatchError, OtherFilesError, RefusedRequestError) as error:
             if isinstance(error, RefusedRequestError) and _may_pass(error):
                 raise
-            reason = f"The bug is fixed, but no pull request was opened: {error}."
+            reason = f"There is a fix, but no pull request was opened: {error}."
             self._say(f"{item}: no draft: {error}")
             where = (
                 f"AMP has the test as the patch of the run `{test.run_id}` and the fix, which "
@@ -898,7 +898,7 @@ class Controller:
             self._records.result(item, fitting)
             item.result = fitting.text
         else:
-            self._records.drafted(item, number, commit)
+            self._records.drafted(item, number, item.draft_commit)
             self._say(f"{item}: opened the draft #{number}")
             item.result = (
                 f"The bug is fixed in the draft #{number}: a new test fails without the fix, and "
@@ -908,8 +908,8 @@ class Controller:
         item.needs_draft = False
         self._keep(item)
 
-    def _open_draft(self, item: WorkItem, test: ProvenPatch, fix: ProvenPatch) -> tuple[int, str]:
-        """The number of the draft and its newest commit. What an earlier try left on GitHub is
+    def _open_draft(self, item: WorkItem, test: ProvenPatch, fix: ProvenPatch) -> int:
+        """The number of the draft. What an earlier try left on GitHub is
         used, so that there are never two."""
         where = item.repository
         branch = f"{OWN_BRANCHES}issue-{item.number}-{_hash(item.key)[:12]}"
@@ -917,13 +917,7 @@ class Controller:
         opened = self._github.own_pull(where, branch)
         if opened is not None:
             return opened
-        listed = Listed(item.kind, where, item.number, frozenset())
-        # Whoever reviews the draft judges it by the issue as it is then.
-        if self._is_changed(self._github.issue(where, item.number), listed, item.released_at):
-            raise _NoDraftError(
-                "Somebody without write access changed the issue after its release, and a review "
-                "would go by what it says now"
-            )
+        self._refuse_when_changed(item)
         with tempfile.TemporaryDirectory(prefix="factory-") as scratch:
             made = commits_of(
                 f"{self._github_url}/{where}.git",
@@ -944,13 +938,28 @@ class Controller:
             commit, files = there
             if files != made.fix.tree:
                 raise _NoDraftError(f"There is a branch {branch} with something else")
+        # From here on there may be a draft, whether or not GitHub's answer arrives.
+        item.draft_commit = commit
+        self._keep(item)
         baseline = self._state.baseline(item)
         checked = baseline.run_id if baseline else None
         text = text_of(item.number, item.commit, checked, test, fix, item.result or "")
         # Not the issue's own title. Anybody may have written that, and with a squash it becomes a
         # commit message on the default branch, where "closes #7" counts.
         title = f"Fix the bug of issue #{item.number}"
-        return self._github.open_draft(where, branch, title, text), commit
+        # Once more: making the commits took a while.
+        self._refuse_when_changed(item)
+        return self._github.open_draft(where, branch, title, text)
+
+    def _refuse_when_changed(self, item: WorkItem) -> None:
+        """Whoever reviews the draft judges it by the issue as it is then."""
+        where = item.repository, item.number
+        listed = Listed(item.kind, *where, frozenset())
+        if self._is_changed(self._github.issue(*where), listed, item.released_at):
+            raise _NoDraftError(
+                "Somebody without write access changed the issue after its release, and a review "
+                "would go by what it says now"
+            )
 
     # --- Saying it on GitHub --------------------------------------------------------------------
 

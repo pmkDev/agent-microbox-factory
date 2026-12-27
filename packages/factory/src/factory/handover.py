@@ -6,6 +6,7 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
+from factory.patch import read_patch
 from factory.service import ServiceError
 
 _TIMEOUT = 600.0
@@ -66,7 +67,10 @@ def fetched(url: str, token: str | None, commit: str, folder: Path) -> Path:
 
 def tree_with(repository: Path, start: str, patch: str) -> str:
     """The id of the files of `start`, a commit or a tree, with this patch. It has every byte that
-    is not UTF-8 as Python's `surrogateescape` has it. Nothing is written but git's own files."""
+    is not UTF-8 as Python's `surrogateescape` has it. Nothing is written but git's own files.
+
+    The patch was judged by the files that `read_patch` finds in it. An agent may have written it by
+    hand so that git finds others, so git has the last word. Raises `UnusablePatchError`."""
     git(repository, "read-tree", start)
     try:
         # What a line ends with is the business of the target repository.
@@ -74,7 +78,12 @@ def tree_with(repository: Path, start: str, patch: str) -> str:
         git(repository, "apply", "--cached", "--whitespace=nowarn", "-", stdin=changes)
     except RefusedByGitError as error:
         raise UnusablePatchError(f"its patch does not fit: {error}") from error
-    return git(repository, "write-tree").decode().strip()
+    tree = git(repository, "write-tree").decode().strip()
+    changed = git(repository, "diff-tree", "-r", "-z", "--no-renames", "--name-only", start, tree)
+    judged = {path for change in read_patch(patch) for path in change.paths}
+    if not {name.decode(errors="replace") for name in changed.split(b"\0") if name} <= judged:
+        raise UnusablePatchError("its patch changes files that it does not name")
+    return tree
 
 
 def _commit(repository: Path, tree: str, message: str) -> str:

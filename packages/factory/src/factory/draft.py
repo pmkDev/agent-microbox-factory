@@ -14,9 +14,10 @@ from factory.findings import as_text, credentials_in
 from factory.handover import UnusablePatchError, fetched, git, tree_with
 from factory.state import ProvenPatch
 
-# Of one commit, before and after it. GitHub gets each file in a request of its own, and refuses
-# too many at once.
-_MOST_FILES = 100
+# Of one commit. GitHub gets each file in a request of its own, and takes 80 a minute that write:
+# both commits together stay below that, so that a new try does not end where the last one did.
+_MOST_FILES = 30
+# Of the changed files, before and after the commit together.
 _LARGEST = 20 * 1024 * 1024
 
 

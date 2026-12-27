@@ -82,6 +82,7 @@ A stage with the proof `fixed` comes after one with `reproduced`. Its worker sta
 - The fix touches no test path. That holds for the new test and for every other one.
 - It touches no [protected file](factory-format.md#in-factoryyaml): none of the factory's own list, no lockfile, no file that names dependencies.
 - Every check has `passed`.
+- Its patch names every file that git changes with it.
 - It changes something, and nothing in `.factory/` but the worker's answer. It adds no submodule and nothing that looks like a credential.
 
 A fix that touches a test or a protected file goes to a person at once. After any other failure [the foreman](#the-foreman) chooses. The new attempt starts from the test again, not from the failed fix.
@@ -98,9 +99,11 @@ A fix that touches a test or a protected file goes to a person at once. After an
 - **The commits hold what was proven.** The controller works out the id of all files after each commit from the patches of the runs. If GitHub comes to another one, there is no draft.
 - **GitHub makes and signs the commits.** Nothing is pushed with git, and no branch that is there is changed.
 - **A review factory takes it from there** by itself, if it has an automation for [the factory's own drafts](#release).
-- **No draft without the proof.** There is also none when somebody without write access changed the issue after its release, because the review would go by the new text, none when a commit has more than 100 files or 20 MiB or adds a credential in a file that is no text, and none when GitHub refuses it. Then the comment on the issue says why, and in which runs AMP has the patches.
+- **No draft without the proof.** There is also none when somebody without write access changed the issue after its release, because the review would go by the new text, none when a commit changes more than 30 files, or files of more than 20 MiB before and after it together, or adds a credential in a file that is no text, and none when GitHub refuses it. Then the comment on the issue says why, and in which runs AMP has the patches.
 
 **What the proof does not show:** a fix can change how the tests are run, for example in a `pytest.ini` outside the test paths, so that the new test no longer runs. Name such files in `protectedPaths`, and look for them when you read the draft.
+
+**Before you squash a draft,** know that its text holds what the worker says about its fix, word for word. Where a repository takes the text of a pull request as the message of the squash, words like "closes #7" or "[skip ci]" in it count on the default branch. Choose another message in the repository's settings ([docs/github-app.md](github-app.md#create-the-app)).
 
 ## The foreman
 

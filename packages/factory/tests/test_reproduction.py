@@ -9,7 +9,16 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from factories import EXAMPLES, FAILING, SHOP, Start, attempts, looks_again, unit_test
+from factories import (
+    EXAMPLES,
+    FAILING,
+    SHOP,
+    Start,
+    attempts,
+    looks_again,
+    nothing,
+    unit_test,
+)
 from fake_amp import FakeAmp
 from fake_github import FakeGitHub, Item, Request
 
@@ -389,10 +398,6 @@ def test_the_name_has_to_be_that_of_a_new_test(
 
 def no_answer(folder: Path, _task: str) -> None:
     (folder / "tests/test_price.py").write_text(FAILING)
-
-
-def nothing(_folder: Path, _task: str) -> None:
-    pass
 
 
 @pytest.mark.parametrize(

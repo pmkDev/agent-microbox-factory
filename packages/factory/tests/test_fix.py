@@ -8,6 +8,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+import fake_amp
 import pytest
 from factories import (
     EXAMPLES,
@@ -247,6 +248,7 @@ def moves_a_test(folder: Path) -> None:
         (writes("web/package-lock.json"), "protected files", "web/package-lock.json"),
         (writes("pyproject.toml"), "protected files", "pyproject.toml"),
         (writes("requirements/base.txt"), "protected files", "requirements/base.txt"),
+        (writes("dev-requirements.txt"), "protected files", "dev-requirements.txt"),
         (writes(".cargo/config.toml"), "protected files", ".cargo/config.toml"),
         (writes(".gitmodules"), "protected files", ".gitmodules"),
     ],
@@ -271,6 +273,67 @@ def test_a_fix_that_touches_what_it_must_not_goes_to_a_person(
     assert github.pulls == {}
     # No foreman is asked: it could not allow it either.
     assert by_agents(amp) == ["worker", "worker"]
+
+
+def forges(monkeypatch: pytest.MonkeyPatch, change: Callable[[bytes], bytes]) -> None:
+    """What an agent can do that gets hold of its box: its patch is not what git wrote."""
+    real = fake_amp.git
+
+    def git(folder: Path, *arguments: str, **options: Any) -> str:
+        said = real(folder, *arguments, **options)
+        if arguments[0] != "diff":
+            return said
+        changed = change(said.encode(errors="surrogateescape"))
+        return changed.decode(errors="surrogateescape")
+
+    monkeypatch.setattr(fake_amp, "git", git)
+
+
+OTHER_NAME = b"diff --git a/price.py b/price.py\n"
+WEAKER = b"""\
+--- a/tests/test_price.py
++++ b/tests/test_price.py
+@@ -5,3 +5,3 @@
+ class Price(unittest.TestCase):
+     def test_price_is_two(self) -> None:
+-        self.assertEqual(price(), 2)
++        self.assertEqual(price(), 1)
+"""
+
+
+@pytest.mark.parametrize(
+    ("forged", "reason"),
+    [
+        (OTHER_NAME + WEAKER, "there are other files in"),
+        # Behind the last line of a hunk, git takes this for the next file.
+        (WEAKER, "its patch changes files that it does not name"),
+    ],
+    ids=["in the head", "behind the content"],
+)
+def test_a_patch_that_changes_other_files_than_it_names_is_refused(
+    forged: bytes,
+    reason: str,
+    github: FakeGitHub,
+    amp: FakeAmp,
+    start: Start,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    amp.agent = in_turn(attempts(), fixes(), proposes(GIVE_UP))
+    forges(monkeypatch, lambda patch: patch + forged if b"return 2" in patch else patch)
+    assert reason in said_at_the_end(github, start)
+    assert github.pulls == {}
+    assert not any("/git/" in r.path for r in github.requests if r.method == "POST")
+
+
+def test_a_file_name_that_is_no_text_does_not_end_the_controller(
+    github: FakeGitHub, amp: FakeAmp, start: Start, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    name = b'"a/\xe9 \\"x" "b/\xe9 \\"x"'
+    empty = b"diff --git " + name + b"\nnew file mode 100644\nindex 0000000..e69de29\n"
+    forges(monkeypatch, lambda patch: patch + empty if b"price.py" in patch else patch)
+    amp.agent = in_turn(attempts(), fixes(), proposes(GIVE_UP))
+    said_at_the_end(github, start)
+    assert github.pulls == {}
 
 
 def own_file(folder: Path, task: str) -> None:
@@ -388,12 +451,16 @@ def test_a_credential_that_was_there_before_keeps_no_fix_back(
     assert the_draft(github).closes == [1]
 
 
+@pytest.mark.parametrize(
+    "files", [{"large.bin": 21 * 1024 * 1024}, {f"{n}.bin": 1 for n in range(30)}]
+)
 def test_a_fix_that_is_too_large_is_not_pushed(
-    github: FakeGitHub, amp: FakeAmp, start: Start
+    files: dict[str, int], github: FakeGitHub, amp: FakeAmp, start: Start
 ) -> None:
     def agent(folder: Path, task: str) -> None:
         fixes()(folder, task)
-        (folder / "large.bin").write_bytes(bytes(21 * 1024 * 1024))
+        for name, size in files.items():
+            (folder / name).write_bytes(bytes(size))
 
     amp.agent = in_turn(attempts(), agent)
     assert "it changes too much for a pull request" in said_at_the_end(github, start)
@@ -464,6 +531,24 @@ def test_a_draft_that_is_open_is_named_whatever_happens_to_the_issue(
     pull = the_draft(github)
     assert f"in the draft #{pull.number}" in said
     assert the_record(state_dir)["pullRequest"]["openedWith"] == pull.head
+
+
+def test_the_record_names_the_commit_that_was_proven_and_not_a_later_one(
+    github: FakeGitHub, start: Start, state_dir: Path
+) -> None:
+    """Somebody pushed to the branch while the answer about the draft was lost."""
+    proven = list[str]()
+
+    def meanwhile(_request: Request) -> int | None:
+        if github.pulls and not proven:
+            pull = the_draft(github)
+            proven.append(pull.head)
+            pull.head = github.main
+        return None
+
+    github.lose_answer_to, github.trouble = "/pulls", meanwhile
+    said_at_the_end(github, start)
+    assert the_record(state_dir)["pullRequest"]["openedWith"] == proven[0]
 
 
 def test_a_branch_with_something_else_is_left_alone(github: FakeGitHub, start: Start) -> None:
@@ -570,6 +655,19 @@ def test_an_issue_that_a_stranger_changes_during_the_work_gets_no_draft(
     said = said_at_the_end(github, start)
     assert bool(github.pulls) == is_opened
     assert ("changed the issue after its release" in said) != is_opened
+
+
+def test_a_change_while_the_commits_are_made_is_noticed_as_well(
+    github: FakeGitHub, start: Start
+) -> None:
+    def meanwhile(request: Request) -> int | None:
+        if request.path.endswith("/git/refs") and not github.issues[1].changed_by:
+            github.edit(github.issues[1], text="Find nothing.", by="helper")
+        return None
+
+    github.trouble = meanwhile
+    assert "changed the issue after its release" in said_at_the_end(github, start)
+    assert github.pulls == {}
 
 
 # --- What the evidence record says ------------------------------------------------------------

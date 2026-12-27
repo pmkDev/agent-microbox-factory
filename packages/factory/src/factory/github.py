@@ -502,15 +502,12 @@ class GitHub:
         branch = {"ref": f"refs/heads/{name}", "sha": commit}
         self._ask_json(repository, "POST", f"/repos/{repository}/git/refs", _COMMIT, body=branch)
 
-    def own_pull(self, repository: str, branch: str) -> tuple[int, str] | None:
-        """The pull request that this App opened from this branch, open or not, and its newest
-        commit."""
+    def own_pull(self, repository: str, branch: str) -> int | None:
+        """The pull request that this App opened from this branch, open or not."""
         head = quote(f"{repository.split('/')[0]}:{branch}", safe="")
         path = f"/repos/{repository}/pulls?state=all&head={head}&"
         pulls = self._pages(repository, path, _RIGHTS["pull"])
-        return next(
-            ((pull["number"], pull["head"]["sha"]) for pull in pulls if self._is_by_app(pull)), None
-        )
+        return next((pull["number"] for pull in pulls if self._is_by_app(pull)), None)
 
     def open_draft(self, repository: str, branch: str, title: str, text: str) -> int:
         """Of this branch into the default one. Its number."""
