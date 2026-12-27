@@ -195,6 +195,18 @@ def test_checks_that_did_not_come_to_an_end_are_no_baseline_and_run_again_for_th
     assert agents(amp) == ["scripted", "scripted", "claude-implementing"]
 
 
+@pytest.mark.parametrize("end", ["true", "false"], ids=["passed", "failed"])
+def test_checks_that_print_too_much_end_it_before_any_model_is_asked(
+    end: str, github: FakeGitHub, amp: FakeAmp, start: Start
+) -> None:
+    check = f"head -c 11000000 /dev/zero | tr '\\\\0' x; {end}"
+    github.push_main({".amp.toml": f'[checks]\nloud = "{check}"\n'})
+    said = said_about_an_issue(github, start, "ready-for-human")
+    assert "What the repository's checks printed is too large to be read" in said
+    assert f"loud: {'passed' if end == 'true' else 'failed'}" in said
+    assert agents(amp) == ["scripted"]
+
+
 def test_a_run_for_the_checks_that_fails_is_said_to_have(
     github: FakeGitHub, amp: FakeAmp, start: Start
 ) -> None:

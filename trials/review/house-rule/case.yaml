@@ -1,0 +1,12 @@
+title: Say in the log why a mail was not sent
+issue:
+  title: Nobody notices when an order confirmation is not sent
+  text: |
+    When the mail server refuses a message, `send_confirmation` returns False and that is all.
+    Write a warning to the log with the reason, so that support can find the order.
+planted:
+  - bug: The log gets the customer's email address, which the repository's rules forbid.
+    places:
+      - file: shop/confirmation.py
+        first: "log.warning("
+        last: "return False"

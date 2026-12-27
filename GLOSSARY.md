@@ -19,6 +19,7 @@ Terms from AMP (run, run interface, run log, factory state, check, agent definit
 | **Baseline** | The checks of the target repository on the start commit, before anything is changed. They must pass, or a later failure proves nothing. | |
 | **Rework** | A new fix after a review with must-fix findings. | retry (the same stage again after it failed) |
 | **Evidence record** | The file that ties together all that happened to one work item ([docs/evidence-record.md](docs/evidence-record.md)). | audit log |
+| **Trial set** | Pull requests with planted bugs, as folders in `trials/`, by which a review factory is measured ([trials/review/README.md](trials/review/README.md)). | benchmark (the Open Factory Spec's own format, refused so far) |
 | **Target repository** | A repository that a factory works on, named in its `factory.yaml`. | |
 | **Test path** | A place in a target repository where its tests are. A reproduction touches nothing else, a fix never touches it. | |
 | **Protected path** | A file that no patch of an agent may touch. A person has to take over. | |

@@ -364,7 +364,7 @@ def _new(item: WorkItem) -> Record:
         "release": {
             "id": item.release,
             "at": item.released_at,
-            "actor": {"kind": "person", "name": item.released_by, "role": "approver"},
+            "actor": _releaser(item.released_by),
             "labels": [],
         },
         "foundAt": now(),
@@ -430,6 +430,14 @@ def _check(check: Check) -> dict[str, Any]:
         "exitCode": check.exit_code,
         "durationMs": check.duration_ms,
     }
+
+
+def _releaser(login: str) -> dict[str, str]:
+    # Only the App of the factory releases anything but a person: its own drafts. It works with
+    # the operator's access. No login of a person has this ending.
+    if login.endswith("[bot]"):
+        return {"kind": "app", "name": login, "role": "operator"}
+    return {"kind": "person", "name": login, "role": "approver"}
 
 
 def _actor(account: Account, role: str) -> dict[str, str]:

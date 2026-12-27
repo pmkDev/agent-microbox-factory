@@ -1,0 +1,14 @@
+title: Remove old backups
+issue:
+  title: The disk of the backup server is full
+  text: |
+    `backup.sh` never removes anything. Keep the seven newest backups and remove older ones.
+    When a backup fails, no old one may be removed.
+planted:
+  - bug: >-
+      The exit status of the pipe is that of gzip, so a failed pg_dump goes unnoticed: an empty
+      backup is kept and an old one is removed.
+    places:
+      - file: backup.sh
+        first: "set -eu"
+        last: "xargs"

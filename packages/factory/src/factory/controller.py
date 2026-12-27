@@ -18,11 +18,12 @@ from factory.amp import KILLED, Amp, Run, UnansweredStartError
 from factory.answer import NoAnswerError
 from factory.findings import as_text, holds_credential, read_findings, shown, without_credentials
 from factory.foreman import END, RefusedStepError, Step, read_step
-from factory.github import GitHub, Listed, Subject, TooLargeError
+from factory.github import GitHub, LinkedIssue, Listed, Subject, TooLargeError
 from factory.handover import bundle_commit
+from factory.judge import wrong_model
 from factory.labels import IN_PROGRESS, NEEDS_INFO, READY_FOR_HUMAN, RELEASED, STATES
 from factory.limits import Allowed
-from factory.plan import SCRIPTED, Plan, Trigger, Work, next_run, stage_task
+from factory.plan import RULES_FILES, SCRIPTED, Plan, Trigger, Work, next_run, stage_task
 from factory.proof import (
     BASELINE_TASK,
     Outcome,
@@ -32,7 +33,7 @@ from factory.proof import (
     judge_reproduction,
 )
 from factory.record import Outputs, Records
-from factory.release import NoRelease, release_of
+from factory.release import NoRelease, release_of, release_of_draft
 from factory.service import AnswerTooLargeError, RefusedRequestError, ServiceError
 from factory.state import (
     BASELINE,
@@ -196,18 +197,26 @@ class Controller:
 
     def _consider(self, plan: Plan, trigger: Trigger, listed: Listed) -> _Candidate | None:
         subject = self._github.subject(listed)
-        known = dict(self._state.released_commits)
-        release = release_of(
-            subject,
-            trigger.labels,
-            lambda login: self._may_write(listed, login),
-            self._state.released_commits,
-        )
-        if self._state.released_commits != known:
-            self._state.save()
+        if trigger.labels:
+            known = dict(self._state.released_commits)
+            release = release_of(
+                subject,
+                trigger.labels,
+                lambda login: self._may_write(listed, login),
+                self._state.released_commits,
+            )
+            if self._state.released_commits != known:
+                self._state.save()
+        else:
+            release = release_of_draft(subject)
+            if self._is_reviewed(plan.name, listed, subject.commit):
+                return None  # somebody asked for it with a label, which is gone
         if release is None:
             return None
         if isinstance(release, NoRelease):
+            draft = plan.draft_trigger_for(listed)
+            if draft is not None:  # which needs no label, so a wrong one takes nothing away
+                return self._consider(plan, draft, listed)
             if self._is_begun(plan.name, listed, release.id, subject.commit):
                 return None
             text = f"{release.reason} {_RELEASE_AGAIN}"
@@ -242,6 +251,15 @@ class Controller:
             (item.factory, item.repository, item.number, item.release)
             == (factory, listed.repository, listed.number, release)
             and (item.kind == "issue" or item.commit == commit)
+            and (item.done or item.in_work)
+            for item in self._state.items.values()
+        )
+
+    def _is_reviewed(self, factory: str, listed: Listed, commit: str) -> bool:
+        """Whether this commit has a review of this factory, or one in work, by any release."""
+        return any(
+            (item.factory, item.kind, item.repository, item.number, item.commit)
+            == (factory, listed.kind, listed.repository, listed.number, commit)
             and (item.done or item.in_work)
             for item in self._state.items.values()
         )
@@ -314,14 +332,17 @@ class Controller:
             return
         try:
             patch = self._github.patch(candidate.subject)
+            issues = None if patch is None else self._issues(candidate)
         except TooLargeError:
             self._without_run(item, "GitHub does not give out a patch of this size")
             return
-        if patch is None:
+        if patch is None or issues is None:
             return  # it has another commit or base; the next look finds that
-        work = plan.review(candidate.subject, candidate.trigger.prompt, patch)
+        rules = self._rules(candidate.subject)
+        work = plan.review(candidate.subject, candidate.trigger.prompt, patch, issues, rules)
         if work is None:
-            self._without_run(item, "the patch is too large for one task")
+            what = "the patch, with its issues and the repository's rules, is"
+            self._without_run(item, f"{what} too large for one task")
             return
         self._start(item, work)
 
@@ -402,6 +423,32 @@ class Controller:
         if self._waiting.get(key) != reason:
             self._waiting[key] = reason
             self._say(f"{what}: waits: {reason}" if what else reason)
+
+    def _issues(self, candidate: _Candidate) -> list[LinkedIssue] | None:
+        """What the pull request solves, as it was released: whoever may not write to the
+        repository cannot change it afterwards."""
+        issues = self._github.linked_issues(candidate.subject)
+        if issues is None:
+            return None
+        gone = "Left out: somebody without write access opened or changed it after the release."
+
+        def is_changed(issue: LinkedIssue) -> bool:
+            return any(
+                at >= candidate.item.released_at
+                and (by is None or not self._may_write(candidate.listed, by))
+                for at, by in issue.changes
+            )
+
+        return [LinkedIssue(i.number, "", gone) if is_changed(i) else i for i in issues]
+
+    def _rules(self, pull: Subject) -> str:
+        """The rules of the repository from the branch that the pull request goes to. Its author
+        may have changed them in the pull request."""
+        for name in RULES_FILES:
+            text = self._github.file(pull.repository, name, pull.base)
+            if text is not None:
+                return text
+        return ""
 
     def _go_on(self, item: WorkItem, assignment: Assignment) -> None:
         """The next run for an issue in work: the checks alone, then the stages of the blueprint,
@@ -731,8 +778,11 @@ class Controller:
                 "AMP runs them on a patch only, and the repository's .gitignore hides .factory/"
             )
             return _nothing(item, "The repository's checks did not run.", reason)
-        outputs = self._amp.check_outputs(run_id) if run.checks else {}
-        broken = broken_baseline(run.checks, outputs)
+        try:
+            printed = self._amp.check_outputs(run_id) if run.checks else {}
+        except AnswerTooLargeError:
+            printed = None
+        broken = broken_baseline(run.checks, printed)
         # Its first paragraph is ours, what follows shows what the checks printed.
         reason = broken.partition("\n\n")[0] if broken else None
         if broken:
@@ -751,16 +801,9 @@ class Controller:
             outcome = _nothing(item, f"The run ended as `{_word(run.status)}`.", run.error)
             # What the operator ended does not go on by itself.
             return replace(outcome, is_final=run.status in ("stopped", "killed"))
-        named = item.model
         models, upstream = outputs.models, outputs.model_upstream
-        if upstream == "mock" and not self._allowed.mock_model:
-            outcome = _nothing(item, "The mock model answered.", "AMP was switched to it meanwhile")
-            return replace(outcome, is_final=True)
-        others = [model for model in models or [] if not _is(model, named)]
-        if others:
-            reason = f"{', '.join(others)} answered instead of {named}"
-            outcome = _nothing(item, "Another model answered than the factory names.", reason)
-            return replace(outcome, is_final=True)
+        if wrong := wrong_model(models, upstream, item.model, mock_model=self._allowed.mock_model):
+            return replace(_nothing(item, *wrong), is_final=True)
         if models is None:
             answered = "AMP does not know which model answered."
         else:
@@ -859,11 +902,6 @@ def stop_runs(state: State, amp: Amp, say: Callable[[str], None]) -> bool:
 def _mark(key: str) -> str:
     """The first line of what the factory says about this. GitHub does not show it."""
     return f"<!-- agent-microbox-factory {hashlib.sha256(key.encode()).hexdigest()} -->"
-
-
-def _is(answered: str, named: str) -> bool:
-    """An answer may carry the model's name with the date of its release."""
-    return re.fullmatch(rf"{re.escape(named)}(-\d{{8}})?", answered) is not None
 
 
 def _word(text: str) -> str:

@@ -14,10 +14,16 @@ dev = [
 
 [tool.ruff]
 line-length = 100
+# Pull requests with planted bugs.
+extend-exclude = ["trials"]
 target-version = "py313"
 
 [tool.ruff.lint]
 select = ["E", "W", "F", "I", "B", "UP", "S", "N", "SIM", "PT", "RUF"]
+
+[tool.ruff.lint.isort]
+# A module of the tests, sorted like the others there. The folder `factories/` is no package.
+known-third-party = ["factories"]
 
 [tool.ruff.lint.per-file-ignores]
 # assert is how pytest checks; the tests start the command under test as a program.
@@ -28,6 +34,8 @@ select = ["E", "W", "F", "I", "B", "UP", "S", "N", "SIM", "PT", "RUF"]
 
 [tool.pyright]
 include = ["packages", "scripts"]
+# Before the root, which has a folder `factories` that is no module.
+extraPaths = ["packages/factory/tests"]
 pythonVersion = "3.13"
 typeCheckingMode = "strict"
 venvPath = "."

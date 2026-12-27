@@ -2,7 +2,7 @@
 
 Turns released GitHub issues into reviewed pull requests with a proof. The runs of the coding agents are executed by [AMP](https://github.com/pmkDev/agent-microbox-platform), each in a microVM of [agent-microbox](https://github.com/pmkDev/agent-microbox).
 
-**Status:** in development. So far `factory check` checks a factory directory, and `factory run` carries out simple factories: a labelled pull request gets a review by an agent in a box, and a labelled bug a test that provably fails because of it ([docs/controller.md](docs/controller.md)). Only a label set with write access starts work, and the work stays within limits. Each work item leaves an [evidence record](docs/evidence-record.md) that can be exported. The first version will have a review factory and a bugfix factory; what they do and why is in the [spec](docs/spec/review-and-bugfix-factory.md).
+**Status:** in development. So far `factory check` checks a factory directory, and `factory run` carries out simple factories: a pull request gets a review by an agent in a box, and a labelled bug a test that provably fails because of it ([docs/controller.md](docs/controller.md)). Only a label set with write access starts work, except on the factory's own drafts, and the work stays within limits. Each work item leaves an [evidence record](docs/evidence-record.md) that can be exported. The first version will have a review factory and a bugfix factory; what they do and why is in the [spec](docs/spec/review-and-bugfix-factory.md).
 
 ## Check a factory directory
 
@@ -20,6 +20,10 @@ packages/factory/tests/examples/bugfix: accepted
 ```
 
 What a directory may hold is in [docs/factory-format.md](docs/factory-format.md).
+
+## The review factory
+
+[`factories/review/`](factories/review) reads a pull request with fresh eyes and posts its findings: by itself on the factory's own drafts, and on any other pull request when somebody with write access sets `ready-for-review`. Which planted bugs it finds is measured with a [trial set](trials/review/README.md).
 
 ## The GitHub App
 
