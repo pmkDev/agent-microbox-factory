@@ -33,9 +33,9 @@ You need about ten minutes and an account that owns the target repository.
 
    In WSL the downloads are in `/mnt/c/Users/<you>/Downloads`.
 
-6. Choose **Install App**, then **Only select repositories**, and pick the repositories the factory works on.
+6. Choose **Install App**, then **Only select repositories**, and pick the repositories the factory works on. Leave out those where Renovate automerges until [#25](https://github.com/pmkDev/agent-microbox-factory/issues/25) is done.
 
-If the key may have leaked: suspend the installation first (the App's page, **Install App**, the gear, **Suspend**), because tokens made from the key live up to an hour. Then generate a new key, delete the old one (GitHub does not delete an App's only key), and lift the suspension.
+If the key may have leaked: suspend the installation first (your account's **Settings**, **Applications**, **Installed GitHub Apps**, **Configure**, **Suspend**), because tokens made from the key live up to an hour. Then generate a new key and delete the old one; GitHub does not delete an App's only key. Lift the suspension an hour after you set it, not earlier.
 
 ## The merge rule
 
@@ -80,7 +80,7 @@ The maintainer applied it to this repository, agent-microbox and agent-microbox-
 
 ## What was tried
 
-In this repository, on a branch with the merge rule and the main rules of the other two repositories (signed commits, linear history, squash merges of pull requests only, one required check). GitHub's answers are in the [result](https://github.com/pmkDev/agent-microbox-factory/issues/3#issuecomment-8118213510); the Claude session merged #23 after that.
+In this repository, on a branch with the merge rule and the rules that matter here from the other two repositories (signed commits, linear history, squash merges of pull requests only, one required check). GitHub's answers are in the [result](https://github.com/pmkDev/agent-microbox-factory/issues/3#issuecomment-8118213510); the Claude session merged #23 after that, and Renovate's merge was in agent-microbox.
 
 | Tried | GitHub's answer |
 |---|---|
