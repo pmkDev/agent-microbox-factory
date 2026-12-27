@@ -215,3 +215,52 @@ def test_a_bug_is_proven_by_checks_in_boxes(
     work_until(lambda: label in issue.labels, factory, github, key_file, tmp_path)
     (comment,) = issue.said()
     assert said in comment, comment
+
+
+IMPLEMENT = f"""\
+set -eu
+if test -e tests/price.sh; then
+  mkdir -p .factory
+  echo 2 > price
+  echo '{{"schemaVersion": 1, "explanation": "The price was 1."}}' > .factory/fix.json
+  exit 0
+fi
+{REPRODUCE}"""
+# It has the test to read, and nothing that would have AMP install or run something.
+CHOOSE = """\
+set -eu
+test -e tests/price.sh
+test ! -e .amp.toml
+mkdir -p .factory
+cat > .factory/step.json <<END
+{"schemaVersion": 1, "decision": "stage", "stage": "fix", "task": "Make it 2.",
+  "reason": "The test is about the price."}
+END
+exit 0
+"""
+
+
+def test_a_bug_is_fixed_in_boxes_and_the_foreman_chooses_the_way(
+    github: FakeGitHub, key_file: Path, tmp_path: Path
+) -> None:
+    factory = shutil.copytree(EXAMPLES / "fix", tmp_path / "factory")
+    file = factory / "factory.yaml"
+    ways = "to: [{stage: fix, when: It is a bug.}, {stage: end, when: It is none.}]"
+    assert "to: fix" in file.read_text()
+    file.write_text(file.read_text().replace("to: fix", ways))
+    (factory / "workers/implementer/worker.md").write_text(
+        worker("scripted", "none", IMPLEMENT).replace("foreman", "implement", 1)
+    )
+    (factory / "workers/foreman/worker.md").write_text(worker("scripted", "none", CHOOSE))
+    github.push_main(SHOP)
+    issue = github.open_issue("bug", "ready-for-agent")
+    work_until(lambda: "ready-for-human" in issue.labels, factory, github, key_file, tmp_path)
+    (comment,) = issue.said()
+    assert "The bug is fixed in the draft #2" in comment, comment
+    assert "the foreman chose: stage fix" in (tmp_path / "container.log").read_text()
+    pull = github.pulls[2]
+    assert pull.draft
+    assert pull.closes == [1]
+    changed = ("log", "--reverse", "--format=", "--name-only", f"{github.main}..{pull.head}")
+    assert github.show(*changed).split() == ["tests/price.sh", "price"]
+    assert github.show("show", f"{pull.head}:price") == "2\n"

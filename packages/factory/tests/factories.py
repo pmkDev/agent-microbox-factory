@@ -9,6 +9,7 @@ from controller_program import ControllerProgram
 from fake_github import FakeGitHub
 
 Start = Callable[..., ControllerProgram]
+Agent = Callable[[Path, str], None]
 
 EXAMPLES = Path(__file__).parent / "examples"
 
@@ -60,6 +61,46 @@ def attempts(
         }
         texts = {"tests/test_price.py": FAILING} if files is None else files
         texts = {**texts, ".factory/reproduction.json": json.dumps({**answer, **changed}) + "\n"}
+        for name, text in texts.items():
+            (folder / name).parent.mkdir(parents=True, exist_ok=True)
+            (folder / name).write_text(text)
+
+    return agent
+
+
+def proposes(step: dict[str, Any]) -> Agent:
+    def agent(folder: Path, _task: str) -> None:
+        answer = {"schemaVersion": 1, "reason": "The basket was never empty.", **step}
+        (folder / ".factory").mkdir()
+        (folder / ".factory/step.json").write_text(json.dumps(answer) + "\n")
+
+    return agent
+
+
+def nothing(_folder: Path, _task: str) -> None:
+    pass
+
+
+def in_turn(*agents: Agent | dict[str, Any]) -> Agent:
+    """Each run is one of these, a proposal where it is no agent."""
+    left = [agent if callable(agent) else proposes(agent) for agent in agents]
+
+    def agent(folder: Path, task: str) -> None:
+        left.pop(0)(folder, task)
+
+    return agent
+
+
+FIXED = {"price.py": "def price() -> int:\n    return 2\n"}
+
+
+def fixes(files: dict[str, str] | None = None, **changed: Any) -> Agent:
+    """An agent that finds the test and leaves these files, the fix by default."""
+
+    def agent(folder: Path, _task: str) -> None:
+        assert (folder / "tests/test_price.py").read_text() == FAILING
+        answer = {"schemaVersion": 1, "explanation": "The price was 1.", **changed}
+        texts = {**(FIXED if files is None else files), ".factory/fix.json": json.dumps(answer)}
         for name, text in texts.items():
             (folder / name).parent.mkdir(parents=True, exist_ok=True)
             (folder / name).write_text(text)

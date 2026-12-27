@@ -274,7 +274,8 @@ class FakeAmp:
                     status, answer = 415, {"error": "no", "code": "wrong_content_type"}
                 else:
                     status, answer = amp._answer(self.command, self.path, body)
-                data = (answer if isinstance(answer, str) else json.dumps(answer)).encode()
+                text = answer if isinstance(answer, str) else json.dumps(answer)
+                data = text.encode(errors="surrogateescape")
                 self.send_response(status)
                 self.send_header("Content-Length", str(len(data)))
                 self.end_headers()

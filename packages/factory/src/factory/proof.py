@@ -10,12 +10,14 @@ from dataclasses import dataclass, replace
 
 from factory.amp import Check
 from factory.answer import NoAnswerError, read_answer, schema_text
-from factory.findings import as_text, holds_credential
+from factory.findings import as_text, holds_credential, without_credentials
 from factory.labels import NEEDS_INFO, READY_FOR_HUMAN
 from factory.patch import Change, UnreadablePatchError, matching, read_patch
 
 REPRODUCTION_FILE = ".factory/reproduction.json"
 _SCHEMA = "reproduction.schema.json"
+FIX_FILE = ".factory/fix.json"
+_FIX_SCHEMA = "fix.schema.json"
 # AMP runs the checks on a patch only, so the baseline needs one. No check should mind this file.
 _BASELINE_FILE = ".factory/baseline"
 BASELINE_TASK = f"mkdir -p .factory && echo 'Only the checks matter.' > {_BASELINE_FILE}\n"
@@ -26,6 +28,7 @@ _ALWAYS_PROTECTED = (
     ".github/**",
     ".amp.toml",
     ".microbox.toml",
+    ".gitmodules",
     *(
         f"**/{name}"
         for name in (
@@ -55,6 +58,7 @@ _LONGEST_OUTPUT = 4000
 _LONGEST_PATCH = 20_000
 _MOST_OUTPUTS = 3
 _MOST_FILES = 20
+_CREDENTIAL_ADDED = "The patch adds something that looks like a credential, so it is not shown."
 
 
 @dataclass(frozen=True)
@@ -79,6 +83,12 @@ class Outcome:
     aborted: str = ""
     # None when it did not come to a proof, or none is required.
     proof: Proof | None = None
+    # What the run changed, when that is proven: its patch without the agent's answer, and the name
+    # of the test in it. A byte that is not UTF-8 is there as Python's `surrogateescape` has it.
+    patch: str = ""
+    test: str = ""
+    # The work ends with a proven fix, for which a draft can be opened.
+    is_fixed: bool = False
     # Nothing that another run could change: a person has to take over.
     is_final: bool = False
     # How many findings a review has.
@@ -88,6 +98,10 @@ class Outcome:
 
 def reproduction_schema() -> str:
     return schema_text(_SCHEMA)
+
+
+def fix_schema() -> str:
+    return schema_text(_FIX_SCHEMA)
 
 
 def has_ended(check: Check) -> bool:
@@ -121,7 +135,7 @@ def broken_baseline(checks: Sequence[Check], outputs: Mapping[str, str] | None) 
 
 
 def judge_reproduction(
-    patch: str,
+    patch: bytes,
     checks: Sequence[Check],
     outputs: Mapping[str, str],
     test_paths: Iterable[str],
@@ -132,8 +146,8 @@ def judge_reproduction(
     The checks passed on the start commit: without that, nobody asks.
     """
     try:
-        answer = read_answer(patch, REPRODUCTION_FILE, _SCHEMA)
-        everything = read_patch(patch)
+        answer = read_answer(patch.decode(errors="replace"), REPRODUCTION_FILE, _SCHEMA)
+        everything = read_patch(patch.decode(errors="surrogateescape"))
     except NoAnswerError as error:
         return _unproven("The run did not say what came of it.", as_text(str(error)))
     except UnreadablePatchError as error:
@@ -153,6 +167,8 @@ def judge_reproduction(
     if test is None:
         return _not_reproduced("The bug could not be reproduced.", tried, question)
 
+    if _adds_credential(changes):
+        return _unproven(_CREDENTIAL_ADDED, tried)
     shown = f"**The test**\n\n{_shown_patch(changes)}"
     if not _is_new(test, changes):
         reason = "The patch adds no test with the name that the agent gave."
@@ -182,7 +198,79 @@ def judge_reproduction(
         "passes. Whether it fails for the right reason is for a person to judge.\n\n"
         f"{as_text(test)}"
     )
-    return Outcome("\n\n".join([proven, tried, shown, results]), proof=Proof(True))
+    return Outcome(
+        "\n\n".join([proven, tried, shown, results]),
+        proof=Proof(True),
+        patch=_joined(changes),
+        test=test,
+    )
+
+
+def judge_fix(
+    patch: bytes,
+    checks: Sequence[Check],
+    outputs: Mapping[str, str],
+    test_paths: Iterable[str],
+    protected_paths: Iterable[str],
+) -> Outcome:
+    """What the run of a worker proves that was to fix the bug. It started from the old commit plus
+    the test that fails because of the bug."""
+    try:
+        everything = read_patch(patch.decode(errors="surrogateescape"))
+    except UnreadablePatchError as error:
+        return _not_fixed("The patch of the run cannot be read.", as_text(str(error)))
+    changes = [change for change in everything if change.paths != frozenset({FIX_FILE})]
+    said = f"**What the agent says about it**\n\n{_explanation(patch)}"
+
+    paths = {path for change in changes for path in change.paths}
+    forbidden = [*_ALWAYS_PROTECTED, *protected_paths]
+    for patterns, what in ((test_paths, "tests"), (forbidden, "protected files")):
+        if touched := matching(paths, patterns):
+            outcome = _not_fixed(f"The fix touches {what}.", _listed(touched), said)
+            return replace(outcome, is_final=True)
+    if own := sorted(path for path in paths if path.split("/")[0] == ".factory"):
+        reason = "The fix touches .factory/, which is for the answers of agents only."
+        return _not_fixed(reason, _listed(own), said)
+    if not changes:
+        return _not_fixed("The run changed nothing.", said)
+    if _adds_credential(changes):
+        return _not_fixed(_CREDENTIAL_ADDED, said)
+    shown = f"**The patch**\n\n{_shown_patch(changes)}"
+    if not checks:
+        return _not_fixed("AMP ran no checks on the patch.", said, shown)
+    if wrong := [check for check in checks if check.result != "passed"]:
+        results = _shown_checks(checks, wrong, outputs)
+        return _not_fixed("Not every check passes with the fix.", results, said, shown)
+    # Without the patch: whoever reads this has it next to it, in the pull request.
+    fixed = (
+        "The bug is fixed: every check passes, the new test's among them, and the fix touches "
+        "no test and no protected file. Whether it is a good fix is for people to judge."
+    )
+    text = "\n\n".join([fixed, said, _shown_checks(checks, [], outputs)])
+    return Outcome(text, proof=Proof(True), patch=_joined(changes))
+
+
+def _explanation(patch: bytes) -> str:
+    """The proof does not need it. So a fix without one counts all the same."""
+    try:
+        answer = read_answer(patch.decode(errors="replace"), FIX_FILE, _FIX_SCHEMA)
+    except NoAnswerError as error:
+        return f"Nothing that can be used:\n\n{as_text(without_credentials(str(error)))}"
+    return as_text(without_credentials(answer["explanation"]))
+
+
+def _not_fixed(reason: str, *parts: str) -> Outcome:
+    text = "\n\n".join(["The fix is not proven.", reason, *parts])
+    return Outcome(text, aborted=reason, proof=Proof(False, reason))
+
+
+def _adds_credential(changes: Sequence[Change]) -> bool:
+    """Whether the patch would put one into the repository, where everybody may read it."""
+    return any(holds_credential("\n".join([*c.paths, c.added])) for c in changes)
+
+
+def _joined(changes: Sequence[Change]) -> str:
+    return "".join(change.text for change in changes)
 
 
 def _not_reproduced(reason: str, *parts: str) -> Outcome:
@@ -264,7 +352,9 @@ def _listed(paths: Sequence[str]) -> str:
 
 
 def _shown_patch(changes: Sequence[Change]) -> str:
-    text = "".join(change.text for change in changes)
+    text = _joined(changes)
+    if holds_credential(text):
+        return "It is not shown: around it is something that looks like a credential."
     if len(text) > _LONGEST_PATCH:
         return "It is too long to be shown here. AMP has it as the patch of the run."
     return as_text(text)

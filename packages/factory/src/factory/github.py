@@ -1,9 +1,11 @@
 """What the controller does on GitHub, as a GitHub App (docs/adr/0004-github-app-and-its-key.md).
 
 It reads issues and pull requests, posts comments and reviews that are comments, creates labels
-and changes those of an issue. There is no code that approves or merges.
+and changes those of an issue. It makes commits on new branches of its own and opens drafts of them.
+There is no code that approves or merges, or that changes a branch which is there.
 """
 
+import base64
 import time
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
@@ -13,6 +15,7 @@ from urllib.parse import quote
 
 import jwt
 
+from factory.draft import File, Step
 from factory.service import AnswerTooLargeError, RefusedRequestError, Service, ServiceError
 
 _PAGE = 100
@@ -25,6 +28,9 @@ _RIGHTS: dict[str, _Right] = {
     "issue": (("issues", "write"),),
 }
 _LINKED: _Right = (("issues", "read"), ("pull_requests", "read"))
+_COMMIT: _Right = (("contents", "write"),)
+# It names a branch, which only who may read the contents can see.
+_OPEN: _Right = (("contents", "read"), ("pull_requests", "write"))
 _LISTS = {"pull": "pulls", "issue": "issues"}
 
 _QUERY = """query($owner: String!, $name: String!, $number: Int!) {
@@ -63,23 +69,31 @@ _QUERIES = {
     },
 }
 
-_LINKED_ISSUES = """query($owner: String!, $name: String!, $number: Int!) {
-  repository(owner: $owner, name: $name) {
-    item: pullRequest(number: $number) {
-      body
-      closingIssuesReferences(first: 5) {
-        nodes {
-          number title body createdAt author { __typename login }
+_CHANGES = """number title body createdAt author { __typename login }
           lastEditedAt editor { __typename login }
-          repository { nameWithOwner }
           renamed: timelineItems(last: 1, itemTypes: [RENAMED_TITLE_EVENT]) {
             nodes { ... on RenamedTitleEvent { createdAt actor { __typename login } } }
-          }
-        }
-      }
-    }
-  }
-}"""
+          }"""
+_ISSUE = f"""query($owner: String!, $name: String!, $number: Int!) {{
+  repository(owner: $owner, name: $name) {{
+    item: issue(number: $number) {{
+          {_CHANGES}
+    }}
+  }}
+}}"""
+_LINKED_ISSUES = f"""query($owner: String!, $name: String!, $number: Int!) {{
+  repository(owner: $owner, name: $name) {{
+    item: pullRequest(number: $number) {{
+      body
+      closingIssuesReferences(first: 5) {{
+        nodes {{
+          {_CHANGES}
+          repository {{ nameWithOwner }}
+        }}
+      }}
+    }}
+  }}
+}}"""
 # The branches that the factory opens its pull requests from.
 OWN_BRANCHES = "factory/"
 # What GraphQL calls an error about something that the token has no right to.
@@ -89,6 +103,10 @@ _RENOVATE = "renovate[bot]"
 
 class KeyFileError(Exception):
     """The App's private key cannot be used."""
+
+
+class OtherFilesError(Exception):
+    """A commit would not hold what was proven. Says why, for people."""
 
 
 class TooLargeError(Exception):
@@ -158,7 +176,7 @@ class Subject:
 
 @dataclass(frozen=True)
 class LinkedIssue:
-    """What a pull request says it solves."""
+    """What a pull request says it solves, or is to solve."""
 
     number: int
     title: str
@@ -303,7 +321,7 @@ class GitHub:
             node = self._query(body, headers, partly=True)["repository"]["item"]
             text = node["body"]
             issues = [
-                LinkedIssue(issue["number"], issue["title"], issue["body"], _changes(issue))
+                _linked(issue)
                 for issue in node["closingIssuesReferences"]["nodes"]
                 # GitHub leaves an issue empty that the token has no right to.
                 if issue and issue["repository"]["nameWithOwner"].lower() == pull.repository.lower()
@@ -313,6 +331,16 @@ class GitHub:
                 "GitHub does not say which issues the pull request closes"
             ) from error
         return issues if text == pull.text else None
+
+    def issue(self, repository: str, number: int) -> LinkedIssue:
+        """This issue as it is now."""
+        owner, name = repository.split("/")
+        body = {
+            "query": _ISSUE,
+            "variables": {"owner": owner, "name": name, "number": number},
+        }
+        headers = _headers(self._token(repository, _RIGHTS["issue"]))
+        return _linked(self._query(body, headers)["repository"]["item"])
 
     def file(self, repository: str, name: str, branch: str) -> str | None:
         """This file on this branch, or None when there is none."""
@@ -425,6 +453,66 @@ class GitHub:
     def create_label(self, repository: str, name: str, color: str, description: str) -> None:
         label = {"name": name, "color": color, "description": description}
         self._ask(repository, "POST", f"/repos/{repository}/labels", _RIGHTS["issue"], body=label)
+
+    # --- The draft of a fix ---------------------------------------------------------------------
+
+    def branch(self, repository: str, name: str) -> tuple[str, str] | None:
+        """The newest commit of this branch and the id of all its files, or None when there is no
+        such branch."""
+        try:
+            found = self._ask_json(
+                repository, "GET", f"/repos/{repository}/git/ref/heads/{name}", _FETCH
+            )
+        except RefusedRequestError as error:
+            if error.status == 404:
+                return None
+            raise
+        commit = found["object"]["sha"]
+        path = f"/repos/{repository}/git/commits/{commit}"
+        return commit, self._ask_json(repository, "GET", path, _FETCH)["tree"]["sha"]
+
+    def commit(self, repository: str, parent: str, files: str, message: str, step: Step) -> str:
+        """A new commit on `parent`, whose files have the id `files`. No branch has it yet.
+
+        It names no author: only then does GitHub sign it."""
+        changes = [self._entry(repository, file) for file in step.files]
+        tree = {"base_tree": files, "tree": changes}
+        made = self._post(repository, "git/trees", _COMMIT, tree)["sha"]
+        if made != step.tree:
+            raise OtherFilesError("GitHub made other files of the patches than those proven")
+        commit = {"message": message, "tree": made, "parents": [parent]}
+        return self._post(repository, "git/commits", _COMMIT, commit)["sha"]
+
+    def _entry(self, repository: str, file: File) -> dict[str, Any]:
+        sha = None
+        if file.content is not None:
+            blob = {"content": base64.b64encode(file.content).decode(), "encoding": "base64"}
+            sha = self._post(repository, "git/blobs", _COMMIT, blob)["sha"]
+        return {"path": file.path, "mode": file.mode, "type": "blob", "sha": sha}
+
+    def create_branch(self, repository: str, name: str, commit: str) -> None:
+        branch = {"ref": f"refs/heads/{name}", "sha": commit}
+        self._post(repository, "git/refs", _COMMIT, branch)
+
+    def own_pull(self, repository: str, branch: str) -> int | None:
+        """The pull request that this App opened from this branch, open or not."""
+        head = quote(f"{repository.split('/')[0]}:{branch}", safe="")
+        path = f"/repos/{repository}/pulls?state=all&head={head}&"
+        pulls = self._pages(repository, path, _RIGHTS["pull"])
+        return next((pull["number"] for pull in pulls if self._is_by_app(pull)), None)
+
+    def open_draft(self, repository: str, branch: str, title: str, text: str) -> int:
+        """Of this branch into the default one. Its number."""
+        base = self._ask_json(repository, "GET", f"/repos/{repository}", _FETCH)["default_branch"]
+        pull = {"title": title, "head": branch, "base": base, "body": text, "draft": True}
+        return self._post(repository, "pulls", _OPEN, pull)["number"]
+
+    def _post(self, repository: str, what: str, right: _Right, body: Any) -> Any:
+        headers = _headers(self._token(repository, right))
+        path = f"/repos/{repository}/{what}"
+        return self._service.ask_json("POST", path, body=body, headers=headers)
+
+    # --------------------------------------------------------------------------------------------
 
     def _query(
         self, body: dict[str, Any], headers: Mapping[str, str], *, partly: bool = False
@@ -564,6 +652,10 @@ def _is_own_draft_in_list(pull: dict[str, Any], own: str) -> bool:
         branch=head["ref"],
         by_app=_app(pull["user"], "type") == own,
     )
+
+
+def _linked(issue: dict[str, Any]) -> LinkedIssue:
+    return LinkedIssue(issue["number"], issue["title"], issue["body"], _changes(issue))
 
 
 def _changes(issue: dict[str, Any]) -> tuple[tuple[str, str | None], ...]:

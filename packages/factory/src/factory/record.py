@@ -163,6 +163,13 @@ class Records:
                 }
                 record["reviews"] = [own, *others]
 
+    def drafted(self, item: WorkItem, number: int, commit: str) -> None:
+        """The factory opened a draft with the fix. It is followed to its end from now on."""
+        with self._change(item) as record:
+            if record["pullRequest"] is None:
+                pull = {"number": number, "openedWith": commit, "closedAt": None, "merge": None}
+                record["pullRequest"] = pull
+
     def judged(self, item: WorkItem, assignment: Assignment, proof: Proof) -> None:
         """What the stage in work had to prove, and whether it did."""
         entry = {

@@ -16,6 +16,14 @@ _REF = "refs/amp/base"
 _CONFIGS = (b".amp.toml", b".microbox.toml")
 
 
+class RefusedByGitError(ServiceError):
+    """git ran, and ended with an error."""
+
+
+class UnusablePatchError(Exception):
+    """The patch of a run cannot be built upon. Says why, for people."""
+
+
 @dataclass(frozen=True)
 class Bundle:
     file: Path
@@ -24,9 +32,11 @@ class Bundle:
 
 
 def bundle_commit(
-    url: str, token: str | None, commit: str, folder: Path, *, configs: bool
+    url: str, token: str | None, commit: str, folder: Path, *, configs: bool, patch: str = ""
 ) -> Bundle:
     """The commit without its history, in a file in `folder`.
+
+    With a `patch`, it is a commit that has these changes as well. Raises `UnusablePatchError`.
 
     Without `configs`, a commit that has files that configure a run in AMP is replaced by one with
     all others. So nothing of a commit that its author chose runs in the box before the agent does.
@@ -35,14 +45,40 @@ def bundle_commit(
     that neither the arguments nor the bundle hold it.
     """
     bundle = folder / "start.bundle"
-    git(folder, "init", "--quiet", "--bare", "repository")
-    repository = folder / "repository"
-    git(repository, "fetch", "--quiet", "--no-tags", "--depth=1", url, commit, token=token)
+    repository = fetched(url, token, commit, folder)
+    if patch:
+        message = f"The files of {commit} with the test that reproduces the bug"
+        commit = _commit(repository, tree_with(repository, commit, patch), message)
     if not configs:
         commit = _without_configs(repository, commit)
     git(repository, "update-ref", _REF, commit)
     git(repository, "bundle", "create", "--quiet", str(bundle), _REF)
     return Bundle(bundle, commit)
+
+
+def fetched(url: str, token: str | None, commit: str, folder: Path) -> Path:
+    """A repository in `folder` that has this commit alone."""
+    git(folder, "init", "--quiet", "--bare", "repository")
+    repository = folder / "repository"
+    git(repository, "fetch", "--quiet", "--no-tags", "--depth=1", url, commit, token=token)
+    return repository
+
+
+def tree_with(repository: Path, start: str, patch: str) -> str:
+    """The id of the files of `start`, a commit or a tree, with this patch. It has every byte that
+    is not UTF-8 as Python's `surrogateescape` has it. Nothing is written but git's own files."""
+    git(repository, "read-tree", start)
+    try:
+        # What a line ends with is the business of the target repository.
+        changes = patch.encode(errors="surrogateescape")
+        git(repository, "apply", "--cached", "--whitespace=nowarn", "-", stdin=changes)
+    except RefusedByGitError as error:
+        raise UnusablePatchError(f"its patch does not fit: {error}") from error
+    return git(repository, "write-tree").decode().strip()
+
+
+def _commit(repository: Path, tree: str, message: str) -> str:
+    return git(repository, "commit-tree", tree, "-m", message).decode().strip()
 
 
 def _without_configs(repository: Path, commit: str) -> str:
@@ -53,7 +89,7 @@ def _without_configs(repository: Path, commit: str) -> str:
         return commit
     tree = git(repository, "mktree", "-z", stdin=b"\0".join(kept)).decode().strip()
     message = f"The files of {commit} without what configures a run in AMP"
-    return git(repository, "commit-tree", tree, "-m", message).decode().strip()
+    return _commit(repository, tree, message)
 
 
 def git(
@@ -94,5 +130,5 @@ def git(
         raise ServiceError(f"git {arguments[0]} did not work: {type(error).__name__}") from error
     if done.returncode != 0:
         said = done.stderr.decode(errors="replace").strip()
-        raise ServiceError(f"git {arguments[0]} did not work: {said}")
+        raise RefusedByGitError(f"git {arguments[0]} did not work: {said}")
     return done.stdout
