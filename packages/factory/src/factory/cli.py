@@ -5,6 +5,7 @@ import signal
 import sys
 from collections.abc import Callable
 from pathlib import Path
+from types import FrameType
 from urllib.parse import urlsplit
 
 from factory.amp import Amp
@@ -22,6 +23,9 @@ from factory.state import State, StateError, StopMark
 
 # In the state directory.
 _RECORDS = "records"
+_INTERRUPTS = (signal.SIGTERM, signal.SIGINT, signal.SIGALRM)
+# Cleaning up is rarely this slow. When it is, it can leave a scratch folder behind.
+_INTERRUPT_AGAIN_SECONDS = 1.0
 
 
 def main(arguments: list[str] | None = None) -> int:
@@ -203,13 +207,25 @@ def _run(options: argparse.Namespace) -> int:
     amp = Amp(options.amp_url)
     records = Records(options.state_dir / _RECORDS)
     controller = Controller(plans, allowed, state, records, github, options.github_url, amp, _say)
-    # Raises KeyboardInterrupt, as Ctrl-C does: it also ends a request that nobody answers.
-    signal.signal(signal.SIGTERM, signal.default_int_handler)
     try:
+        for number in _INTERRUPTS:
+            signal.signal(number, _interrupt)
         controller.work(options.poll_seconds)
     except KeyboardInterrupt:
+        for number in _INTERRUPTS:
+            signal.signal(number, signal.SIG_IGN)
         _say("stopped")
     return 0
+
+
+def _interrupt(_number: int, _frame: FrameType | None) -> None:
+    """Ends the work wherever it is, also a request that nobody answers.
+
+    Python drops an exception that is raised in a destructor, and its standard library loses one in
+    other places. So the alarm raises it again until it has come through.
+    """
+    signal.setitimer(signal.ITIMER_REAL, _INTERRUPT_AGAIN_SECONDS)
+    raise KeyboardInterrupt
 
 
 def _stop(options: argparse.Namespace) -> int:
