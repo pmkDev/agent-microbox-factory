@@ -671,21 +671,33 @@ def test_a_branch_that_github_shows_as_it_was_is_moved_to_the_same_commit(
     assert not the_draft(github).draft
 
 
+@pytest.mark.parametrize(
+    ("name", "status", "said"),
+    [
+        ("mock", 200, "answers with the mock model"),
+        ("anthropic", 503, "AMP answered 503"),
+        ("anthropic", 404, "AMP answered 404"),
+    ],
+)
 def test_the_time_to_wait_does_not_count_while_no_reviewer_could_work(
-    github: FakeGitHub, amp: FakeAmp, start: Start, factory: Path
+    name: str,
+    status: int,
+    said: str,
+    github: FakeGitHub,
+    amp: FakeAmp,
+    start: Start,
+    factory: Path,
 ) -> None:
-    def mocks(_: Pull) -> None:
-        amp.upstream = {"name": "mock", "leaving": None}
+    def fails(_: Pull) -> None:
+        amp.upstream, amp.upstream_status = {"name": name, "leaving": None}, status
 
-    when_drafted(github, mocks)
+    when_drafted(github, fails)
     issue = github.open_issue(*RELEASE)
     with start(factory, "--max-review-hours", "0.0003") as controller:
-        controller.wait_until(
-            lambda: "waits: AMP answers with the mock model" in controller.output()
-        )
+        controller.wait_until(lambda: said in controller.output())
         looks_again(github, controller, 20)
         assert issue.labels == ["bug", "in-progress"]
-        amp.upstream = {"name": "anthropic", "leaving": None}
+        amp.upstream, amp.upstream_status = {"name": "anthropic", "leaving": None}, 200
         controller.wait_until(lambda: has_ended(issue))
     assert "Nobody reviewed" in issue.said()[0]
 
@@ -715,3 +727,42 @@ def test_the_time_to_wait_begins_anew_after_a_stop(
         looks_again(github, controller, 5)
         assert issue.labels == ["bug", "in-progress"]
         controller.wait_until(lambda: has_ended(issue))
+
+
+def test_a_restart_before_the_branch_is_moved_makes_no_other_commit(
+    github: FakeGitHub, amp: FakeAmp, start: Start, factory: Path
+) -> None:
+    amp.agent = in_turn(attempts(), fixes(), fixes(REWORKED))
+    fails, asked = [True], list[str]()
+
+    def meanwhile(request: Request) -> int | None:
+        if "/reviews?" in request.path and not github.reviews():
+            github.review_by_app(the_draft(github), "Do better.")
+        if request.method == "PATCH":
+            asked.append(json.loads(request.body)["sha"])
+            return 502 if fails[0] else None
+        return None
+
+    github.trouble = meanwhile
+    github.open_issue(*RELEASE)
+    with start(factory) as controller:
+        controller.wait_until(lambda: asked)
+    fails[0] = False
+    with start(factory) as controller:
+        controller.wait_until(lambda: the_draft(github).said())
+    made = [r for r in github.requests if r.method == "POST" and r.path.endswith("/git/commits")]
+    assert len(made) == 3
+    assert set(asked) == {the_draft(github).head}
+
+
+def test_a_refusal_that_may_pass_is_not_waited_for_without_end(
+    github: FakeGitHub, start: Start, factory: Path
+) -> None:
+    def meanwhile(request: Request) -> int | None:
+        if "/reviews?" in request.path and not github.reviews():
+            github.review_by_app(the_draft(github))
+        return 502 if is_mark(request) else None
+
+    github.trouble = meanwhile
+    _, said = work(github, start, factory, "--max-review-hours", "0.0003")
+    assert "the draft cannot be marked as ready" in said

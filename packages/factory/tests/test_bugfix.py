@@ -53,7 +53,7 @@ def test_both_factories_of_this_repository_bring_a_bug_to_a_pull_request_that_is
     amp.agent = in_turn(attempts(), fixes(), leaves(FINDING), fixes(REWORKED), leaves())
     issue = github.open_issue("bug", "ready-for-agent")
     with start((bugfix, for_the_shop("review", tmp_path))) as controller:
-        controller.wait_until(lambda: "ready-for-human" in issue.labels)
+        controller.wait_until(lambda: issue.said() and "in-progress" not in issue.labels)
     (pull,) = github.pulls.values()
     assert not pull.draft
     assert issue.labels == ["bug", "ready-for-human"]
@@ -87,9 +87,9 @@ def test_the_paths_fit_the_files_of_the_platform() -> None:
     plan = load_plan(SHIPPED / "bugfix")
     tests = [
         "packages/amp-corpus/tests/test_job_radar.py",
-        "packages/amp-sandbox/tests/fixtures/one.json",
-        "crates/key-proxy/tests/proxy.rs",
-        "workers/sandbox/test/run.test.ts",
+        "packages/amp-corpus/tests/fixtures/job-radar-snapshot.json",
+        "crates/key-proxy/tests/support/mod.rs",
+        "workers/sandbox/test/events.test.ts",
     ]
     protected = [
         "conftest.py",

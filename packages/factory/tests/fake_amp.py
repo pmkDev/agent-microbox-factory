@@ -63,6 +63,7 @@ class FakeAmp:
     # A test puts in here the status and code that the start of a run is refused with.
     refusal: tuple[int, str] | None = None
     # What answers the model calls, as `GET /v1/upstream` says.
+    upstream_status: int = 200
     upstream: dict[str, Any] = field(default_factory=lambda: {"name": "anthropic", "leaving": None})
     # The largest bundle it takes.
     largest: int = 100 * 1024 * 1024
@@ -119,7 +120,7 @@ class FakeAmp:
                 return 422, {"error": "not a bundle of one commit", "code": "invalid_repository"}
             return 200, {"repository_id": match[1], "base_commit": header[1].decode()}
         if (method, path) == ("GET", "/v1/upstream"):
-            return 200, self.upstream
+            return self.upstream_status, self.upstream
         if match := re.fullmatch(r"POST /v1/runs/([\w-]+)/stop", f"{method} {path}"):
             run = self.runs.get(match[1])
             if run is None:

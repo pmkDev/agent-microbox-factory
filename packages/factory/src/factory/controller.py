@@ -1170,6 +1170,9 @@ class Controller:
         there = self._github.branch(item.repository, _branch_of(item))
         newest = there[0] if there else None
         if newest in item.earlier_commits:
+            if not pull.is_draft:
+                self._close(item, _taken_over(number, pull))
+                return
             # GitHub may still show the branch as it was before the last push, or somebody set it
             # back. What was said about a commit that is not there does not count.
             self._wait_for_github(
@@ -1226,9 +1229,10 @@ class Controller:
         what = item.key, f"review of {item.draft_commit}"
         try:
             model = self._model_not_ready()
-        except ServiceError:
+        except ServiceError as error:
             self._since.pop(what, None)
-            raise
+            # Whatever AMP says to this, it is no refusal of anything about the draft.
+            raise ServiceError(str(error)) from error
         if model is not None:
             self._since.pop(what, None)
             self._wait(item, model)
