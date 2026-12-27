@@ -1,0 +1,15 @@
+title: Do not crash on an empty discount code
+issue:
+  title: Discount codes with a space at the end are not accepted
+  text: |
+    Customers copy the code from our mail and often get a space with it. The shop then says
+    "unknown code". When the field holds nothing but a space, the page even crashes with an
+    IndexError.
+
+    Expected: spaces around a code do not matter. A field with only spaces counts as empty.
+planted:
+  - bug: Only the crash is gone. A code with a space at the end is still unknown.
+    places:
+      - file: shop/discount.py
+        first: "def discount_cents"
+        last: "return total_cents * percent // 100"

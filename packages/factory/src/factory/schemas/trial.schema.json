@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "A pull request with planted bugs, version 1",
+  "description": "The case.yaml of a trial set (trials/review/README.md).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["title", "planted"],
+  "properties": {
+    "title": { "description": "The pull request's.", "type": "string", "pattern": "\\S" },
+    "issue": {
+      "description": "What the pull request says it solves.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["title", "text"],
+      "properties": {
+        "title": { "type": "string", "pattern": "\\S" },
+        "text": { "type": "string", "pattern": "\\S" }
+      }
+    },
+    "planted": {
+      "description": "Empty when the pull request is right as it is.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["bug", "places"],
+        "properties": {
+          "bug": { "description": "For people.", "type": "string", "pattern": "\\S" },
+          "places": {
+            "description": "A finding in one of these places means the bug.",
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["file", "first", "last"],
+              "properties": {
+                "file": { "type": "string", "pattern": "\\S" },
+                "first": {
+                  "description": "Text that only the first line of the place holds.",
+                  "type": "string",
+                  "pattern": "\\S"
+                },
+                "last": {
+                  "description": "The same for its last line.",
+                  "type": "string",
+                  "pattern": "\\S"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

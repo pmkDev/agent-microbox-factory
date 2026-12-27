@@ -219,6 +219,11 @@ def test_another_code_host_is_refused_by_name(bugfix: Path) -> None:
             "{provider: github, event: pull_request_opened, filter: {base_branches: [main]}}",
             "triggers.0.filter.base_branches: unknown key",
         ),
+        (
+            "{provider: github, event: pull_request_opened, filter: {labels: {all: [bug]}}}",
+            "triggers.0.filter.labels: is not looked at: this starts work on the factory's own "
+            "drafts only",
+        ),
     ],
 )
 def test_an_unsupported_trigger_is_refused_by_name(bugfix: Path, trigger: str, reason: str) -> None:

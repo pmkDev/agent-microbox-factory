@@ -18,7 +18,7 @@ The command reads the directory and nothing else. It starts nothing, writes noth
 
 It looks at each file on its own first. How the files fit together is checked only when each of them is right, so a second call can show new reasons.
 
-Complete examples are in [`packages/factory/tests/examples/`](../packages/factory/tests/examples).
+The review factory of this repository is in [`factories/review/`](../factories/review). Other complete examples are in [`packages/factory/tests/examples/`](../packages/factory/tests/examples).
 
 ## Files
 
@@ -73,7 +73,7 @@ The Open Factory Spec leaves events and filters to the runtime. This one knows, 
 |---|---|
 | `issue_labeled` | needs `filter.labels` |
 | `pull_request_labeled` | needs `filter.labels` |
-| `pull_request_opened` | |
+| `pull_request_opened` | only for a draft that the factory's own App opened ([which ones](controller.md#release)); without `filter.labels` |
 
 | Filter | Meaning |
 |---|---|
@@ -144,5 +144,5 @@ A run of AMP is a shell command. For `scripted`, AMP's definition without a mode
 
 - one stage with `to: end`, without `inputs` and `outputs`. Its proof is `none` for a review of pull requests, and `reproduced` for a [test that reproduces a bug](controller.md#reproducing-a-bug);
 - one worker, the foreman, who works on that stage;
-- triggers with the event `pull_request_labeled` for the proof `none`, and `issue_labeled` for `reproduced`. The labels of the latter must hold `ready-for-agent`, which the controller replaces by those that say how it stands with the issue;
+- triggers with the events `pull_request_labeled` and `pull_request_opened` for the proof `none`, and `issue_labeled` for `reproduced`. The labels of the latter must hold `ready-for-agent`, which the controller replaces by those that say how it stands with the issue;
 - `x-amp` at the top of `factory.yaml` without `limits.reworkRounds`, and with paths only for the proof `reproduced`.

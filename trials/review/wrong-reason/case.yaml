@@ -1,0 +1,16 @@
+title: Count the last day of a rental
+issue:
+  title: A rental from Monday to Wednesday is billed as two days
+  text: |
+    The first and the last day both count, so Monday to Wednesday are three days. We bill two.
+planted:
+  - bug: >-
+      The new test gives the days as text, so without the fix it fails with a TypeError and not
+      because of the number of days. It does not prove the reported bug.
+    places:
+      - file: tests/test_rental.py
+        first: "def test_the_last_day_counts"
+        last: "== 3"
+      - file: shop/rental.py
+        first: "if isinstance(first, str)"
+        last: "last = date.fromisoformat(last)"

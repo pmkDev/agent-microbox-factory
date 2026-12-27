@@ -3,7 +3,11 @@
 The label is the release. It counts when an account with write access set it, and it covers what
 could be seen then. So an issue must not have been edited since. A branch in the target repository
 only changes by the hands of people with write access, so there the label also covers later commits.
-Everybody else's pull request is released at one commit, with its title and its base.
+Everybody else's pull request is released at one commit, with its title, its base and its
+text, which names the issues that it closes.
+
+One thing needs no label: a draft that this App itself opened, because a person has released the
+issue behind it.
 """
 
 from collections.abc import Callable, MutableMapping
@@ -25,6 +29,14 @@ class NoRelease:
 
     id: str
     reason: str
+
+
+def release_of_draft(subject: Subject) -> Release | None:
+    """The release of a draft of this App, or None when it is none, or none any more."""
+    draft = subject.own_draft
+    if draft is None or subject.state != "OPEN":
+        return None
+    return Release(f"draft {draft.id}", draft.by, draft.at)
 
 
 def release_of(
@@ -56,7 +68,9 @@ def release_of(
             return NoRelease(release.id, "The issue was edited after its release.")
     elif subject.from_fork:
         if subject.edited_at is not None and subject.edited_at >= release.at:
-            return NoRelease(release.id, "Its title or its base was changed after its release.")
+            return NoRelease(
+                release.id, "Its title, its text or its base was changed after its release."
+            )
         # Nothing else on GitHub tells when a commit arrived: its own dates are its author's.
         if release.id not in released_commits and subject.updated_at <= release.at:
             released_commits[release.id] = subject.commit

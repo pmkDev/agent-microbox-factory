@@ -1,0 +1,16 @@
+title: Read all pages of the order list
+issue:
+  title: The export stops after the first page of orders
+  text: |
+    Customers with many orders get an export with 50 of them. The order service answers with
+    50 orders a page and the export reads only the first one.
+
+    Expected: the export has every order.
+planted:
+  - bug: >-
+      The number of pages is rounded down, so the last page is missing unless it is full. Of 120
+      orders 20 are lost.
+    places:
+      - file: shop/export.py
+        first: "def all_orders"
+        last: "return [row for number"

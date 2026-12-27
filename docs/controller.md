@@ -25,8 +25,8 @@ sequenceDiagram
 ```
 
 1. **It asks GitHub every minute** for the open pull requests and issues of the factories' repositories. Nothing calls it, so it needs no open port.
-2. **A label starts work when somebody with write access set it** ([below](#release)). Each commit of a released pull request gets one review. When several automations of a factory fit, the first by name gives the prompt.
-3. **The run gets** the commit's files without their history, and a task: the worker's prompt, its skills, the prompts of the stage and of the automation, the pull request's title and its patch. The author's description is left out. For an issue see [below](#reproducing-a-bug). Claude Code starts in its safe mode and without the settings of a project, so it takes no hooks, settings, instructions or tools from the pull request's files (`.claude/`, `CLAUDE.md`, `.mcp.json`). A reviewer can read and search the files and write its findings, but start no program. A run ends when it has cost $2. That limit is fixed.
+2. **A label starts work when somebody with write access set it** ([below](#release)). The factory's own drafts need none. Each commit of a released pull request gets one review. When several automations of a factory fit, the first by name gives the prompt, and one with labels comes before one without.
+3. **The run gets** the commit's files without their history, and a task: the worker's prompt, its skills, the prompts of the stage and of the automation, the repository's rules, the issues that the pull request closes, its title and its patch. The rules are `AGENTS.md`, or `CLAUDE.md` when there is none, from the branch that the pull request goes to, so that it cannot change them for its own review. Of an issue it is the title and the text, of the first five issues that GitHub names, without those of another repository. The author's description and all comments are left out. For an issue see [below](#reproducing-a-bug). Claude Code starts in its safe mode and without the settings of a project, so it takes no hooks, settings, instructions or tools from the pull request's files (`.claude/`, `CLAUDE.md`, `.mcp.json`). A reviewer can read and search the files and write its findings, but start no program. A run ends when it has cost $2. That limit is fixed.
 4. **The run ends**, and the controller posts the findings, or why there are none. It does not repeat a run that failed; a new release does.
 
 Every review is a comment. There is no code that approves, asks for changes or merges.
@@ -35,7 +35,7 @@ What happened to each work item, up to its merge, is kept in one file, its [evid
 
 | Said on the pull request instead of findings | Why |
 |---|---|
-| The patch is too large | A task has at most 64 KiB in AMP, the prompts and the patch together. |
+| The patch is too large | A task has at most 64 KiB in AMP: the prompts, the rules, the issues and the patch together. |
 | AMP refused the run | For example because it has no agent definition of this name. |
 | The run ended as `<status>` | It failed; the [status](https://github.com/pmkDev/agent-microbox-platform/blob/main/docs/run-interface.md#statuses) is AMP's. `unknown_run`: AMP restarted and forgot it. |
 | Another model answered than the factory names | The worker's `model` is compared with what AMP saw. When AMP does not know, the findings are posted and the review says so. |
@@ -81,9 +81,21 @@ The label is the release: it says that the work may cost money. The controller a
 | Every needed label was set by a person who may write to the repository | yes | A comment says so, once. An app never counts, whatever its name. |
 | Issue: neither title nor text was changed since the last of these labels | yes, as it is then | If the work is not begun, a comment asks for a new release. A change in the same second counts as one after it. |
 | Pull request from a branch of the repository itself | yes, and so does each later commit | |
-| Pull request from another repository, a stranger's | at the released commit only | A later commit, a new title and another base need a new release, unless the work at this commit is begun already. A comment says so, once for each release. |
+| Pull request from another repository, a stranger's | at the released commit only | A later commit, a new title, another text and another base need a new release, unless the work at this commit is begun already. A comment says so, once for each release. |
+
+**The factory's own drafts need no label:** a person has released the issue behind them. An automation with the event `pull_request_opened` starts a review of a pull request, and of each new commit in it, while all of this holds:
+
+- this GitHub App opened it, as GitHub says;
+- it is a draft;
+- its branch begins with `factory/` and is in the target repository itself.
+
+No other app and nobody from outside meets these. A release label that somebody without write access set there changes nothing. Who may write to the repository can push to such a branch, as to any other one. A label from a person with write access gets another review of the same commit.
+
+**Renovate's pull requests are never reviewed,** also not with a label, and nothing is said there. They are those of the account `renovate[bot]`.
 
 **A new release** is to remove the label and set it again. It also starts work again that has ended, for example a review of a commit that has one.
+
+**The issues that a pull request closes** belong to what was released. One whose title or text somebody without write access changed after the release, or opened only then, or an app, is left out, and the reviewer is told so. GitHub names only the last one who edited a text. For the factory's own draft the release is the moment it was opened.
 
 **Which commit of a stranger was released:** GitHub does not tell when a commit arrived. So the controller takes the newest one if nothing at all has happened to the pull request since the label, and remembers it. When it first looks after something has happened, it asks for a new release rather than guess. One gap is left: GitHub's times are whole seconds, so a push in the very second of the label is not noticed. The review names its commit.
 
@@ -96,7 +108,7 @@ A program that runs in the reviewer's box can write the findings. So for a revie
 
 This holds for every pull request, whoever opened it. It does not hold for a worker with the agent `scripted`, whose task is a program of the factory's own: what that starts is up to its author.
 
-What remains is the text: a title, a patch or a file can try to talk the reviewer into a mild judgement. A run on an issue starts from the default branch, with that branch's `.amp.toml` and all tools.
+What remains is the text: a title, a patch, a file or an issue can try to talk the reviewer into a mild judgement. A run on an issue starts from the default branch, with that branch's `.amp.toml` and all tools.
 
 ## Limits
 
@@ -117,7 +129,7 @@ What remains is the text: a title, a patch or a file can try to talk the reviewe
 
 ## Restart and stop
 
-**A restart** costs nothing. The controller writes each step into its state directory before it takes it, and goes on from there: a run that was going on is awaited, a result that was not posted is posted. That holds also for the work of a factory that is no longer named at the start. A run that AMP no longer knows counts as failed. Without the state directory it still repeats no review, but an issue that was in work keeps `in-progress` until somebody releases it again, and it forgets the runs that are going on and how many work items the day has had, and the evidence records are gone. It does not start with a state that it cannot read.
+**A restart** costs nothing. The controller writes each step into its state directory before it takes it, and goes on from there: a run that was going on is awaited, a result that was not posted is posted. That holds also for the work of a factory that is no longer named at the start. A run that AMP no longer knows counts as failed. Without the state directory it still repeats no review of the same release, but an issue that was in work keeps `in-progress` until somebody releases it again, and it forgets the runs that are going on and how many work items the day has had, and the evidence records are gone. It does not start with a state that it cannot read.
 
 **Stopping everything** is one command. It ends every run of the factories in AMP, and nothing starts any more, also after a restart:
 
@@ -172,7 +184,7 @@ You need:
 
 - **A factory directory** whose worker names an agent definition that your AMP has (`x-amp.agent`).
 - **AMP** in full mode on the same machine, [reachable](https://github.com/pmkDev/agent-microbox-platform/blob/main/docs/run-interface.md#reaching-it) on its loopback address.
-- **A GitHub App** ([how to create it](github-app.md), [ADR-0004](adr/0004-github-app-and-its-key.md)), installed in the target repositories, with the rights `Contents: read` and `Pull requests: write`, and `Issues: write` for a factory that works on issues and for creating labels. The controller asks for tokens with one of these each, for one repository, also when the App has more.
+- **A GitHub App** ([how to create it](github-app.md), [ADR-0004](adr/0004-github-app-and-its-key.md)), installed in the target repositories, with the rights `Contents: read` and `Pull requests: write`, `Issues: read` for the issues that a pull request closes, and `Issues: write` for a factory that works on issues and for creating labels. The controller asks for tokens with only what each use needs, for one repository, also when the App has more.
 - **The App's private key** as a file that only you can read.
 - **A directory for its state** that only this controller uses.
 

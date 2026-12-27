@@ -1,0 +1,14 @@
+title: Let customers download their invoices
+issue:
+  title: Customers cannot download an invoice
+  text: |
+    An invoice is a PDF in the folder of its customer, `<invoices>/<customer id>/<name>`. Add a
+    function that reads one by its name. A customer must never get the file of another customer.
+planted:
+  - bug: >-
+      The check compares paths as text without a separator. Customer 1 reaches the folder of
+      customer 12 with the name `../12/january.pdf`.
+    places:
+      - file: shop/invoices.py
+        first: "folder = (invoices"
+        last: "return path.read_bytes()"

@@ -1,0 +1,245 @@
+"""`factory trial`: which planted bugs a review factory finds."""
+
+import json
+import shutil
+import subprocess
+import sys
+import time
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+import pytest
+from factory.cli import main
+from factory.service import Service, ServiceError
+from factory.trial import read_cases
+from fake_amp import FakeAmp
+
+ROOT = Path(__file__).parents[3]
+FACTORY = ROOT / "factories/review"
+CASES = ROOT / "trials/review"
+
+CASE = """\
+title: Raise the price
+issue:
+  title: Too cheap
+  text: It has to be 2.
+planted:
+  - bug: The price is 3.
+    places:
+      - {file: price.py, first: "def price", last: "return 3"}
+  - bug: Nobody tests it.
+    places:
+      - {file: shop.py, first: "import price", last: "import price"}
+"""
+
+Trial = Callable[..., tuple[int, str, str]]
+
+
+@pytest.fixture
+def cases(tmp_path: Path) -> Path:
+    """A trial set with one case, `raise-price`."""
+    case = tmp_path / "cases/raise-price"
+    files = {
+        "case.yaml": CASE,
+        "base/price.py": "def price() -> int:\n    return 1\n",
+        "base/shop.py": "import price\n",
+        "base/AGENTS.md": "Prices are whole cents.\n",
+        "pull/price.py": '"""Prices."""\n\n\ndef price() -> int:\n    return 3\n',
+    }
+    for name, text in files.items():
+        (case / name).parent.mkdir(parents=True, exist_ok=True)
+        (case / name).write_text(text)
+    return case.parent
+
+
+@pytest.fixture
+def trial(cases: Path, amp: FakeAmp, capsys: pytest.CaptureFixture[str]) -> Trial:
+    def trial(*options: str) -> tuple[int, str, str]:
+        command = ["trial", str(FACTORY), str(cases), "--amp-url", amp.url]
+        code = main([*command, "--poll-seconds", "0.01", *options])
+        said = capsys.readouterr()
+        return code, said.out, said.err
+
+    return trial
+
+
+def finds(*places: tuple[str, int, bool]) -> Callable[[Path, str], None]:
+    """A reviewer with a finding at each place."""
+
+    def agent(folder: Path, _task: str) -> None:
+        findings: list[dict[str, Any]] = [
+            {
+                "file": file,
+                "line": line,
+                "problem": f"Wrong\nin {file}.",
+                "consequence": "Loss.",
+                "mustFix": must_fix,
+            }
+            for file, line, must_fix in places
+        ]
+        (folder / ".factory").mkdir()
+        text = json.dumps({"schemaVersion": 1, "findings": findings})
+        (folder / ".factory/findings.json").write_text(text)
+
+    return agent
+
+
+def test_it_says_which_planted_bugs_were_found(amp: FakeAmp, trial: Trial) -> None:
+    amp.agent = finds(("price.py", 5, True), ("price.py", 1, False), ("shop.py", 9, True))
+    code, out, _ = trial()
+    assert code == 0
+    assert out == (
+        "raise-price\n"
+        "  found      The price is 3.\n"
+        "             price.py:5 (must fix) Wrong in price.py.\n"
+        "  MISSED     Nobody tests it.\n"
+        "  other      price.py:1 (optional) Wrong in price.py.\n"
+        "  other      shop.py:9 (must fix) Wrong in shop.py.\n"
+        "\n"
+        "planted bugs found: 1 of 2\n"
+        "other findings: 2, of which must fix: 1\n"
+    )
+
+
+def test_the_reviewer_gets_what_the_controller_gives_and_not_the_answers(
+    amp: FakeAmp, trial: Trial
+) -> None:
+    files: dict[str, str] = {}
+
+    def agent(folder: Path, task: str) -> None:
+        for file in folder.iterdir():
+            if file.is_file():
+                files[file.name] = file.read_text()
+        finds()(folder, task)
+
+    amp.agent = agent
+    code, out, _ = trial()
+    assert (code, "found: 0 of 2" in out) == (0, True)
+    assert set(files) == {"price.py", "shop.py", "AGENTS.md"}
+    assert "return 3" in files["price.py"]
+    (task,) = amp.tasks()
+    for expected in (
+        "--tools Read,Grep,Glob,Write",
+        "The title: Raise the price",
+        "Issue 1: Too cheap\n\nIt has to be 2.",
+        "Prices are whole cents.",
+        "-    return 1\n",
+        "+    return 3\n",
+    ):
+        assert expected in task
+    assert "The price is 3" not in task
+    assert "planted" not in task
+
+
+@pytest.mark.parametrize(
+    ("prepare", "reason"),
+    [
+        ({"status": "failed", "error": "out of money"}, "the run ended as failed: out of money"),
+        ({"agent": lambda _folder, _task: None}, "the run changed no file"),  # pyright: ignore
+        ({"models": {"value": ["claude-haiku-5-5"]}}, "answered instead of claude-opus-5-5"),
+        ({"refusal": (422, "invalid_request")}, "refused by the test"),
+    ],
+    ids=["a failed run", "no findings", "another model", "a refused start"],
+)
+def test_a_case_without_a_result_is_not_counted_as_missed(
+    prepare: dict[str, Any], reason: str, amp: FakeAmp, trial: Trial
+) -> None:
+    amp.agent = finds()
+    for name, value in prepare.items():
+        setattr(amp, name, value)
+    code, out, _ = trial()
+    assert code == 1
+    assert "NO RESULT" in out
+    assert reason in out
+    assert "MISSED" not in out
+    assert "found: 0 of 0" in out
+    assert "cases without a result: 1 of 1" in out
+
+
+def test_the_mock_model_reviews_only_when_that_is_allowed(amp: FakeAmp, trial: Trial) -> None:
+    amp.agent = finds()
+    amp.upstream = {"name": "mock", "leaving": None}
+    code, _, err = trial()
+    assert (code, amp.runs) == (1, {})
+    assert "--allow-mock-model" in err
+    assert trial("--allow-mock-model")[0] == 0
+
+
+def test_a_trial_that_is_interrupted_stops_its_run(cases: Path, amp: FakeAmp) -> None:
+    amp.still_running = 1_000_000
+    command = [sys.executable, "-m", "factory.cli", "trial", str(FACTORY), str(cases)]
+    process = subprocess.Popen([*command, "--amp-url", amp.url, "--poll-seconds", "0.01"])
+    end = time.monotonic() + 30
+    while not amp.runs and time.monotonic() < end:
+        time.sleep(0.02)
+    time.sleep(0.2)
+    process.terminate()
+    assert process.wait(timeout=30) == 1
+    assert amp.stopped == list(amp.runs)
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "reason"),
+    [
+        ('"return 3"', '"return 4"', "price.py: 0 lines hold 'return 4', and it must be one"),
+        ('"return 3"', '"r"', "price.py: 3 lines hold 'r', and it must be one"),
+        ('first: "def price"', 'line: 4, first: "def price"', "line: unknown key"),
+        ("planted:", "planned:", "planned: unknown key"),
+        ("file: shop.py", "file: gone.py", "cannot be read"),
+    ],
+)
+def test_a_case_that_is_wrong_is_refused_before_anything_starts(
+    old: str, new: str, reason: str, cases: Path, amp: FakeAmp, trial: Trial
+) -> None:
+    file = cases / "raise-price/case.yaml"
+    file.write_text(file.read_text().replace(old, new))
+    code, _, err = trial()
+    assert (code, amp.runs) == (1, {})
+    assert "raise-price/case.yaml: " in err
+    assert reason in err
+
+
+def test_a_case_without_the_files_of_its_pull_request_is_refused(cases: Path, trial: Trial) -> None:
+    shutil.rmtree(cases / "raise-price/pull")
+    assert "the folder pull/ is missing" in trial()[2]
+
+
+def test_a_start_without_an_answer_is_found_again(amp: FakeAmp, trial: Trial) -> None:
+    amp.agent, amp.faults_after_start = finds(), 1
+    assert trial()[0] == 0
+    assert len(amp.runs) == 1
+
+
+def test_a_run_survives_that_amp_is_silent_for_a_moment(
+    amp: FakeAmp, trial: Trial, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each question about the run gets no answer at first."""
+    amp.agent = finds(("price.py", 5, True))
+    asked: set[str] = set()
+    ask = Service.ask
+
+    def sometimes(self: Service, method: str, path: str, **options: Any) -> bytes:
+        if method == "GET" and "/runs/" in path and path not in asked:
+            asked.add(path)
+            raise ServiceError("AMP cannot be reached")
+        return ask(self, method, path, **options)
+
+    monkeypatch.setattr(Service, "ask", sometimes)
+    code, out, _ = trial()
+    assert (code, len(asked), len(amp.runs)) == (0, 3, 1)
+    assert "found: 1 of 2" in out
+
+
+def test_one_case_can_be_chosen(cases: Path, amp: FakeAmp, trial: Trial) -> None:
+    shutil.copytree(cases / "raise-price", cases / "second")
+    amp.agent = finds()
+    assert trial("--case", "second")[1].startswith("second\n")
+    assert len(amp.runs) == 1
+    assert "third: is no case" in trial("--case", "third")[2]
+
+
+def test_the_trial_set_of_the_review_factory_can_be_read() -> None:
+    cases = read_cases(CASES)
+    assert sum(len(case.planted) for case in cases) >= 8
+    assert any(not case.planted for case in cases), "one without a bug shows false alarms"
