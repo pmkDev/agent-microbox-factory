@@ -4,7 +4,7 @@ The controller is the program that carries out a factory: it finds work on GitHu
 
 **A review is a text by an agent, not a check.** Nothing that the author of the pull request wrote runs while it is made ([below](#what-an-author-can-do)), but what the author wrote is what the agent reads, and it can be talked into missing something.
 
-**So far it can carry out two kinds of factories, for trying them out:** one that reviews pull requests, and one that [reproduces a bug](#reproducing-a-bug) with a test and, if its blueprint says so, [fixes it](#fixing-a-bug). What a review finds in that fix does not go back to an agent yet ([#11](https://github.com/pmkDev/agent-microbox-factory/issues/11)).
+**So far it can carry out two kinds of factories, for trying them out:** one that reviews pull requests, and one that [reproduces a bug](#reproducing-a-bug) with a test and, if its blueprint says so, [fixes it](#fixing-a-bug) and [reworks the fix after its review](#rework-after-a-review). They are in [`factories/`](../factories).
 
 ## What it does
 
@@ -65,9 +65,10 @@ The controller itself judges the proof, by what its own git makes of the patch. 
 
 | Label | When | The comment |
 |---|---|---|
-| `in-progress` | From the first run to the last. | none |
+| `in-progress` | From the first run to the end of the work, while the draft waits for its review and is reworked too. | none |
 | `needs-info` | The worker wrote no test, or its test passes on this commit, and nobody chose another step. Or the foreman asks. | What was tried, and a question. |
-| `ready-for-human` | Everything else: there is a draft with the fix, the bug is reproduced and the blueprint has no fix for it, a fix touches a file that it must not, a check is red already, the repository has no checks, the patch touches other files, a check did not come to an end, or the run failed. | A report, with the test and the end of what the checks printed. |
+| `ready-for-human` | Everything else: the pull request is ready to be merged, or a draft needs a person, the bug is reproduced and the blueprint has no fix for it, a fix touches a file that it must not, a check is red already, the repository has no checks, the patch touches other files, a check did not come to an end, or the run failed. | A report, with the test and the end of what the checks printed. |
+| none of them | A person merged the pull request before the work on it was over. | That the factory does nothing more. |
 
 **To let the factory work on it again,** say in a comment or in the issue's text what is new, and set `ready-for-agent` again. The comments of people without write access are not read, so repeat what matters in them. A release while the work is going on is taken up after it.
 
@@ -96,13 +97,48 @@ A fix that touches a test or a protected file goes to a person at once. After an
 | Text | `Fixes #<number>`, the proof with its runs, the result of each check, and what the worker says about its fix |
 
 - **The commits hold what was proven.** The controller works out the id of all files after each commit from the patches of the runs. If GitHub comes to another one, there is no draft.
-- **GitHub makes and signs the commits.** Nothing is pushed with git, and no branch that is there is changed.
-- **A review factory takes it from there** by itself, if it has an automation for [the factory's own drafts](#release).
+- **GitHub makes and signs the commits.** Nothing is pushed with git. A branch is only ever added to, and only one that this work made.
+- **A review factory takes it from there** by itself, if it has an automation for [the factory's own drafts](#release). Whether the work waits for that review is up to the blueprint: with `to: end` after the fix it ends here.
 - **No draft without the proof.** There is also none when somebody without write access changed the issue after its release, because the review would go by the new text, none when a commit changes more than 30 files or adds a credential in a file that is no text, and none when GitHub refuses it. Then the comment on the issue says why, and in which runs AMP has the patches. When the change to the issue came while the commits were made, their branch stays.
 
 **What the proof does not show:** a fix can change how the tests are run, for example in a `pytest.ini` outside the test paths, so that the new test no longer runs. Name such files in `protectedPaths`, and look for them when you read the draft.
 
 **Before you merge a draft,** know that its text holds what the worker says about its fix, word for word. Where a repository takes the text of a pull request as the message of the commit, words like "closes #7" or "[skip ci]" in it count on the default branch. Choose another message in the repository's settings ([docs/github-app.md](github-app.md#create-the-app)).
+
+## Rework after a review
+
+When the stage with the fix leads to one with the proof `reviewed`, the work goes on after the draft is open:
+
+```mermaid
+flowchart TD
+  D[Draft] --> W{Review of its newest commit}
+  W -->|nothing must be fixed| R[The controller marks it as ready]
+  W -->|something must be fixed, rounds left| K[Rework: a run, all checks]
+  K -->|proven| C[One more commit] --> W
+  K -->|not proven| F[Foreman, as after a failed fix]
+  W -->|no rounds left| P[ready-for-human, still a draft]
+  W -->|no review in time| P
+```
+
+1. **The controller reads the review from GitHub.** The two factories know nothing of each other, so each also works alone. Only a review counts that this GitHub App wrote about the newest commit of the draft, and the last one of these. What a person or another app says there starts nothing.
+2. **The review decides, not an agent.** Without a finding that must be fixed the draft becomes ready. Optional findings stay on the pull request for people.
+3. **A rework is a new fix on top of the draft.** Its worker gets the files of the draft, the issue and the findings that must be fixed. It has to prove [the same as the fix](#fixing-a-bug): no test, no protected file, every check passes, judged by what the controller's own git makes of the patch.
+4. **It becomes one more commit on the same branch,** made and signed by GitHub, with a comment on the pull request that has its proof. Nothing is overwritten. Then the next review follows.
+5. **After two rounds** with something still to be fixed the issue gets `ready-for-human`, with the open findings, and the draft stays a draft. A factory can set another number (`reworkRounds`); 0 hands the first findings to a person.
+
+**The findings are information.** Their author, a model, read code and an issue that anybody may have written. The worker is told so, and whatever they ask for, a rework that touches a test or a protected file is not pushed.
+
+**The factory lets go** and says why on the issue, when
+
+- somebody else has pushed to the branch. What they pushed stays, and the comment names the run whose patch was not pushed;
+- a person merged or closed the pull request, or marked it as ready. A run that is going on ends first, and its result is not used;
+- there is no review within 24 hours (`--max-review-hours`), or the review came to no result, for example because its run failed;
+- the branch is set back to an earlier commit of the factory, and stays there as long;
+- GitHub refuses to add the commit or to mark the draft as ready, or fails as long at the latter.
+
+**While it waits** no run is going on, but the issue still counts as one that is in work, for the [limit](#limits) of them. The time to wait begins anew after a restart, after `factory resume`, and when AMP is back with a real model, because the review had to wait then, too.
+
+**A draft that is left behind** stays open. A new release of the issue makes a new branch and a new draft, so close the old one.
 
 ## The foreman
 
@@ -122,7 +158,7 @@ flowchart TD
 
 | Step | Allowed | What happens |
 |---|---|---|
-| `stage` | After a proven stage: those that its `to` names. Otherwise the same stage again. | A run at that stage, with the task that the foreman wrote. |
+| `stage` | After a proven stage: those that its `to` names. Otherwise the same stage again, also for a rework. | A run at that stage, with the task that the foreman wrote. |
 | `end` | After a proven stage whose `to` names `end`. | The result is posted. |
 | `ask` | always | `needs-info`, with the foreman's question. |
 | `give_up` | always | `ready-for-human`, with its reason. |
@@ -132,7 +168,7 @@ flowchart TD
 - **It works in a box** as the reviewer does: it can read the files of the commit, start no program, and reach neither GitHub nor AMP. AMP runs no checks after it.
 - **Its task for the next run** is added to what the worker is told at that stage and replaces none of it. The run begins with the same files as the first one at that stage and has to prove the same.
 - **Its runs count** for the [limit of a work item](#limits). It is asked, also for the second time, only when two runs are left: its own and the one it can choose. Otherwise the work ends.
-- **It is not asked** where there is one way on, after a run of its own (nobody judges their own work, so a factory with one worker has no choice to make), when a patch touches a protected file or a fix a test, when another model or the mock model answered, and when the operator stopped the run. The work ends then.
+- **It is not asked** where there is one way on, after a review (the findings decide), after a run of its own (nobody judges their own work, so a factory with one worker has no choice to make), when a patch touches a protected file or a fix a test, when another model or the mock model answered, and when the operator stopped the run. The work ends then.
 
 **When the work ends, people get** the last result, or the last proven one if a later stage proved nothing more, and the comment names its run. Below a test without a proven fix they get the last fix that was tried. When the two are long, or that one holds something that looks like a credential, they get only why it failed.
 
@@ -201,9 +237,11 @@ What remains is the text: a title, a patch, a file or an issue can try to talk t
 | Runs for one work item, without the baseline | 10 | `runsPerWorkItem` | `--max-runs-per-work-item` |
 | [Cost](#cost) of one work item, in US dollars | none | `dollarsPerWorkItem` | `--max-dollars-per-work-item` |
 | Runs in AMP at once, over all factories | 3 | | `--max-amp-runs` |
+| [Rounds of rework](#rework-after-a-review) after a review | 2 | `reworkRounds` | |
+| Hours that a draft waits for its review | 24 | | `--max-review-hours` |
 
-- **The lower one of the two holds.** The operator's options have the same defaults, so a factory's file alone can lower a limit but not raise it.
-- **What is over a limit waits,** the oldest release first. The log says why, and nothing is said on GitHub. Only a work item whose own runs or dollars are used up ends, with a review or comment that says so.
+- **The lower one of the two holds.** The operator's options have the same defaults, so a factory's file alone can lower a limit but not raise it. The rounds of rework are the exception: the runs and dollars of the work item bound them.
+- **What is over a limit waits,** the oldest release first. The log says why, and nothing is said on GitHub. Only a work item whose own runs, dollars, rounds or hours are used up ends, with a review or comment that says so.
 - **A run counts** from its start, also when AMP did not answer and does not know it later. A start that AMP refuses does not count.
 - **The baseline** counts as a run in AMP, but not as one of the work item: it costs no model call.
 - **All factories of one AMP belong into one controller,** because it counts only the runs it started itself.

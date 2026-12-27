@@ -168,24 +168,43 @@ class Records:
         """The factory opened a draft with the fix. It is followed to its end from now on."""
         with self._change(item) as record:
             if record["pullRequest"] is None:
-                pull = {"number": number, "openedWith": commit, "closedAt": None, "merge": None}
-                record["pullRequest"] = pull
+                record["pullRequest"] = {
+                    "number": number,
+                    "openedWith": commit,
+                    "lastCommit": commit,
+                    "closedAt": None,
+                    "merge": None,
+                }
 
-    def judged(self, item: WorkItem, assignment: Assignment, proof: Proof) -> None:
-        """What the stage in work had to prove, and whether it did."""
+    def reworked(self, item: WorkItem, commit: str) -> None:
+        """The draft has another commit of the factory."""
+        with self._change(item) as record:
+            record["pullRequest"]["lastCommit"] = commit
+
+    def sent_back(self, item: WorkItem, rounds: int) -> None:
+        """A review found something that must be fixed. `rounds` counts this one."""
+        with self._change(item) as record:
+            record["reworkRounds"] = rounds
+
+    def judged(
+        self, item: WorkItem, assignment: Assignment, proof: Proof, commit: str = ""
+    ) -> None:
+        """What the stage in work had to prove, and whether it did. `commit` is what was judged,
+        when that is not the one of the work item."""
         entry = {
             "stage": assignment.stage,
             "proof": assignment.stages[assignment.stage].proof,
             "at": now(),
             "actor": _CONTROLLER,
-            "commit": item.commit,
+            "commit": commit or item.commit,
             "holds": proof.holds,
             "reason": proof.reason,
             "runs": list(proof.runs),
         }
         with self._change(item) as record:
             # A crash can have kept one that the state never got, and it is judged again.
-            others = [p for p in record["proofs"] if p["runs"] != entry["runs"]]
+            same = ("stage", "commit", "runs")
+            others = [p for p in record["proofs"] if any(p[key] != entry[key] for key in same)]
             record["proofs"] = [*others, entry]
 
     def proposed(

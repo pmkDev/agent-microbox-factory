@@ -82,9 +82,12 @@ def _blueprint(parts: Parts) -> Iterator[Problem]:
                 lost = True
                 yield Problem(FACTORY_FILE, f"{place}.{part}", f"there is no stage {target!r}")
     if not lost:
-        yield from _order(ways, {name: stage[EXTENSION]["proof"] for name, stage in stages.items()})
+        proofs = {name: stage[EXTENSION]["proof"] for name, stage in stages.items()}
+        yield from _order(ways, proofs)
+        yield from _reviews(parts, ways, proofs)
 
-    proven = [name for name, stage in stages.items() if stage[EXTENSION]["proof"] != "none"]
+    needing = ("reproduced", "fixed")
+    proven = [name for name, stage in stages.items() if stage[EXTENSION]["proof"] in needing]
     if proven and "testPaths" not in parts.factory.get(EXTENSION, {}):
         *others, last = proven
         who = f"stages {', '.join(others)} and {last} need" if others else f"stage {last} needs"
@@ -104,15 +107,42 @@ def _order(ways: Mapping[str, Mapping[str, str]], proofs: Mapping[str, str]) -> 
     if "end" not in reached:
         yield Problem(FACTORY_FILE, "blueprint", "end cannot be reached from start")
         return
-    reproduced = {name for name, proof in proofs.items() if proof == "reproduced"}
-    unproven = _reachable(ways, without=reproduced)
+    # What has to be proven before, for each proof that builds on another one.
+    before = {"fixed": "reproduced", "reviewed": "fixed"}
+    without = {
+        proof: _reachable(ways, without={name for name, one in proofs.items() if one == needed})
+        for proof, needed in before.items()
+    }
     for name, proof in proofs.items():
         if name not in reached:
             reason = "cannot be reached from start"
             yield Problem(FACTORY_FILE, f"blueprint.stages.{name}", reason)
-        elif proof == "fixed" and name in unproven:
-            reason = "'fixed' needs a stage with the proof 'reproduced' on every way to it"
+        elif name in without.get(proof, ()):
+            reason = f"{proof!r} needs a stage with the proof {before[proof]!r} on every way to it"
             yield Problem(FACTORY_FILE, f"blueprint.stages.{name}.{EXTENSION}.proof", reason)
+
+
+def _reviews(
+    parts: Parts, ways: Mapping[str, Mapping[str, str]], proofs: Mapping[str, str]
+) -> Iterator[Problem]:
+    """A stage that waits for a review. No agent works on it, so what it says has to fit what the
+    controller does."""
+    stages = parts.factory["blueprint"]["stages"]
+    for name in (name for name, proof in proofs.items() if proof == "reviewed"):
+        place = f"blueprint.stages.{name}"
+        yield from _must_be_foreman(parts, FACTORY_FILE, f"{place}.worker", stages[name]["worker"])
+        targets = list(ways[name].values())
+        reworks = [target for target in targets if proofs.get(target) == "fixed"]
+        if len(targets) != 2 or "end" not in targets or len(reworks) != 1:
+            reason = (
+                "a stage with the proof 'reviewed' must lead to end and to one stage with the "
+                "proof 'fixed', and to nothing else"
+            )
+            yield Problem(FACTORY_FILE, f"{place}.to", reason)
+        for rework in reworks:
+            if any(proofs.get(target) != "reviewed" for target in ways[rework].values()):
+                reason = "what is reworked after a review needs another one"
+                yield Problem(FACTORY_FILE, f"blueprint.stages.{rework}.to", reason)
 
 
 def _reachable(

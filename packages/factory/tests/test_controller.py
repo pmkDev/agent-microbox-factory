@@ -680,20 +680,28 @@ def test_an_address_elsewhere_must_be_encrypted(option: str, start: Start) -> No
     assert "must be https://" in controller.output()
 
 
-def test_a_factory_that_asks_for_more_than_a_review_is_refused_with_every_reason(
-    start: Start,
+def test_a_factory_that_asks_for_more_than_is_carried_out_is_refused_with_every_reason(
+    start: Start, tmp_path: Path
 ) -> None:
-    with start(EXAMPLES / "bugfix") as controller:
+    directory = shutil.copytree(EXAMPLES / "bugfix", tmp_path / "bugfix")
+    factory = directory / "factory.yaml"
+    text = factory.read_text()
+    text = text.replace("proof: reviewed", "proof: none")
+    factory.write_text(text)
+    with start(directory) as controller:
         assert controller.process.wait(timeout=30) == 1
     first, *reasons = controller.output().splitlines()
-    assert first == f"{EXAMPLES / 'bugfix'}: refused"
-    assert (
-        "  factory.yaml: blueprint.stages: only stages with a proof can follow each other yet"
-        in reasons
+    assert first == f"{directory}: refused"
+    fixed = (
+        "a stage with the proof 'fixed' can only lead to end yet, or to one with the proof "
+        "'reviewed'"
     )
-    assert "  factory.yaml: x-amp.limits.reworkRounds: is not kept yet" in reasons
-    fixed = "blueprint.stages.fix.to: a stage with the proof 'fixed' can only lead to end yet"
-    assert f"  factory.yaml: {fixed}" in reasons
+    for reason in (
+        "blueprint.stages: only stages with a proof can follow each other yet",
+        "x-amp.limits.reworkRounds: needs a stage with the proof 'reviewed'",
+        f"blueprint.stages.fix.to: {fixed}",
+    ):
+        assert f"  factory.yaml: {reason}" in reasons
 
 
 def test_nothing_that_is_not_carried_out_is_dropped_silently(start: Start, tmp_path: Path) -> None:

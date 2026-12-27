@@ -63,6 +63,11 @@ class StageWork:
     def is_fix(self) -> bool:
         return self.proof == "fixed"
 
+    @property
+    def is_review(self) -> bool:
+        """No run of this factory: the controller waits for a review of the draft."""
+        return self.proof == "reviewed"
+
 
 @dataclass(frozen=True)
 class Foreman:
@@ -127,20 +132,35 @@ class Assignment:
     # The test that fails because of the bug, and then the fix on top of it.
     test: ProvenPatch | None = None
     fix: ProvenPatch | None = None
+    # Each builds on the one before. The draft has this many of them.
+    reworks: list[ProvenPatch] = field(default_factory=list[ProvenPatch])
+    pushed_reworks: int = 0
+    # The commit on GitHub that the branch is about to be moved to.
+    next_commit: str | None = None
+    # How often a review sent the work back, and what the last one said must be fixed.
+    rework_rounds: int = 0
+    findings: list[str] = field(default_factory=list[str])
 
-    def patch_before(self, stage: str) -> str:
-        """What a run at this stage finds changed in its files. The foreman gets the test to read,
-        a fix is built on it, and another test is written without it."""
-        if self.test is None or (stage != FOREMAN and not self.stages[stage].is_fix):
-            return ""
-        return self.test.patch
+    @property
+    def proven_patches(self) -> list[ProvenPatch]:
+        """In the order in which they build on each other."""
+        return [*filter(None, [self.test, self.fix]), *self.reworks]
+
+    def patches_before(self, stage: str) -> list[str]:
+        """What a run at this stage finds changed in its files. The foreman gets all that is proven
+        to read, a fix is built on it, and another test is written without it."""
+        if stage == BASELINE or (stage != FOREMAN and not self.stages[stage].is_fix):
+            return []
+        return [proven.patch for proven in self.proven_patches]
 
     def prove(self, proven: ProvenPatch) -> None:
         """The run at the stage in work has proven what it had to."""
-        if self.stages[self.stage].is_fix:
+        if not self.stages[self.stage].is_fix:
+            self.test = proven
+        elif self.fix is None:
             self.fix = proven
         else:
-            self.test = proven
+            self.reworks.append(proven)
 
     @property
     def allowed_ways(self) -> tuple[Way, ...]:
@@ -171,6 +191,7 @@ class Assignment:
         fields["results"] = [StageResult(**result) for result in kept["results"]]
         for name in ("test", "fix"):  # they came later, and an older state has none
             fields[name] = ProvenPatch(**kept[name]) if kept.get(name) else None
+        fields["reworks"] = [ProvenPatch(**rework) for rework in kept.get("reworks", [])]
         fields["stages"] = {
             name: StageWork(ways=[Way(**way) for way in work.pop("ways")], **work)
             for name, work in kept["stages"].items()
@@ -220,6 +241,9 @@ class WorkItem:
     needs_draft: bool = False
     # The newest commit of its branch, known before the draft is asked for.
     draft_commit: str = ""
+    # Those that it had before, and the number of the draft once it is open.
+    earlier_commits: list[str] = field(default_factory=list[str])
+    draft: int | None = None
 
     @property
     def key(self) -> str:

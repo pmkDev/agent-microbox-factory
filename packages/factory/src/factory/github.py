@@ -1,8 +1,9 @@
 """What the controller does on GitHub, as a GitHub App (docs/adr/0004-github-app-and-its-key.md).
 
 It reads issues and pull requests, posts comments and reviews that are comments, creates labels
-and changes those of an issue. It makes commits on new branches of its own and opens drafts of them.
-There is no code that approves or merges, or that changes a branch which is there.
+and changes those of an issue. It makes commits on branches of its own, opens drafts of them and
+marks these as ready for review. There is no code that approves or merges, or that takes a commit
+away from a branch.
 """
 
 import base64
@@ -31,6 +32,8 @@ _LINKED: _Right = (("issues", "read"), ("pull_requests", "read"))
 _COMMIT: _Right = (("contents", "write"),)
 # It names a branch, which only who may read the contents can see.
 _OPEN: _Right = (("contents", "read"), ("pull_requests", "write"))
+# GitHub asks for both, although no content changes (docs/github-app.md).
+_READY: _Right = (("contents", "write"), ("pull_requests", "write"))
 _LISTS = {"pull": "pulls", "issue": "issues"}
 
 _QUERY = """query($owner: String!, $name: String!, $number: Int!) {
@@ -94,6 +97,11 @@ _LINKED_ISSUES = f"""query($owner: String!, $name: String!, $number: Int!) {{
     }}
   }}
 }}"""
+_MARK_READY = """mutation($id: ID!) {
+  markPullRequestReadyForReview(input: {pullRequestId: $id}) {
+    pullRequest { isDraft }
+  }
+}"""
 # The branches that the factory opens its pull requests from.
 OWN_BRANCHES = "factory/"
 # What GraphQL calls an error about something that the token has no right to.
@@ -225,6 +233,17 @@ class Ended:
     closed_at: str
     merge: Merge | None
     reviews: tuple[Review, ...]
+
+
+@dataclass(frozen=True)
+class PullState:
+    """How it stands with a pull request of this App."""
+
+    # GraphQL's.
+    id: str
+    is_open: bool
+    is_merged: bool
+    is_draft: bool
 
 
 class GitHub:
@@ -501,6 +520,39 @@ class GitHub:
     def create_branch(self, repository: str, name: str, commit: str) -> None:
         branch = {"ref": f"refs/heads/{name}", "sha": commit}
         self._ask_json(repository, "POST", f"/repos/{repository}/git/refs", _COMMIT, body=branch)
+
+    def move_branch(self, repository: str, name: str, commit: str) -> None:
+        """GitHub refuses it when the branch has a commit that this one does not build on."""
+        path = f"/repos/{repository}/git/refs/heads/{name}"
+        body = {"sha": commit, "force": False}
+        self._ask_json(repository, "PATCH", path, _COMMIT, body=body)
+
+    def pull_state(self, repository: str, number: int) -> PullState:
+        path = f"/repos/{repository}/pulls/{number}"
+        pull = self._ask_json(repository, "GET", path, _RIGHTS["pull"])
+        return PullState(pull["node_id"], pull["state"] == "open", pull["merged"], pull["draft"])
+
+    def own_reviews(self, repository: str, number: int, commit: str) -> list[str]:
+        """What this App said in its reviews of this commit, the oldest first."""
+        path = f"/repos/{repository}/pulls/{number}/reviews?"
+        return [
+            # Whoever edits it in a browser leaves other ends of lines.
+            (review["body"] or "").replace("\r\n", "\n")
+            for review in self._pages(repository, path, _RIGHTS["pull"])
+            if review["commit_id"] == commit and self._is_by_app(review)
+        ]
+
+    def mark_ready(self, repository: str, pull_id: str) -> None:
+        """Ends that this pull request is a draft. Only GraphQL can."""
+        body = {"query": _MARK_READY, "variables": {"id": pull_id}}
+        headers = _headers(self._token(repository, _READY))
+        answer = self._graphql.ask_json("POST", "/graphql", body=body, headers=headers)
+        errors: list[dict[str, Any]] = answer.get("errors") or []
+        for error in errors:
+            message = str(error.get("message"))
+            if error.get("type") in (*_HIDDEN, "UNPROCESSABLE"):  # it is the same the next time
+                raise RefusedRequestError("GitHub", 403, str(error["type"]), message)
+            raise ServiceError(f"GitHub answered: {message}")
 
     def own_pull(self, repository: str, branch: str) -> int | None:
         """The pull request that this App opened from this branch, open or not."""

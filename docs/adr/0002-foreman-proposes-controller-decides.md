@@ -13,7 +13,7 @@ Somebody has to decide after each run how a ticket goes on. A fixed script canno
 - **The foreman is an agent and works in a box** like every other agent: no GitHub credential, no way to AMP's interface. Its answer is a file in the patch of its run: one step, the task for it and a reason, or a question for a person, or giving up.
 - **The controller is a program and the only part with rights.** It starts runs, talks to GitHub, keeps the limits and judges the proof. It checks the foreman's file against a schema and discards everything else in the patch.
 - **It offers only what is allowed now:** steps that the blueprint names and whose required proof holds. A proposal outside that list is refused once with the reason. The second one ends in `ready-for-human`.
-- **It asks only where there is a choice.** A stage with one way on needs no foreman run.
+- **It asks only where there is a choice.** A stage with one way on needs no foreman run. After a review of the draft the findings decide between rework and end, so no foreman is asked either (decided with ticket [#11](https://github.com/pmkDev/agent-microbox-factory/issues/11)).
 - **Nobody judges their own work.** After a run of the foreman itself no foreman is asked (decided with ticket [#9](https://github.com/pmkDev/agent-microbox-factory/issues/9)).
 - **It does not merge or approve,** and has no code that could.
 
