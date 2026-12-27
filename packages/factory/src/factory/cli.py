@@ -15,9 +15,13 @@ from factory.labels import create_missing_labels
 from factory.limits import Allowed, Limits
 from factory.plan import load_plan
 from factory.problem import Problem, RefusedError
+from factory.record import Records, export
 from factory.rules import FACTORY_FILE
 from factory.service import ServiceError
 from factory.state import State, StateError, StopMark
+
+# In the state directory.
+_RECORDS = "records"
 
 
 def main(arguments: list[str] | None = None) -> int:
@@ -55,6 +59,16 @@ def main(arguments: list[str] | None = None) -> int:
     )
     _with_state(resume)
     resume.set_defaults(do=_resume)
+
+    records = commands.add_parser(
+        "export",
+        help="copy the evidence records, one JSON file for each work item",
+        description="It can be used while the controller works (docs/evidence-record.md).",
+        formatter_class=formatter,
+    )
+    records.add_argument("target", type=Path, help="the directory to copy them to")
+    _with_state(records)
+    records.set_defaults(do=_export)
 
     labels = commands.add_parser(
         "labels",
@@ -187,7 +201,8 @@ def _run(options: argparse.Namespace) -> int:
         where = ", ".join(plan.repositories)
         _say(f"{plan.name}: looking for work in {where} every {options.poll_seconds:g} s")
     amp = Amp(options.amp_url)
-    controller = Controller(plans, allowed, state, github, options.github_url, amp, _say)
+    records = Records(options.state_dir / _RECORDS)
+    controller = Controller(plans, allowed, state, records, github, options.github_url, amp, _say)
     # Raises KeyboardInterrupt, as Ctrl-C does: it also ends a request that nobody answers.
     signal.signal(signal.SIGTERM, signal.default_int_handler)
     try:
@@ -209,6 +224,12 @@ def _stop(options: argparse.Namespace) -> int:
 def _resume(options: argparse.Namespace) -> int:
     StopMark(options.state_dir).clear()
     _say("work can start again")
+    return 0
+
+
+def _export(options: argparse.Namespace) -> int:
+    count = export(options.state_dir / _RECORDS, options.target)
+    _say(f"{count} records are in {options.target}")
     return 0
 
 

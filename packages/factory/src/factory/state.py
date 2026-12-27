@@ -1,7 +1,8 @@
 """What the controller has to know after a restart, in one folder on its disk.
 
 `state.json` holds the work items with their runs. It is written before each step that cannot be
-taken twice. `stopped` is there while the operator has stopped everything.
+taken twice. `stopped` is there while the operator has stopped everything. `records` holds the
+evidence records (`factory/record.py`).
 """
 
 import fcntl
@@ -86,6 +87,13 @@ class StopMark:
     def is_set(self) -> bool:
         return self._file.exists()
 
+    def set_at(self) -> str | None:
+        """When the operator stopped everything, or None when nothing is stopped."""
+        try:
+            return as_time(datetime.fromtimestamp(self._file.stat().st_mtime, UTC))
+        except OSError:
+            return None
+
     def set(self) -> None:
         self._change(self._file.touch)
 
@@ -153,15 +161,7 @@ class State:
             "releasedCommits": self.released_commits,
             "said": self.said,
         }
-        new = self._file.with_name("state.json.new")
-        try:
-            with new.open("w") as file:
-                json.dump(document, file, indent=1)
-                file.flush()
-                os.fsync(file.fileno())
-            new.replace(self._file)
-        except OSError as error:
-            raise StateError(f"{self._file}: cannot be written: {error.strerror}") from error
+        write_json(self._file, document)
 
     def with_runs(self) -> Iterator[WorkItem]:
         return (item for item in self.items.values() if item.has_run)
@@ -173,6 +173,28 @@ class State:
     def started_today(self, factory: str) -> int:
         day = today()
         return sum(item.factory == factory and item.day == day for item in self.items.values())
+
+
+def write_json(file: Path, document: Any) -> None:
+    """Writes the whole file or, whatever happens meanwhile, leaves the old one."""
+    new = file.with_name(f"{file.name}.new")
+    try:
+        with new.open("w") as content:
+            json.dump(document, content, indent=1)
+            content.flush()
+            os.fsync(content.fileno())
+        new.replace(file)
+    except OSError as error:
+        raise StateError(f"{file}: cannot be written: {error.strerror}") from error
+
+
+def now() -> str:
+    return as_time(datetime.now(UTC))
+
+
+def as_time(moment: datetime) -> str:
+    """As GitHub writes a time."""
+    return f"{moment.astimezone(UTC):%Y-%m-%dT%H:%M:%SZ}"
 
 
 def today() -> str:

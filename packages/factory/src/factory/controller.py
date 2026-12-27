@@ -20,6 +20,7 @@ from factory.github import GitHub, Listed, Subject, TooLargeError
 from factory.handover import bundle_commit
 from factory.limits import Allowed
 from factory.plan import Plan, Trigger
+from factory.record import Outputs, Records
 from factory.release import NoRelease, release_of
 from factory.service import AnswerTooLargeError, RefusedRequestError, ServiceError
 from factory.state import Attempt, State, WorkItem, today
@@ -47,12 +48,34 @@ class _Candidate:
     item: WorkItem
 
 
+@dataclass(frozen=True)
+class _Wait:
+    """Why a work item cannot start now, and which limit keeps it, if one does."""
+
+    reason: str
+    limit: str = ""
+    allowed: int = 0
+
+
+@dataclass(frozen=True)
+class _Result:
+    """What came of a run."""
+
+    # For GitHub.
+    text: str
+    # Why the work item ends without what the factory was to deliver.
+    aborted: str = ""
+    must_fix: int | None = None
+    optional: int | None = None
+
+
 class Controller:
     def __init__(
         self,
         plans: Sequence[Plan],
         allowed: Allowed,
         state: State,
+        records: Records,
         github: GitHub,
         github_url: str,
         amp: Amp,
@@ -63,6 +86,7 @@ class Controller:
         }
         self._allowed = allowed
         self._state = state
+        self._records = records
         self._github = github
         self._github_url = github_url
         self._amp = amp
@@ -71,12 +95,16 @@ class Controller:
         self._waiting: dict[str, str] = {}
         # Who may write, by repository and login. Asked again at every look.
         self._writers: dict[tuple[str, str], bool] = {}
+        # The open issues or pull requests of a repository, None when GitHub did not say. Asked
+        # once at every look.
+        self._open: dict[tuple[str, str], list[Listed] | None] = {}
 
     def work(self, poll_seconds: float) -> NoReturn:
         while True:
             stopped = self._state.stop.is_set
             if stopped:
                 self._wait_for("everything", "stopped by the operator, until `factory resume`")
+                self._record_stop()
                 stop_runs(self._state, self._amp, self._say)
             else:
                 self._waiting.pop("everything", None)
@@ -90,10 +118,12 @@ class Controller:
 
     def _look(self) -> None:
         self._writers.clear()
+        self._open.clear()
         for item in list(self._state.items.values()):
             if item.in_work:  # also when its factory is no longer carried out
                 self._or_later(str(item), lambda i=item: self._advance(i))
         candidates = [candidate for plan in self._plans.values() for candidate in self._find(plan)]
+        self._follow_pulls()
         waiting = {candidate.item.key for candidate in candidates}
         self._waiting = {key: said for key, said in self._waiting.items() if key in waiting}
         # The oldest release first, so that nothing waits forever.
@@ -115,11 +145,7 @@ class Controller:
     def _find(self, plan: Plan) -> Iterator[_Candidate]:
         for repository in plan.repositories:
             for kind in plan.kinds:
-                listed = self._or_later(
-                    repository,
-                    lambda k=kind, r=repository: self._github.open_items(k, r),
-                )
-                for one in listed or []:
+                for one in self._open_items(kind, repository) or []:
                     trigger = plan.trigger_for(one)
                     if trigger is None:
                         continue
@@ -128,6 +154,14 @@ class Controller:
                     )
                     if found is not None:
                         yield found
+
+    def _open_items(self, kind: str, repository: str) -> list[Listed] | None:
+        key = kind, repository
+        if key not in self._open:
+            self._open[key] = self._or_later(
+                repository, lambda: self._github.open_items(kind, repository)
+            )
+        return self._open[key]
 
     def _consider(self, plan: Plan, trigger: Trigger, listed: Listed) -> _Candidate | None:
         subject = self._github.subject(listed)
@@ -165,6 +199,7 @@ class Controller:
         if self._is_said(item):  # by a controller whose state is lost
             self._end(item)
             return None
+        self._records.released(item, subject, sorted(trigger.labels))
         return _Candidate(plan, trigger, listed, subject, item)
 
     def _is_begun(self, factory: str, listed: Listed, release: str, commit: str) -> bool:
@@ -183,17 +218,50 @@ class Controller:
             self._writers[key] = self._github.may_write(listed, login)
         return self._writers[key]
 
+    # --- Following pull requests to their end, for the evidence records ------------------------
+
+    def _follow_pulls(self) -> None:
+        """Of the factories' repositories. One that is in GitHub's list is open."""
+        for repository in {name for plan in self._plans.values() for name in plan.repositories}:
+            followed = self._records.followed(repository)
+            listed = self._open_items("pull", repository) if followed else None
+            if listed is None:
+                continue
+            still_open = {pull.number for pull in listed}
+            for number, was_closed in followed.items():
+                if number in still_open and was_closed:
+                    self._records.reopened(repository, number)
+                elif number not in still_open and not was_closed:
+                    pull = Listed("pull", repository, number, frozenset())
+                    self._or_later(str(pull), lambda p=pull: self._record_end(p))
+
+    def _record_end(self, pull: Listed) -> None:
+        ended = self._github.ended(pull.repository, pull.number)
+        if ended is not None:
+            self._records.closed(
+                pull.repository, pull.number, ended, lambda login: self._may_write(pull, login)
+            )
+
+    def _record_stop(self) -> None:
+        at = self._state.stop.set_at()
+        for item in self._state.with_runs():
+            if at is not None:
+                self._records.stopped(item, at)
+
     # --- Starting it, within the limits --------------------------------------------------------
 
     def _begin(self, candidate: _Candidate) -> None:
         plan, item = candidate.plan, candidate.item
         if len(item.attempts) >= plan.limits.runs:
+            self._records.waits(item, "runsPerWorkItem", plan.limits.runs)
             used = f"{len(item.attempts)} runs were started, and none is known to AMP"
             self._without_run(item, f"{used}. The factory allows no more for one work item.")
             return
-        reason = self._reason_to_wait(plan, item)
-        if reason is not None:
-            self._wait_for(item.key, reason, str(item))
+        wait = self._reason_to_wait(plan, item)
+        if wait is not None:
+            if wait.limit:
+                self._records.waits(item, wait.limit, wait.allowed)
+            self._wait_for(item.key, wait.reason, str(item))
             return
         self._waiting.pop(item.key, None)
         item.model = plan.model
@@ -212,21 +280,24 @@ class Controller:
             return
         self._start(plan, item, task)
 
-    def _reason_to_wait(self, plan: Plan, item: WorkItem) -> str | None:
+    def _reason_to_wait(self, plan: Plan, item: WorkItem) -> _Wait | None:
         limits, state = plan.limits, self._state
         if state.running(plan.name) >= limits.at_once:
-            return f"{limits.at_once} work items at once are the limit"
+            reason = f"{limits.at_once} work items at once are the limit"
+            return _Wait(reason, "workItemsAtOnce", limits.at_once)
         if item.day != today() and state.started_today(plan.name) >= limits.per_day:
-            return f"{limits.per_day} work items a day are the limit"
+            reason = f"{limits.per_day} work items a day are the limit"
+            return _Wait(reason, "workItemsPerDay", limits.per_day)
         if sum(1 for _ in state.with_runs()) >= self._allowed.amp_runs:
-            return f"{self._allowed.amp_runs} runs in AMP at once are the limit"
+            reason = f"{self._allowed.amp_runs} runs in AMP at once are the limit"
+            return _Wait(reason, "ampRuns", self._allowed.amp_runs)
         upstream = self._amp.upstream()
         if upstream.is_switching:
-            return "AMP is in a switch to another model that is not complete"
+            return _Wait("AMP is in a switch to another model that is not complete")
         if upstream.name is None:
-            return "AMP does not know which model answers"
+            return _Wait("AMP does not know which model answers")
         if upstream.name == "mock" and not self._allowed.mock_model:
-            return "AMP answers with the mock model (--allow-mock-model)"
+            return _Wait("AMP answers with the mock model (--allow-mock-model)")
         return None
 
     def _wait_for(self, key: str, reason: str, what: str = "") -> None:
@@ -264,6 +335,9 @@ class Controller:
         first_day, attempt = item.day, Attempt(repository_id)
         item.day = item.day or today()
         item.attempts.append(attempt)
+        self._records.starting(
+            item, attempt, item.commit, stage=plan.stage, worker=plan.worker, agent=plan.agent
+        )
         self._keep(item)
         try:
             attempt.run_id = self._amp.start(plan.agent, item.commit, repository_id, task)
@@ -273,6 +347,7 @@ class Controller:
             item.attempts.remove(attempt)
             item.day = first_day
             self._keep(item)
+            self._records.not_started(item, attempt)
             self._refused(item, error)
             return
         self._keep(item)
@@ -287,8 +362,7 @@ class Controller:
 
     def _without_run(self, item: WorkItem, reason: str) -> None:
         self._say(f"{item}: no run: {reason}")
-        item.result = _nothing(item, "No run was started.", reason)
-        self._keep(item)
+        self._decide(item, _nothing(item, "No run was started.", reason))
 
     # --- What comes of it -----------------------------------------------------------------------
 
@@ -298,6 +372,8 @@ class Controller:
             if attempt.run_id is None:
                 attempt.run_id = self._amp.run_on(attempt.repository_id)
                 attempt.over = attempt.run_id is None
+                if attempt.over:
+                    self._records.unknown(item, attempt)
                 self._keep(item)
                 if attempt.run_id is None:
                     return  # it is found again on GitHub, and starts within the limits
@@ -306,18 +382,27 @@ class Controller:
             if run.status == "running":
                 return
             self._say(f"{item}: run {attempt.run_id} ended as {run.status}")
-            item.result = _fit_to_post(item, self._result(item, attempt.run_id, run))
+            outputs = self._outputs(attempt.run_id, run)
+            self._records.ended(item, attempt, run, outputs)
             attempt.over = True
-            self._keep(item)
+            self._decide(item, _fit_to_post(item, self._result(item, run, outputs)))
         try:
             if not self._is_said(item):  # it may be, without an answer that reached the controller
                 self._post(item)
                 self._say(f"{item}: result posted")
+            self._records.said(item)
         except RefusedRequestError as error:
             if error.status not in (404, 410, 422):
                 raise
             self._say(f"{item}: {error}; the result is given up")
+            self._records.given_up(item, f"GitHub does not take the result: {error}")
         self._end(item)
+
+    def _decide(self, item: WorkItem, result: _Result) -> None:
+        """Keeps what is to be said, before GitHub is told."""
+        self._records.result(item, result.aborted, result.must_fix, result.optional)
+        item.result = result.text
+        self._keep(item)
 
     def _end(self, item: WorkItem) -> None:
         item.done, item.result = True, None
@@ -327,11 +412,24 @@ class Controller:
         self._state.items[item.key] = item
         self._state.save()
 
-    def _result(self, item: WorkItem, run_id: str, run: Run) -> str:
+    def _outputs(self, run_id: str, run: Run) -> Outputs:
+        state = self._amp.factory_state(run_id)
+        if not run.has_patch:
+            return Outputs(factory_state=state)
+        try:
+            return Outputs(patch=self._amp.patch(run_id), factory_state=state)
+        except AnswerTooLargeError:
+            return Outputs(no_patch="its patch is too large to be read", factory_state=state)
+        except RefusedRequestError as error:
+            if error.code != "output_removed":
+                raise
+            return Outputs(no_patch=str(error), factory_state=state)
+
+    def _result(self, item: WorkItem, run: Run, outputs: Outputs) -> _Result:
         if run.status != "succeeded":
             return _nothing(item, f"The run ended as `{_word(run.status)}`.", run.error)
         named = item.model
-        models, upstream = self._amp.models(run_id)
+        models, upstream = outputs.models, outputs.model_upstream
         if upstream == "mock" and not self._allowed.mock_model:
             return _nothing(item, "The mock model answered.", "AMP was switched to it meanwhile")
         others = [model for model in models or [] if not _is(model, named)]
@@ -346,16 +444,21 @@ class Controller:
             answered += " AMP cannot tell whether that was the mock model."
         if item.kind == "issue":
             said = "The run ended as `succeeded`. The factory cannot use its patch yet."
-            return f"{said}\n\n{answered}"
+            return _Result(f"{said}\n\n{answered}", aborted=said)
         if not run.has_patch:
             return _nothing(item, "The run left no findings.", "it changed no file")
+        if outputs.patch is None:
+            return _nothing(item, "The run left no findings.", outputs.no_patch or "")
         try:
-            findings = shown(read_findings(self._amp.patch(run_id)))
+            findings = read_findings(outputs.patch.decode(errors="replace"))
         except NoFindingsError as error:
             return _nothing(item, "The run left no findings.", str(error))
-        except AnswerTooLargeError:
-            return _nothing(item, "The run left no findings.", "its patch is too large to be read")
-        return f"{findings}\n\n{answered}"
+        must_fix = sum(finding.must_fix for finding in findings)
+        return _Result(
+            f"{shown(findings)}\n\n{answered}",
+            must_fix=must_fix,
+            optional=len(findings) - must_fix,
+        )
 
     # --- Saying it on GitHub --------------------------------------------------------------------
 
@@ -419,19 +522,20 @@ def _word(text: str) -> str:
     return re.sub(r"\W", "", text)
 
 
-def _nothing(item: WorkItem, what: str, reason: str) -> str:
+def _nothing(item: WorkItem, what: str, reason: str) -> _Result:
     if len(reason) > _LONGEST_REASON:
         reason = f"{reason[:_LONGEST_REASON]}…"
     outcome = (
         "This commit was not reviewed" if item.kind == "pull" else "Nothing came of this issue"
     )
-    return f"{outcome}. {what}" + (f"\n\n{as_text(reason)}" if reason else "")
+    text = f"{outcome}. {what}" + (f"\n\n{as_text(reason)}" if reason else "")
+    return _Result(text, aborted=f"{what} {reason}".strip())
 
 
-def _fit_to_post(item: WorkItem, result: str) -> str:
-    if len(result) > _LONGEST_REVIEW:
+def _fit_to_post(item: WorkItem, result: _Result) -> _Result:
+    if len(result.text) > _LONGEST_REVIEW:
         return _nothing(item, "The findings are too long for a review.", "")
-    if holds_credential(result):
+    if holds_credential(result.text):
         reason = "the text holds something that looks like a credential"
         return _nothing(item, "The result of the run is not shown.", reason)
     return result

@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 from controller_program import ControllerProgram
+from factory.schema import violations
 from fake_amp import FakeAmp
 from fake_github import APP_ID, FakeGitHub
 
@@ -49,10 +50,13 @@ def key_file(github: FakeGitHub, tmp_path: Path) -> Path:
 
 
 @pytest.fixture
-def state_dir(tmp_path: Path) -> Path:
+def state_dir(tmp_path: Path) -> Iterator[Path]:
     folder = tmp_path / "state"
     folder.mkdir()
-    return folder
+    yield folder
+    # In no scenario does an evidence record break its schema.
+    for file in (folder / "records").glob("*.json"):
+        assert list(violations(json.loads(file.read_text()), "record.schema.json")) == [], file
 
 
 @pytest.fixture

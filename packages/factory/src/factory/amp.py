@@ -21,11 +21,26 @@ class UnansweredStartError(ServiceError):
 
 
 @dataclass(frozen=True)
+class Check:
+    """One of the target repository's own checks, on the patch of a run."""
+
+    name: str
+    command: str
+    # `passed`, or any other word when it does not speak for the patch.
+    result: str
+    exit_code: int | None
+    duration_ms: int | None
+
+
+@dataclass(frozen=True)
 class Run:
     # `running`, or any other word when it is over.
     status: str
     error: str
     has_patch: bool
+    checks: tuple[Check, ...] = ()
+    # The tokens and their cost, as AMP counts them. An AMP before 2026-12-27 does not say.
+    usage: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -92,17 +107,34 @@ class Amp:
             if error.code != "unknown_run":
                 raise
             return Run("unknown_run", "AMP no longer knows this run", has_patch=False)
-        return Run(run["status"], run["error"] or "", run["outputs"]["patch"] is not None)
+        return Run(
+            status=run["status"],
+            error=run["error"] or "",
+            has_patch=run["outputs"]["patch"] is not None,
+            checks=tuple(
+                Check(
+                    name=check["name"],
+                    command=check["command"],
+                    result=check["result"],
+                    exit_code=check["exit_code"],
+                    duration_ms=check["duration_ms"],
+                )
+                for check in run["checks"]
+            ),
+            usage=run.get("usage"),
+        )
 
-    def patch(self, run_id: str) -> str:
-        patch = self._service.ask("GET", f"/v1/runs/{run_id}/outputs/patch")
-        return patch.decode(errors="replace")
+    def patch(self, run_id: str) -> bytes:
+        return self._service.ask("GET", f"/v1/runs/{run_id}/outputs/patch")
 
-    def models(self, run_id: str) -> tuple[list[str] | None, str | None]:
-        """The models that answered in this run by their names, and the upstream that answered for
-        them, as in `upstream()`. Each is None when AMP does not know."""
-        state = self._ask("GET", f"/v1/runs/{run_id}/outputs/factory_state")["state"]
-        return state["models"]["value"], state["model_upstream"]["value"]
+    def factory_state(self, run_id: str) -> dict[str, Any] | None:
+        """What the run ran with. AMP keeps it also of a run that it no longer knows otherwise."""
+        try:
+            return self._ask("GET", f"/v1/runs/{run_id}/outputs/factory_state")["state"]
+        except RefusedRequestError as error:
+            if error.code in ("unknown_run", "unknown_output"):
+                return None
+            raise
 
     def _ask(self, method: str, path: str, **options: Any) -> Any:
         return self._service.ask_json(method, path, **options)

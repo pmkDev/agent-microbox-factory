@@ -61,6 +61,9 @@ class Pull(Item):
     head: str
     base: str
     from_fork: bool = False
+    # When and by whom it was merged, and the commit that came of it.
+    merged: dict[str, Any] | None = None
+    closed_at: str | None = None
     reviews: list[dict[str, Any]] = field(default_factory=list[dict[str, Any]])
 
 
@@ -194,6 +197,26 @@ class FakeGitHub:
     def retarget(self, pull: Pull, base: str) -> None:
         pull.updated_at = pull.changed_at = self.now()
         pull.base = base
+
+    def review(self, pull: Pull, verdict: str, by: str, kind: str = "User") -> None:
+        pull.updated_at = self.now()
+        user = {"login": by, "type": kind}
+        said = {"commit_id": pull.head, "body": "", "user": user, "state": verdict}
+        pull.reviews.append({**said, "submitted_at": pull.updated_at})
+
+    def merge(self, pull: Pull, by: str = "maintainer", kind: str = "User") -> str:
+        """Somebody merges it, as a squash. The commit that comes of it."""
+        self.close_pull(pull)
+        commit = f"{pull.number:040x}"
+        user = {"login": by, "type": kind}
+        pull.merged = {"merged_at": pull.closed_at, "merged_by": user, "merge_commit_sha": commit}
+        return commit
+
+    def close_pull(self, pull: Pull) -> None:
+        pull.state, pull.closed_at = "closed", self.now()
+
+    def reopen(self, pull: Pull) -> None:
+        pull.state, pull.closed_at, pull.updated_at = "open", None, self.now()
 
     def now(self) -> str:
         """GitHub's clock. It shows whole seconds, and here it goes on by one for each change."""
@@ -342,6 +365,10 @@ class FakeGitHub:
             "head": {"sha": pull.head},
             "base": {"sha": pull.base, "ref": pull.base},
             "labels": [{"name": name} for name in pull.labels],
+            "state": pull.state,
+            "closed_at": pull.closed_at,
+            "merged": pull.merged is not None,
+            **(pull.merged or {"merged_at": None, "merged_by": None, "merge_commit_sha": "0" * 40}),
         }
 
     def _review(self, pull: Pull, review: dict[str, Any]) -> tuple[int, Any]:
@@ -351,7 +378,8 @@ class FakeGitHub:
             return 422, {"message": "Unprocessable Entity"}
         if len(review["body"]) > 65536:
             return 422, {"message": "Body is too long"}
-        pull.reviews.append({**review, "user": {"login": BOT}, "state": "COMMENTED"})
+        said = {"user": {"login": BOT, "type": "Bot"}, "state": "COMMENTED"}
+        pull.reviews.append({**review, **said, "submitted_at": self.now()})
         return 200, pull.reviews[-1]
 
     def _git(self, request: Request) -> tuple[int, dict[str, str], bytes]:

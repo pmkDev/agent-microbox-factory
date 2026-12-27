@@ -1,0 +1,307 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Evidence record",
+  "description": "All that happened to one work item. What the parts mean: docs/evidence-record.md.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "factory",
+    "workItem",
+    "approvalsRequired",
+    "release",
+    "endedAt",
+    "abortReason",
+    "durationSeconds",
+    "attempts",
+    "reworkRounds",
+    "limitsHit",
+    "stops",
+    "runs",
+    "proofs",
+    "reviews",
+    "pullRequest"
+  ],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "factory": { "type": "string", "description": "The name in its factory.yaml." },
+    "workItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "repository", "number", "commit", "title", "text"],
+      "properties": {
+        "kind": { "enum": ["issue", "pull_request"] },
+        "repository": { "type": "string" },
+        "number": { "type": "integer", "minimum": 1 },
+        "commit": {
+          "anyOf": [{"$ref": "#/$defs/commit"}, {"type": "null"}],
+          "description": "The one its first run starts from. Null until an issue has a run."
+        },
+        "title": { "type": ["string", "null"], "description": "At the release." },
+        "text": {
+          "type": ["string", "null"],
+          "description": "Of an issue, at the release. Null for a pull request."
+        }
+      }
+    },
+    "approvalsRequired": {
+      "const": 1,
+      "description": "How many people have to release it. Not adjustable yet."
+    },
+    "release": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "at", "actor", "labels"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "GitHub's id of the event that set the last label."
+        },
+        "at": { "$ref": "#/$defs/time" },
+        "actor": { "$ref": "#/$defs/actor" },
+        "labels": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "endedAt": {
+      "anyOf": [{"$ref": "#/$defs/time"}, {"type": "null"}],
+      "description": "When its result was posted, or given up."
+    },
+    "abortReason": {
+      "type": ["string", "null"],
+      "description": "Why it ended without what the factory was to deliver."
+    },
+    "durationSeconds": {
+      "type": ["integer", "null"],
+      "minimum": 0,
+      "description": "From the release to the end, waiting included."
+    },
+    "attempts": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Runs, also starts of which no run came."
+    },
+    "reworkRounds": { "type": "integer", "minimum": 0 },
+    "limitsHit": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["limit", "allowed", "at", "actor"],
+        "properties": {
+          "limit": {
+            "enum": ["workItemsAtOnce", "workItemsPerDay", "runsPerWorkItem", "ampRuns"]
+          },
+          "allowed": { "type": "integer", "minimum": 1 },
+          "at": { "$ref": "#/$defs/time", "description": "The first time." },
+          "actor": { "$ref": "#/$defs/actor" }
+        }
+      }
+    },
+    "stops": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["at", "actor"],
+        "properties": { "at": { "$ref": "#/$defs/time" }, "actor": { "$ref": "#/$defs/actor" } }
+      }
+    },
+    "runs": { "type": "array", "items": { "$ref": "#/$defs/run" } },
+    "proofs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["stage", "proof", "at", "actor", "commit", "holds", "reason", "runs"],
+        "properties": {
+          "stage": { "type": "string" },
+          "proof": { "type": "string" },
+          "at": { "$ref": "#/$defs/time" },
+          "actor": { "$ref": "#/$defs/actor" },
+          "commit": { "$ref": "#/$defs/commit", "description": "The one that was judged." },
+          "holds": { "type": "boolean" },
+          "reason": { "type": ["string", "null"], "description": "Why it does not hold." },
+          "runs": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "The ids of the runs it rests on. One can belong to another work item at the same commit."
+          }
+        }
+      }
+    },
+    "reviews": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["at", "actor", "commit", "verdict", "findings"],
+        "properties": {
+          "at": {
+            "anyOf": [{"$ref": "#/$defs/time"}, {"type": "null"}],
+            "description": "Null until GitHub has it."
+          },
+          "actor": { "$ref": "#/$defs/actor" },
+          "commit": { "anyOf": [{ "$ref": "#/$defs/commit" }, { "type": "null" }] },
+          "verdict": {
+            "type": "string",
+            "description": "`approved`, `changes_requested`, `commented`, `dismissed`, or what GitHub adds."
+          },
+          "findings": {
+            "anyOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["mustFix", "optional"],
+                "properties": {
+                  "mustFix": { "type": "integer", "minimum": 0 },
+                  "optional": { "type": "integer", "minimum": 0 }
+                }
+              },
+              { "type": "null" }
+            ],
+            "description": "Of the factory's own review."
+          }
+        }
+      }
+    },
+    "pullRequest": {
+      "anyOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["number", "closedAt", "merge"],
+          "properties": {
+            "number": { "type": "integer", "minimum": 1 },
+            "closedAt": { "anyOf": [{ "$ref": "#/$defs/time" }, { "type": "null" }] },
+            "merge": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["at", "actor", "commit", "headCommit"],
+                  "properties": {
+                    "at": { "$ref": "#/$defs/time" },
+                    "actor": { "$ref": "#/$defs/actor" },
+                    "commit": { "$ref": "#/$defs/commit", "description": "On the base branch." },
+                    "headCommit": {
+                      "$ref": "#/$defs/commit",
+                      "description": "The newest one of the pull request when it was merged."
+                    }
+                  }
+                },
+                { "type": "null" }
+              ]
+            }
+          }
+        },
+        { "type": "null" }
+      ]
+    }
+  },
+  "$defs": {
+    "time": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\dZ$",
+      "description": "UTC."
+    },
+    "commit": { "type": "string", "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$" },
+    "actor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "name", "role"],
+      "properties": {
+        "kind": { "enum": ["person", "app", "controller"] },
+        "name": { "type": "string" },
+        "role": { "enum": ["operator", "approver", "viewer"] }
+      }
+    },
+    "run": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "repositoryId",
+        "actor",
+        "stage",
+        "worker",
+        "agent",
+        "model",
+        "commit",
+        "startCommit",
+        "startedAt",
+        "endedAt",
+        "status",
+        "error",
+        "checks",
+        "patch",
+        "usage",
+        "factoryState"
+      ],
+      "properties": {
+        "id": {
+          "type": ["string", "null"],
+          "description": "AMP's. Null when AMP did not answer the start."
+        },
+        "repositoryId": {
+          "type": "string",
+          "description": "The id under which AMP got the commit for this run alone."
+        },
+        "actor": { "$ref": "#/$defs/actor" },
+        "stage": { "type": ["string", "null"] },
+        "worker": { "type": ["string", "null"] },
+        "agent": { "type": ["string", "null"], "description": "AMP's agent definition." },
+        "model": { "type": "string", "description": "The one that had to answer." },
+        "commit": { "$ref": "#/$defs/commit", "description": "The one of the work item." },
+        "startCommit": {
+          "anyOf": [{ "$ref": "#/$defs/commit" }, { "type": "null" }],
+          "description": "The one that AMP got."
+        },
+        "startedAt": { "anyOf": [{ "$ref": "#/$defs/time" }, { "type": "null" }] },
+        "endedAt": { "anyOf": [{ "$ref": "#/$defs/time" }, { "type": "null" }] },
+        "status": {
+          "type": ["string", "null"],
+          "description": "AMP's. `not_started`: AMP knows no run that came of the start. Null while it goes on."
+        },
+        "error": { "type": ["string", "null"] },
+        "checks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "command", "result", "exitCode", "durationMs"],
+            "properties": {
+              "name": { "type": "string" },
+              "command": { "type": "string" },
+              "result": { "type": "string" },
+              "exitCode": { "type": ["integer", "null"] },
+              "durationMs": { "type": ["integer", "null"] }
+            }
+          }
+        },
+        "patch": {
+          "anyOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["sha256", "bytes", "unknown"],
+              "properties": {
+                "sha256": { "type": ["string", "null"], "pattern": "^[0-9a-f]{64}$" },
+                "bytes": { "type": ["integer", "null"] },
+                "unknown": { "type": ["string", "null"], "description": "Why there is no hash." }
+              }
+            },
+            { "type": "null" }
+          ]
+        },
+        "usage": {
+          "type": ["object", "null"],
+          "description": "Tokens and cost, in AMP's own form."
+        },
+        "factoryState": {
+          "type": ["object", "null"],
+          "description": "What the run ran with, in AMP's own form."
+        }
+      }
+    }
+  }
+}

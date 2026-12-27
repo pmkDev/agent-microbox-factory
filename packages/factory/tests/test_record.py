@@ -1,0 +1,476 @@
+"""The evidence record of a work item, as an auditor gets it (docs/evidence-record.md)."""
+
+import hashlib
+import json
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+import pytest
+from controller_program import ControllerProgram
+from factories import Start, leaves, looks_again, review_factory
+from factory.schema import violations
+from fake_amp import FakeAmp
+from fake_github import FakeGitHub, Request
+from program import factory
+
+FOREVER = 1_000_000
+CHANGE = {"price.py": "price = 2\n"}
+FINDING = {
+    "file": "price.py",
+    "line": 1,
+    "problem": "It is 2.",
+    "consequence": "Nobody buys.",
+    "mustFix": True,
+}
+CONTROLLER = {"kind": "controller", "name": "controller", "role": "operator"}
+
+type Record = dict[str, Any]
+type Export = Callable[[], list[Record]]
+
+
+def person(name: str, role: str = "approver") -> dict[str, str]:
+    return {"kind": "person", "name": name, "role": role}
+
+
+@pytest.fixture
+def export(state_dir: Path, tmp_path: Path) -> Export:
+    """The records that `factory export` gives, the oldest release first."""
+
+    def export() -> list[Record]:
+        target = tmp_path / "audit" / "records"
+        done = factory("export", str(target), "--state-dir", str(state_dir))
+        assert done.returncode == 0, done.stderr
+        records = [json.loads(file.read_text()) for file in target.iterdir()]
+        assert f"{len(records)} records" in done.stderr
+        for record in records:
+            assert list(violations(record, "record.schema.json")) == []
+        return sorted(records, key=lambda record: record["release"]["at"])
+
+    return export
+
+
+def until(controller: ControllerProgram, export: Export, holds: Callable[[Record], object]) -> None:
+    """Waits until this holds for the oldest record."""
+    controller.wait_until(lambda: (records := export()) and holds(records[0]))
+
+
+@pytest.fixture
+def on_issues(tmp_path: Path) -> Path:
+    return review_factory(tmp_path, "Issue factory", event="issue_labeled")
+
+
+# --- From the release to the merge ------------------------------------------------------------
+
+
+def test_a_record_follows_a_pull_request_from_its_release_to_its_merge(
+    github: FakeGitHub, amp: FakeAmp, start: Start, export: Export
+) -> None:
+    amp.agent = leaves(FINDING, {**FINDING, "mustFix": False}, {**FINDING, "mustFix": False})
+    amp.checks = [
+        {
+            "name": "tests",
+            "command": "pytest",
+            "result": "failed",
+            "exit_code": 1,
+            "duration_ms": 1200,
+            "error": None,
+        }
+    ]
+    amp.usage = {"models": [], "cost_usd": 0.12, "free_of_charge": False}
+    pull = github.open_pull(CHANGE, title="Raise the price")
+    github.label(pull, "ready-for-review", by="colleague")
+    with start() as controller:
+        controller.wait_until(lambda: pull.reviews)
+        until(controller, export, lambda record: record["endedAt"])
+        github.review(pull, "APPROVED", by="colleague")
+        github.review(pull, "APPROVED", by="helper")
+        github.review(pull, "COMMENTED", by="maintainer", kind="Bot")
+        merged = github.merge(pull, by="maintainer")
+        until(controller, export, lambda record: record["pullRequest"]["merge"])
+    (record,) = export()
+
+    assert record["schemaVersion"] == 1
+    assert record["factory"] == "Example review factory"
+    assert record["workItem"] == {
+        "kind": "pull_request",
+        "repository": "acme/shop",
+        "number": 1,
+        "commit": pull.head,
+        "title": "Raise the price",
+        "text": None,
+    }
+    assert record["release"] == {
+        "id": "LE_1_0",
+        "at": pull.labelled[0]["createdAt"],
+        "actor": person("colleague"),
+        "labels": ["ready-for-review"],
+    }
+    assert record["approvalsRequired"] == 1
+    assert (record["attempts"], record["reworkRounds"], record["abortReason"]) == (1, 0, None)
+    # The fake GitHub's clock is half an hour behind.
+    assert 1500 < record["durationSeconds"] < 2100
+
+    (run,) = record["runs"]
+    ((run_id, seen),) = amp.runs.items()
+    assert run["id"] == run_id
+    assert run["actor"] == CONTROLLER
+    assert (run["stage"], run["worker"], run["agent"]) == ("review", "reviewer", "claude-judging")
+    assert (run["commit"], run["status"], run["error"]) == (pull.head, "succeeded", None)
+    assert run["startCommit"] == seen.request["base_commit"]
+    assert run["startedAt"] <= run["endedAt"] <= record["endedAt"]
+    assert run["patch"] == {
+        "sha256": hashlib.sha256(seen.patch.encode()).hexdigest(),
+        "bytes": len(seen.patch.encode()),
+        "unknown": None,
+    }
+    assert [(c["name"], c["result"], c["exitCode"]) for c in run["checks"]] == [
+        ("tests", "failed", 1)
+    ]
+    assert run["usage"]["cost_usd"] == 0.12
+    assert run["factoryState"]["models"] == {"value": ["claude-opus-5-5"]}
+
+    own, *others = record["reviews"]
+    assert (own["actor"], own["commit"], own["verdict"]) == (CONTROLLER, pull.head, "commented")
+    assert own["findings"] == {"mustFix": 1, "optional": 2}
+    assert [(r["actor"], r["verdict"]) for r in others] == [
+        (person("colleague"), "approved"),
+        (person("helper", "viewer"), "approved"),
+        ({"kind": "app", "name": "maintainer", "role": "viewer"}, "commented"),
+    ]
+    assert record["pullRequest"] == {
+        "number": 1,
+        "closedAt": pull.closed_at,
+        "merge": {
+            "at": pull.closed_at,
+            "actor": person("maintainer"),
+            "commit": merged,
+            "headCommit": pull.head,
+        },
+    }
+
+
+def test_a_record_holds_the_text_of_an_issue_as_it_was_released(
+    github: FakeGitHub, amp: FakeAmp, start: Start, export: Export, on_issues: Path
+) -> None:
+    amp.agent = leaves()
+    issue = github.open_issue("ready-for-review", title="Wrong price", text="It is 1, not 2.")
+    with start(on_issues) as controller:
+        controller.wait_until(lambda: amp.runs)
+        github.edit(issue, title="Never mind", text="Something else")
+        until(controller, export, lambda record: record["endedAt"])
+    (record,) = export()
+    item = record["workItem"]
+    assert (item["kind"], item["title"], item["text"]) == (
+        "issue",
+        "Wrong price",
+        "It is 1, not 2.",
+    )
+    assert item["commit"] == github.main
+    assert record["pullRequest"] is None
+    assert record["runs"][0]["patch"]["sha256"]
+
+
+def test_each_commit_and_each_release_has_a_record_of_its_own_and_all_learn_of_the_merge(
+    github: FakeGitHub, amp: FakeAmp, start: Start, export: Export
+) -> None:
+    amp.agent = leaves()
+    pull = github.open_pull(CHANGE, "ready-for-review")
+    first = pull.head
+    with start() as controller:
+        controller.wait_until(lambda: len(pull.reviews) == 1)
+        github.push(pull, {"price.py": "price = 3\n"})
+        controller.wait_until(lambda: len(pull.reviews) == 2)
+        github.unlabel(pull, "ready-for-review")
+        github.label(pull, "ready-for-review")
+        controller.wait_until(lambda: len(pull.reviews) == 3)
+        github.merge(pull, by="renovate", kind="Bot")
+        controller.wait_until(lambda: all(r["pullRequest"]["merge"] for r in export()))
+    records = export()
+    commits = sorted(record["workItem"]["commit"] for record in records)
+    assert commits == sorted([first, pull.head, pull.head])
+    for record in records:
+        merge = record["pullRequest"]["merge"]
+        # Whoever reads it sees whether the reviewed commit is the merged one.
+        assert merge["headCommit"] == pull.head
+        assert merge["actor"] == {"kind": "app", "name": "renovate", "role": "approver"}
+
+
+def test_a_pull_request_that_is_closed_can_be_opened_again_and_merged(
+    github: FakeGitHub, amp: FakeAmp, start: Start, export: Export
+) -> None:
+    amp.agent = leaves()
+    pull = github.open_pull(CHANGE, "ready-for-review")
+    with start() as controller:
+        controller.wait_until(lambda: pull.reviews)
+        github.close_pull(pull)
+        until(controller, export, lambda record: record["pullRequest"]["closedAt"])
+        assert export()[0]["pullRequest"]["merge"] is None
+        asked = [r for r in github.requests if r.path.endswith("/pulls/1")]
+        looks_again(github, controller)
+        # What is closed is not asked for at every look.
+        assert [r for r in github.requests if r.path.endswith("/pulls/1")] == asked
+    with start() as controller:
+        github.reopen(pull)
+        until(controller, export, lambda record: not record["pullRequest"]["closedAt"])
+        github.merge(pull)
+        until(controller, export, lambda record: record["pullRequest"]["merge"])
+
+
+def test_a_merge_during_the_review_is_kept_next_to_the_review(
+    github: FakeGitHub, amp: FakeAmp, start: Start, export: Export
+) -> None:
+    amp.agent, amp.still_running = leaves(FINDING), FOREVER
+    pull = github.open_pull(CHANGE, "ready-for-review")
+    github.review(pull, "APPROVED", by="colleague")
+    with start() as controller:
+        controller.wait_until(lambda: "started run" in controller.output())
+        github.merge(pull)
+        until(controller, export, lambda record: record["pullRequest"]["merge"])
+        next(iter(amp.runs.values())).still_running = 0
+        until(controller, export, lambda record: record["endedAt"])
+    (record,) = export()
+    assert [review["actor"] for review in record["reviews"]] == [CONTROLLER, person("colleague")]
+
+
+def test_a_list_that_github_does_not_give_out_closes_no_pull_request(
+    github: FakeGitHub, amp: FakeAmp, start: Start, export: Export
+) -> None:
+    amp.agent = leaves()
+    pull = github.open_pull(CHANGE, "ready-for-review")
+    with start() as controller:
+        controller.wait_until(lambda: pull.reviews)
+        github.trouble = lambda request: 502 if "/pulls?" in request.path else None
+        looks_again(github, controller)
+        assert not [r for r in github.requests[-5:] if r.path.endswith("/pulls/1")]
+    assert export()[0]["pullRequest"]["closedAt"] is None
+
+
+# --- Limits, stops and aborts -----------------------------------------------------------------
+
+
+def test_a_record_names_the_limits_that_kept_the_work_waiting(
+    github: FakeGitHub, amp: FakeAmp, start: Start, export: Export, tmp_path: Path
+) -> None:
+    amp.agent, amp.still_running = leaves(), FOREVER
+    pulls = [github.open_pull({"price.py": f"{n}\n"}, "ready-for-review") for n in (2, 3)]
+    limits = "{workItemsAtOnce: 1, workItemsPerDay: 1}"
+    with start(review_factory(tmp_path, limits=limits)) as controller:
+        controller.wait_until(lambda: "waits" in controller.output())
+        looks_again(github, controller)
+        next(iter(amp.runs.values())).still_running = 0
+        controller.wait_until(lambda: pulls[0].reviews)
+        controller.wait_until(lambda: "a day are the limit" in controller.output())
+    first, second = export()
+    assert first["limitsHit"] == []
+    hits = [(hit["limit"], hit["allowed"], hit["actor"]) for hit in second["limitsHit"]]
+    assert hits == [("workItemsAtOnce", 1, CONTROLLER), ("workItemsPerDay", 1, CONTROLLER)]
+    assert (second["runs"], second["endedAt"]) == ([], None)
+
+
+def test_a_record_counts_the_starts_of_which_no_run_came(
+    github: FakeGitHub, amp: FakeAmp, start: Start, export: Export, tmp_path: Path
+) -> None:
+    amp.faults_before_start = FOREVER
+    pull = github.open_pull(CHANGE, "ready-for-review")
+    with start(review_factory(tmp_path, limits="{runsPerWorkItem: 2}")) as controller:
+        controller.wait_until(lambda: pull.reviews)
+        until(controller, export, lambda record: record["endedAt"])
+    (record,) = export()
+    assert record["attempts"] == 2
+    assert [(run["id"], run["status"]) for run in record["runs"]] == [(None, "not_started")] * 2
+    assert [hit["limit"] for hit in record["limitsHit"]] == ["runsPerWorkItem"]
+    assert "2 runs were started" in record["abortReason"]
+    assert record["reviews"] == []
+
+
+def test_a_start_that_amp_refuses_is_no_attempt(
+    github: FakeGitHub, amp: FakeAmp, start: Start, export: Export
+) -> None:
+    amp.agents = ()
+    pull = github.open_pull(CHANGE, "ready-for-review")
+    with start() as controller:
+        controller.wait_until(lambda: pull.reviews)
+        until(controller, export, lambda record: record["endedAt"])
+    (record,) = export()
+    assert (record["attempts"], record["runs"]) == (0, [])
+    assert "unknown agent" in record["abortReason"]
+
+
+def test_a_record_names_the_operator_who_stopped_the_work(
+    github: FakeGitHub, amp: FakeAmp, start: Start, export: Export, state_dir: Path
+) -> None:
+    amp.still_running = FOREVER
+    pull = github.open_pull(CHANGE, "ready-for-review")
+    place = ["--state-dir", str(state_dir)]
+    with start() as controller:
+        controller.wait_until(lambda: "started run" in controller.output())
+        assert factory("stop", *place, "--amp-url", amp.url).returncode == 0
+        until(controller, export, lambda record: record["stops"])
+        assert factory("resume", *place).returncode == 0
+        controller.wait_until(lambda: pull.reviews)
+    (record,) = export()
+    (stop,) = record["stops"]
+    assert stop["actor"] == person("operator", "operator")
+    assert record["runs"][0]["status"] == "stopped"
+    assert "stopped" in record["abortReason"]
+
+
+def test_a_run_that_failed_is_the_reason_of_an_abort(
+    github: FakeGitHub, amp: FakeAmp, start: Start, export: Export
+) -> None:
+    amp.status, amp.error = "agent_failed", "the agent ended with 1"
+    pull = github.open_pull(CHANGE, "ready-for-review")
+    with start() as controller:
+        controller.wait_until(lambda: pull.reviews)
+    (record,) = export()
+    assert "agent_failed" in record["abortReason"]
+    assert "the agent ended with 1" in record["abortReason"]
+    assert record["runs"][0]["error"] == "the agent ended with 1"
+    assert record["reviews"] == []
+
+
+def test_a_review_that_github_never_took_is_none(
+    github: FakeGitHub, amp: FakeAmp, start: Start, export: Export
+) -> None:
+    amp.agent = leaves(FINDING)
+
+    def trouble(request: Request) -> int | None:
+        return 422 if (request.method, request.path[-8:]) == ("POST", "/reviews") else None
+
+    github.trouble = trouble
+    github.open_pull(CHANGE, "ready-for-review")
+    with start() as controller:
+        until(controller, export, lambda record: record["endedAt"])
+    (record,) = export()
+    assert record["reviews"] == []
+    assert "GitHub does not take the result" in record["abortReason"]
+
+
+# --- What a record survives -------------------------------------------------------------------
+
+
+def test_a_record_survives_restarts_of_the_controller_and_of_amp(
+    github: FakeGitHub, amp: FakeAmp, start: Start, export: Export
+) -> None:
+    amp.agent, amp.still_running = leaves(FINDING), FOREVER
+    pull = github.open_pull(CHANGE, "ready-for-review")
+    with start() as controller:
+        controller.wait_until(lambda: "started run" in controller.output())
+        controller.process.kill()
+        controller.process.wait(timeout=30)
+    (begun,) = export()
+    next(iter(amp.runs.values())).still_running = 0
+    with start() as controller:
+        controller.wait_until(lambda: pull.reviews)
+        until(controller, export, lambda record: record["endedAt"])
+    (ended,) = export()
+    assert ended["release"] == begun["release"]
+    assert len(ended["runs"]) == 1
+    assert ended["runs"][0]["startedAt"] == begun["runs"][0]["startedAt"]
+
+    # AMP forgets its runs, or deletes their outputs. The merge is still added.
+    amp.runs.clear()
+    with start() as controller:
+        looks_again(github, controller)
+        github.merge(pull)
+        until(controller, export, lambda record: record["pullRequest"]["merge"])
+    (merged,) = export()
+    assert merged["runs"] == ended["runs"]
+
+
+def test_a_merge_while_the_controller_was_down_is_found_later(
+    github: FakeGitHub, amp: FakeAmp, start: Start, export: Export
+) -> None:
+    amp.agent = leaves()
+    pull = github.open_pull(CHANGE, "ready-for-review")
+    with start() as controller:
+        controller.wait_until(lambda: pull.reviews)
+    github.merge(pull)
+    with start() as controller:
+        until(controller, export, lambda record: record["pullRequest"]["merge"])
+
+
+def test_a_run_that_amp_forgot_has_a_record_too(
+    github: FakeGitHub, amp: FakeAmp, start: Start, export: Export
+) -> None:
+    amp.still_running = FOREVER
+    pull = github.open_pull(CHANGE, "ready-for-review")
+    with start() as controller:
+        controller.wait_until(lambda: "started run" in controller.output())
+        amp.runs.clear()
+        controller.wait_until(lambda: pull.reviews)
+    (run,) = export()[0]["runs"]
+    assert (run["status"], run["patch"], run["factoryState"]) == ("unknown_run", None, None)
+
+
+@pytest.mark.parametrize("content", ["", "[]", '{"schemaVersion": 2}'])
+def test_a_record_that_cannot_be_read_is_not_passed_over(
+    content: str, github: FakeGitHub, start: Start, state_dir: Path, tmp_path: Path
+) -> None:
+    records = state_dir / "records"
+    records.mkdir()
+    (records / "acme-shop-1.json").write_text(content)
+    with start() as controller:
+        assert controller.process.wait(timeout=30) == 1
+    assert "acme-shop-1.json" in controller.output()
+    target = tmp_path / "audit"
+    done = factory("export", str(target), "--state-dir", str(state_dir))
+    assert done.returncode == 1
+    assert "acme-shop-1.json" in done.stderr
+    assert not target.exists()
+    (records / "acme-shop-1.json").unlink()
+
+
+# --- Credentials ------------------------------------------------------------------------------
+
+
+def test_a_record_contains_no_credential(
+    github: FakeGitHub, amp: FakeAmp, start: Start, export: Export, on_issues: Path, state_dir: Path
+) -> None:
+    secrets = [
+        "ghp_" + "dummysecret0000dummysecret0000",
+        "ghs_4711_" + "eyJkdW1teSI6.eyJkdW1teSI6.dummy-secret-0000",
+        "eyJkdW1teSI6" + ".eyJkdW1teSI6.dummy-secret-0001",
+        "sk-ant-" + "api03-dummy-secret-0002",
+        "AKIA" + "DUMMYSECRET00000",
+    ]
+    key = (
+        "-----BEGIN RSA " + "PRIVATE KEY-----\ndummy-line-0000\n-----END RSA " + "PRIVATE KEY-----"
+    )
+    amp.agent = leaves()
+    amp.error, amp.status = f"it said {secrets[0]}", "agent_failed"
+    amp.checks = [
+        {
+            "name": "tests",
+            "command": f"TOKEN={secrets[3]} pytest",
+            "result": "failed",
+            "exit_code": 1,
+            "duration_ms": 1,
+            "error": None,
+        }
+    ]
+    issue = github.open_issue(
+        "ready-for-review",
+        title=f"Leaked {secrets[4]}",
+        text=f"Before {' and '.join(secrets)}\n{key}\nafter",
+    )
+    with start(on_issues) as controller:
+        controller.wait_until(issue.said)
+        until(controller, export, lambda record: record["endedAt"])
+    (record,) = export()
+    assert record["workItem"]["text"].startswith("Before [credential removed] and ")
+    assert record["workItem"]["text"].endswith("\n[credential removed]\nafter")
+    assert record["workItem"]["title"] == "Leaked [credential removed]"
+
+    # The App's own key, its signatures and its tokens are looked for as well.
+    signed = [
+        request.headers["authorization"].split()[1]
+        for request in github.requests
+        if "authorization" in request.headers
+    ]
+    everything = [*secrets, "dummy-line-0000", *github.key.splitlines()[1:-1], *signed]
+    everything += github.tokens
+    kept = [file.read_text() for file in (state_dir / "records").iterdir()]
+    texts = [json.dumps(record), *kept]
+    assert not [secret for secret in everything if any(secret in text for text in texts)]

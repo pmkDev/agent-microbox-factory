@@ -31,6 +31,8 @@ sequenceDiagram
 
 Every review is a comment. There is no code that approves, asks for changes or merges.
 
+What happened to each work item, up to its merge, is kept in one file, its [evidence record](evidence-record.md). `factory export` copies them.
+
 | Said on the pull request instead of findings | Why |
 |---|---|
 | The patch is too large | A task has at most 64 KiB in AMP, the prompts and the patch together. |
@@ -77,7 +79,7 @@ The label is the release: it says that the work may cost money. The controller a
 
 ## Restart and stop
 
-**A restart** costs nothing. The controller writes each step into its state directory before it takes it, and goes on from there: a run that was going on is awaited, a result that was not posted is posted. That holds also for the work of a factory that is no longer named at the start. A run that AMP no longer knows counts as failed. Without the state directory it still repeats no review, but forgets the runs that are going on and how many work items the day has had. It does not start with a state that it cannot read.
+**A restart** costs nothing. The controller writes each step into its state directory before it takes it, and goes on from there: a run that was going on is awaited, a result that was not posted is posted. That holds also for the work of a factory that is no longer named at the start. A run that AMP no longer knows counts as failed. Without the state directory it still repeats no review, but forgets the runs that are going on and how many work items the day has had, and the evidence records are gone. It does not start with a state that it cannot read.
 
 **Stopping everything** is one command. It ends every run of the factories in AMP, and nothing starts any more, also after a restart:
 

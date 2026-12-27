@@ -32,6 +32,8 @@ class Run:
     error: str | None
     models: dict[str, Any]
     upstream: dict[str, Any]
+    checks: list[dict[str, Any]]
+    usage: dict[str, Any] | None
 
 
 @dataclass
@@ -41,6 +43,9 @@ class FakeAmp:
     status: str = "succeeded"
     error: str | None = None
     models: dict[str, Any] = field(default_factory=lambda: {"value": ["claude-opus-5-5"]})
+    # What the repository's checks came to, and what the run used. An older AMP does not say that.
+    checks: list[dict[str, Any]] = field(default_factory=list[dict[str, Any]])
+    usage: dict[str, Any] | None = None
     # A test puts in here the status and code that the start of a run is refused with.
     refusal: tuple[int, str] | None = None
     # What answers the model calls, as `GET /v1/upstream` says.
@@ -55,6 +60,8 @@ class FakeAmp:
     agents: tuple[str, ...] = ("claude-judging",)
     runs: dict[str, Run] = field(default_factory=dict[str, Run])
     received: list[bytes] = field(default_factory=list[bytes])
+    # How many repositories it was told of. It gives out no id twice.
+    announced: int = 0
     bundles: dict[str, bytes | None] = field(default_factory=dict[str, bytes | None])
 
     def __post_init__(self) -> None:
@@ -73,7 +80,8 @@ class FakeAmp:
         if (method, path) == ("POST", "/v1/repositories"):
             if json.loads(body)["size_bytes"] > self.largest:
                 return 413, {"error": "the bundle is too large", "code": "repository_too_large"}
-            name = f"repository-{len(self.bundles)}"
+            self.announced += 1
+            name = f"repository-{self.announced}"
             self.bundles[name] = None
             return 201, {"repository_id": name}
         if match := re.fullmatch(r"PUT /v1/repositories/([\w-]+)", f"{method} {path}"):
@@ -125,7 +133,15 @@ class FakeAmp:
         run_id = f"20261227T100000Z-{len(self.runs):016x}"
         patch = self._work(bundle, request["base_commit"], request["task"])
         self.runs[run_id] = Run(
-            request, patch, self.still_running, self.status, self.error, self.models, self.upstream
+            request,
+            patch,
+            self.still_running,
+            self.status,
+            self.error,
+            self.models,
+            self.upstream,
+            self.checks,
+            self.usage,
         )
         if self.faults_after_start:
             return self._fault()
@@ -157,7 +173,9 @@ class FakeAmp:
             "run_id": run_id,
             "status": "running" if running else run.status,
             "error": None if running else run.error,
+            "checks": [] if running else run.checks,
             "outputs": {"patch": "somewhere" if kept else None},
+            **({} if self.usage is None else {"usage": None if running else run.usage}),
         }
 
     def _output(self, run: Run, name: str) -> tuple[int, Any]:
