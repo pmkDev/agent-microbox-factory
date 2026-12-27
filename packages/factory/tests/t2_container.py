@@ -1,4 +1,6 @@
-"""T2: the controller's image, between the fake GitHub and the fake AMP. Needs Docker.
+"""T2: the controller's image, between the fake GitHub and the fake AMP, and the page next to it, as
+a browser shows it. Needs Docker with Compose, and Google Chrome or Chromium (CHROME names another
+program).
 
     docker build --file packages/factory/Dockerfile --tag factory .
     FACTORY_IMAGE=factory uv run --locked pytest packages/factory/tests/t2_container.py
@@ -10,8 +12,10 @@ import json
 import os
 import shutil
 import subprocess
+from collections.abc import Iterator
 from pathlib import Path
 
+import pytest
 from container import container, image
 from fake_amp import FakeAmp
 from fake_github import FakeGitHub
@@ -87,3 +91,157 @@ def test_no_key_that_lies_in_the_checkout_gets_into_the_build(tmp_path: Path) ->
     assert f"{source}/cli.py" in names
     assert f"{source}/schemas/findings.schema.json" in names
     assert not [name for name in names if name.endswith(".pem") or "/tests/" in name]
+
+
+# --- The page -------------------------------------------------------------------------------------
+
+COMPOSE = REPOSITORY / "packages/page/compose.yaml"
+PORT = 18090
+PAGE = f"http://127.0.0.1:{PORT}/"
+# If it were taken for markup, it would change the title of the page.
+ATTACK = "<img src=x onerror=\"document.title='taken'\"><b>bold</b>"
+AS_TEXT = "&lt;img src=x onerror=\"document.title='taken'\"&gt;&lt;b&gt;bold&lt;/b&gt;"
+
+
+class Page:
+    """Both containers of the page, as docs/page.md starts them."""
+
+    def __init__(self, folder: Path) -> None:
+        self.folder = folder
+        self._environment = {
+            **os.environ,
+            "FACTORY_USER": f"{os.getuid()}:{os.getgid()}",
+            "FACTORY_PAGE_DIR": str(folder),
+            "FACTORY_PAGE_PORT": str(PORT),
+        }
+
+    def compose(self, *arguments: str) -> str:
+        command = ["docker", "compose", "--project-name", "factory-page-test"]
+        done = subprocess.run(
+            [*command, "--file", str(COMPOSE), *arguments],
+            capture_output=True,
+            text=True,
+            check=False,
+            env=self._environment,
+        )
+        assert done.returncode == 0, done.stderr
+        return done.stdout
+
+    def container(self, service: str) -> str:
+        return self.compose("ps", "--quiet", service).strip()
+
+    def python(self, service: str, program: str) -> str:
+        """What this program says in the container."""
+        return self.compose("exec", "--no-TTY", service, "python", "-c", program).strip()
+
+
+@pytest.fixture
+def page(tmp_path: Path) -> Iterator[Page]:
+    folder = tmp_path / "page"
+    folder.mkdir()
+    page = Page(folder)
+    page.compose("up", "--build", "--detach")
+    yield page
+    page.compose("down", "--volumes")
+
+
+def in_a_browser(address: str, profile: Path) -> str:
+    """The document after some seconds, as HTML."""
+    names = [os.environ.get("CHROME"), "google-chrome", "chromium"]
+    chrome = next((found for name in names if name and (found := shutil.which(name))), None)
+    assert chrome, "Google Chrome or Chromium is needed, or CHROME must name one"
+    command = [chrome, "--headless", "--disable-gpu", f"--user-data-dir={profile}"]
+    command += ["--no-sandbox"] if os.getuid() == 0 else []
+    command += ["--no-proxy-server", "--virtual-time-budget=8000", "--dump-dom", address]
+    done = subprocess.run(command, capture_output=True, text=True, check=True, timeout=120)
+    return done.stdout
+
+
+def test_the_page_shows_a_run_and_its_log_as_text(
+    page: Page, github: FakeGitHub, amp: FakeAmp, key_file: Path, tmp_path: Path
+) -> None:
+    amp.still_running = 1_000_000
+    pull = github.open_pull({"price.py": "price = 2\n"}, "ready-for-review", title=ATTACK)
+    log = tmp_path / "container.log"
+    name, controller = container(
+        EXAMPLES / "review", key_file, github, amp.url, log, page=page.folder
+    )
+    try:
+        with controller:
+            controller.wait_until(lambda: amp.runs, patience=60)
+            controller.wait_until(lambda: "started run" in controller.output())
+            ((run_id, run),) = amp.runs.items()
+            run.log += [
+                {"sequence": 1, "type": "model_message", "text": f"I say {ATTACK}"},
+                {"sequence": 2, "type": "tool_call", "tool": ATTACK, "input": {ATTACK: ATTACK}},
+                {"sequence": 3, "type": ATTACK, "text": "of a later AMP"},
+            ]
+            overview = in_a_browser(PAGE, tmp_path / "browser")
+            followed = in_a_browser(f"{PAGE}#run={run_id}", tmp_path / "browser")
+            # The work goes on without the page.
+            page.compose("stop")
+            amp.status, run.still_running = "succeeded", 0
+            controller.wait_until(lambda: pull.reviews)
+    finally:
+        docker("rm", "--force", name)
+
+    for shown in (overview, followed):
+        assert "<title>Factory</title>" in shown
+        assert "<img" not in shown
+        assert "<b>bold" not in shown
+        assert AS_TEXT in shown
+        assert "The controller answers." in shown
+    assert "Example review factory" in overview
+    assert f'href="{github.url}/acme/shop/pull/1"' in overview
+    assert f'href="#run={run_id}"' in overview
+    assert "Live log" in overview
+    assert f"I say {AS_TEXT}" in followed
+    assert "of a later AMP" in followed
+    assert ">Live</p>" in followed
+
+
+# Whether this address takes a connection from where the program runs.
+CONNECT = """
+import socket
+try:
+    socket.create_connection(({host!r}, {port}), timeout=5).close()
+    print("connected")
+except OSError:
+    print("no way")
+"""
+
+
+def test_the_page_reaches_nothing_and_holds_nothing(page: Page, amp: FakeAmp) -> None:
+    amp_port = int(amp.url.rpartition(":")[2])
+    # There is something to reach: another container finds it.
+    here = CONNECT.format(host="127.0.0.1", port=amp_port)
+    beside = ["run", "--rm", "--network", "host", "--entrypoint", "python", "factory-page", "-c"]
+    assert docker(*beside, here).strip() == "connected"
+
+    # Its only interface is its own loopback, so no address leads anywhere, AMP's and GitHub's
+    # included.
+    interfaces = "import socket; print([name for _, name in socket.if_nameindex()])"
+    assert page.python("page", interfaces) == "['lo']"
+    assert page.python("page", here) == "no way"
+    assert page.python("page", CONNECT.format(host="github.com", port=443)) == "no way"
+    # The door has a network, but AMP is not in it.
+    gateway = "docker inspect --format {{range.NetworkSettings.Networks}}{{.Gateway}}{{end}}"
+    host = docker(*gateway.split()[1:], page.container("door")).strip()
+    for address in ("127.0.0.1", host):
+        way = CONNECT.format(host=address, port=amp_port)
+        assert page.python("door", way) == "no way", address
+
+    # What it is given: the folder with the controller's socket, the one with its own, no more.
+    for service, targets in (("page", {"/run/interface", "/run/door"}), ("door", {"/run/door"})):
+        (told,) = json.loads(docker("inspect", page.container(service)))
+        assert {mount["Destination"] for mount in told["Mounts"]} == targets
+        known = {"PATH", "LANG", "GPG_KEY", "PYTHON_VERSION", "PYTHON_SHA256"}
+        known |= {"PYTHONDONTWRITEBYTECODE", "PYTHONPATH"}
+        assert {entry.partition("=")[0] for entry in told["Config"]["Env"]} <= known
+        assert told["HostConfig"]["ReadonlyRootfs"]
+        assert told["HostConfig"]["CapDrop"] == ["ALL"]
+        assert told["Config"]["User"] == f"{os.getuid()}:{os.getgid()}"
+        assert not told["HostConfig"]["Privileged"]
+    # The browser's way in is on this machine's loopback address only.
+    ports = json.loads(docker("inspect", page.container("door")))[0]["NetworkSettings"]["Ports"]
+    assert ports == {"8090/tcp": [{"HostIp": "127.0.0.1", "HostPort": str(PORT)}]}

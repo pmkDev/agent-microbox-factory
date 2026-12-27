@@ -38,7 +38,7 @@ Anyone reading the repository later must be able to follow how a feature came ab
 
 ## Commands
 
-Python is a uv workspace; its packages are members under `packages/`. `packages/factory` holds the `factory` command and the image of the controller ([docs/controller.md](docs/controller.md)).
+Python is a uv workspace; its packages are members under `packages/`. `packages/factory` holds the `factory` command and the image of the controller ([docs/controller.md](docs/controller.md)), `packages/page` the page and its image ([docs/page.md](docs/page.md)).
 
 ```sh
 uv sync --locked --all-packages               # install the workspace and dev tools
@@ -51,7 +51,7 @@ uv run --locked factory check <directory>     # is this a factory that can be us
 
 # T2: files named t2_*.py, which pytest runs only when they are named
 docker build --file packages/factory/Dockerfile --tag factory .
-FACTORY_IMAGE=factory uv run --locked pytest packages/factory/tests/t2_container.py   # needs Docker
+FACTORY_IMAGE=factory uv run --locked pytest packages/factory/tests/t2_container.py   # needs Docker with Compose, and Chrome
 FACTORY_IMAGE=factory uv run --locked pytest packages/factory/tests/t2_amp.py         # needs AMP too, with the mock model
 ```
 
