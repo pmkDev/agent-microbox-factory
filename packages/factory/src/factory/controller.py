@@ -554,7 +554,13 @@ class Controller:
     def _start(self, item: WorkItem, work: Work) -> None:
         with tempfile.TemporaryDirectory(prefix="factory-") as scratch:
             url = f"{self._github_url}/{item.repository}.git"
-            token = self._github.fetch_token(item.repository)
+            try:
+                token = self._github.fetch_token(item.repository)
+            except RefusedRequestError as error:
+                if error.status not in _GONE:
+                    raise
+                self._without_run(item, str(error))
+                return
             # An issue's run starts from what is on the default branch: people let that in. The
             # foreman changes nothing that a check could judge.
             trusted = item.kind == "issue" and work.stage != FOREMAN

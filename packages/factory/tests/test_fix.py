@@ -397,12 +397,25 @@ def test_a_submodule_with_a_new_name_is_refused(
     assert github.pulls == {}
 
 
-def test_a_repository_that_goes_away_during_the_run_ends_the_work(
+def test_a_small_patch_for_a_huge_file_is_refused(
     github: FakeGitHub, amp: FakeAmp, start: Start
+) -> None:
+    def agent(folder: Path, task: str) -> None:
+        fixes()(folder, task)
+        (folder / "zeros.bin").write_bytes(bytes(100 * 1024 * 1024))
+
+    amp.agent = in_turn(attempts(), agent, proposes(GIVE_UP))
+    assert "over limit" in said_at_the_end(github, start)
+    assert github.pulls == {}
+
+
+@pytest.mark.parametrize("runs", [0, 1, 2])
+def test_a_repository_that_goes_away_during_a_run_ends_the_work(
+    runs: int, github: FakeGitHub, amp: FakeAmp, start: Start
 ) -> None:
     """The run would keep its place in AMP from others for as long as somebody asks."""
     github.token_lifetime = timedelta(minutes=1)  # so that each request asks for a new one
-    github.trouble = lambda request: 404 if len(amp.by_agents()) == 2 else None
+    github.trouble = lambda _: 404 if amp.runs and len(amp.by_agents()) == runs else None
     github.open_issue(*RELEASE)
     with start(FACTORY) as controller:
         controller.wait_until(lambda: "the result is given up" in controller.output())

@@ -59,7 +59,7 @@ The controller itself judges the proof, by what its own git makes of the patch. 
 - At least one check has `failed`. None has a result other than `failed` or `passed`.
 - A failed check says that the new test failed: it printed the test's name in a line that also marks a failure, as test runners do (`FAILED`, `not ok`, `✖` and the like). A line of the patch, as a formatter shows it, does not count, nor does the name in quotes, as in a linter's message. A check whose output shows the agent's own file, `.factory/reproduction.json`, says nothing about the test.
 - The name is in a line that the patch adds, and it is not the name of a file in the patch.
-- The patch adds nothing that looks like a credential, and no submodule.
+- The patch adds nothing that looks like a credential, and touches no submodule. The files that it changes have at most 20 MiB, before and after it together.
 
 **The labels** say how it stands. One replaces the other; `bug` and all others stay.
 
@@ -82,7 +82,7 @@ A stage with the proof `fixed` comes after one with `reproduced`. Its worker sta
 - The fix touches no test path. That holds for the new test and for every other one.
 - It touches no [protected file](factory-format.md#in-factoryyaml): none of the factory's own list, no lockfile, no file that names dependencies.
 - Every check has `passed`.
-- It changes something, and nothing in `.factory/` but the worker's answer. It adds no submodule and nothing that looks like a credential.
+- It changes something, and nothing in `.factory/` but the worker's answer. It touches no submodule, adds nothing that looks like a credential, and changes files of at most 20 MiB, before and after it together.
 
 A fix that touches a test or a protected file goes to a person at once. After any other failure [the foreman](#the-foreman) chooses. The new attempt starts from the test again, not from the failed fix.
 
@@ -98,7 +98,7 @@ A fix that touches a test or a protected file goes to a person at once. After an
 - **The commits hold what was proven.** The controller works out the id of all files after each commit from the patches of the runs. If GitHub comes to another one, there is no draft.
 - **GitHub makes and signs the commits.** Nothing is pushed with git, and no branch that is there is changed.
 - **A review factory takes it from there** by itself, if it has an automation for [the factory's own drafts](#release).
-- **No draft without the proof.** There is also none when somebody without write access changed the issue after its release, because the review would go by the new text, none when a commit changes more than 30 files, or files of more than 20 MiB before and after it together, or adds a credential in a file that is no text, and none when GitHub refuses it. Then the comment on the issue says why, and in which runs AMP has the patches. When the change to the issue came while the commits were made, their branch stays.
+- **No draft without the proof.** There is also none when somebody without write access changed the issue after its release, because the review would go by the new text, none when a commit changes more than 30 files or adds a credential in a file that is no text, and none when GitHub refuses it. Then the comment on the issue says why, and in which runs AMP has the patches. When the change to the issue came while the commits were made, their branch stays.
 
 **What the proof does not show:** a fix can change how the tests are run, for example in a `pytest.ini` outside the test paths, so that the new test no longer runs. Name such files in `protectedPaths`, and look for them when you read the draft.
 

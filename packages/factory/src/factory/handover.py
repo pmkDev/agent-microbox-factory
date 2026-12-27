@@ -3,6 +3,7 @@
 import base64
 import os
 import subprocess
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -19,6 +20,8 @@ _SUBMODULE = "160000"
 # Of the files that a patch changes, before and after it together. More cannot go into a pull
 # request, and as text it would fill the memory.
 _LARGEST = 20 * 1024 * 1024
+# What git may take of the memory at once for a patch, in which a small text can stand for much.
+_MEMORY_AT_ONCE = "64m"
 
 
 class RefusedByGitError(ServiceError):
@@ -99,10 +102,11 @@ def tree_with(repository: Path, start: str, patch: str) -> str:
     """The id of the files of `start`, a commit or a tree, with this patch. It has every byte that
     is not UTF-8 as Python's `surrogateescape` has it. Nothing is written but git's own files."""
     git(repository, "read-tree", start)
+    limit = {"GIT_ALLOC_LIMIT": _MEMORY_AT_ONCE}
     try:
         # What a line ends with is the business of the target repository.
         changes = patch.encode(errors="surrogateescape")
-        git(repository, "apply", "--cached", "--whitespace=nowarn", "-", stdin=changes)
+        git(repository, "apply", "--cached", "--whitespace=nowarn", "-", stdin=changes, more=limit)
     except RefusedByGitError as error:
         raise UnusablePatchError(f"its patch does not fit: {error}") from error
     return git(repository, "write-tree").decode().strip()
@@ -120,7 +124,9 @@ def changes_between(repository: Path, old: str, new: str) -> list[FileChange]:
         ids = (blob if blob.strip("0") else None for blob in (before, after))
         changes.append(FileChange(name, old_mode, new_mode, *ids))
     blobs = [blob for change in changes for blob in (change.old, change.new) if blob]
-    if sum(int(git(repository, "cat-file", "-s", blob)) for blob in blobs) > _LARGEST:
+    asked = "\n".join(blobs).encode()
+    sizes = git(repository, "cat-file", "--batch-check=%(objectsize)", stdin=asked).split()
+    if sum(map(int, sizes)) > _LARGEST:
         raise UnusablePatchError("it changes too much for a pull request")
     return changes
 
@@ -141,14 +147,20 @@ def _without_configs(repository: Path, commit: str) -> str:
 
 
 def git(
-    folder: Path, *arguments: str, token: str | None = None, stdin: bytes | None = None
+    folder: Path,
+    *arguments: str,
+    token: str | None = None,
+    stdin: bytes | None = None,
+    more: Mapping[str, str] | None = None,
 ) -> bytes:
+    """What it prints. `more` is for its environment."""
     # Without the operator's settings for git: one of them could write the token to a trace.
     environment = {name: v for name, v in os.environ.items() if not name.startswith("GIT_")}
     environment |= {
         "GIT_CONFIG_GLOBAL": os.devnull,
         "GIT_CONFIG_NOSYSTEM": "1",
         "GIT_TERMINAL_PROMPT": "0",
+        **(more or {}),
     }
     # For the commit that is made here.
     for role in ("AUTHOR", "COMMITTER"):
