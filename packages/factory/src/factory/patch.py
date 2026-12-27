@@ -1,6 +1,8 @@
 """What a patch changes, read from the text that `git diff --binary` makes in a box.
 
-An agent made the files, so a patch that is not read with certainty is refused as a whole.
+An agent made the files, so a patch that is not read with certainty is refused as a whole. What is
+read here has to be written by the controller's own git (`handover.rewritten`): an agent that gets
+hold of its box can write one by hand that git applies in another way than it reads.
 """
 
 import re

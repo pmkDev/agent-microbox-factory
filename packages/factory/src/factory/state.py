@@ -59,6 +59,10 @@ class StageWork:
     proof: str
     ways: list[Way]
 
+    @property
+    def is_fix(self) -> bool:
+        return self.proof == "fixed"
+
 
 @dataclass(frozen=True)
 class Foreman:
@@ -83,6 +87,18 @@ class StageResult:
     aborted: str = ""
     # What the foreman wanted of this run.
     note: str = ""
+    # Whether the run came as far as a judgement about its proof.
+    judged: bool = False
+
+
+@dataclass(frozen=True)
+class ProvenPatch:
+    """What a run changed, with the proof that its stage requires (`Outcome.patch`)."""
+
+    run_id: str
+    patch: str
+    # Of the test in it.
+    test_name: str = ""
 
 
 @dataclass
@@ -108,6 +124,23 @@ class Assignment:
     # Whether the foreman is to choose what comes next, and why its last proposal was refused.
     is_asked: bool = False
     refusal: str = ""
+    # The test that fails because of the bug, and then the fix on top of it.
+    test: ProvenPatch | None = None
+    fix: ProvenPatch | None = None
+
+    def patch_before(self, stage: str) -> str:
+        """What a run at this stage finds changed in its files. The foreman gets the test to read,
+        a fix is built on it, and another test is written without it."""
+        if self.test is None or (stage != FOREMAN and not self.stages[stage].is_fix):
+            return ""
+        return self.test.patch
+
+    def prove(self, proven: ProvenPatch) -> None:
+        """The run at the stage in work has proven what it had to."""
+        if self.stages[self.stage].is_fix:
+            self.fix = proven
+        else:
+            self.test = proven
 
     @property
     def allowed_ways(self) -> tuple[Way, ...]:
@@ -136,6 +169,8 @@ class Assignment:
         fields = dict(kept)
         fields["foreman"] = Foreman(**kept["foreman"])
         fields["results"] = [StageResult(**result) for result in kept["results"]]
+        for name in ("test", "fix"):  # they came later, and an older state has none
+            fields[name] = ProvenPatch(**kept[name]) if kept.get(name) else None
         fields["stages"] = {
             name: StageWork(ways=[Way(**way) for way in work.pop("ways")], **work)
             for name, work in kept["stages"].items()
@@ -181,6 +216,10 @@ class WorkItem:
     # The label that says how it stands with an issue, and the last one that GitHub got.
     label: str | None = None
     labelled: str | None = None
+    # Whether a draft with the fix of an issue is still to be opened.
+    needs_draft: bool = False
+    # The newest commit of its branch, known before the draft is asked for.
+    draft_commit: str = ""
 
     @property
     def key(self) -> str:

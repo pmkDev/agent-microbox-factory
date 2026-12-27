@@ -692,7 +692,7 @@ def test_a_factory_that_asks_for_more_than_a_review_is_refused_with_every_reason
         in reasons
     )
     assert "  factory.yaml: x-amp.limits.reworkRounds: is not kept yet" in reasons
-    fixed = "blueprint.stages.fix.x-amp.proof: cannot be judged yet"
+    fixed = "blueprint.stages.fix.to: a stage with the proof 'fixed' can only lead to end yet"
     assert f"  factory.yaml: {fixed}" in reasons
 
 

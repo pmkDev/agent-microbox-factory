@@ -4,7 +4,7 @@ The controller is the program that carries out a factory: it finds work on GitHu
 
 **A review is a text by an agent, not a check.** Nothing that the author of the pull request wrote runs while it is made ([below](#what-an-author-can-do)), but what the author wrote is what the agent reads, and it can be talked into missing something.
 
-**So far it can carry out two kinds of factories, for trying them out:** one that reviews pull requests, and one that [reproduces a bug](#reproducing-a-bug) with a test. It cannot fix a bug yet.
+**So far it can carry out two kinds of factories, for trying them out:** one that reviews pull requests, and one that [reproduces a bug](#reproducing-a-bug) with a test and, if its blueprint says so, [fixes it](#fixing-a-bug). What a review finds in that fix does not go back to an agent yet ([#11](https://github.com/pmkDev/agent-microbox-factory/issues/11)).
 
 ## What it does
 
@@ -53,12 +53,13 @@ An issue with `bug` and `ready-for-agent` gets a test that provably fails becaus
 1. **The baseline:** the checks in the repository's `.amp.toml`, before anything is changed. AMP's agent `scripted` triggers them, so no model is asked. All have to pass. AMP cuts long output; should its answer still be over 10 MiB, the controller cannot read it and the work ends here, too. The result is kept for the commit and serves every issue there. When it stops the work, a later release lets them run again.
 2. **The reproduction:** the worker gets the issue's title, its text and the comments of people with write access, as they were when the work began. It writes one test and says what came of it in a [file](#the-reproduction-file). AMP runs the checks again, with its patch.
 
-The controller itself judges the proof. All of this has to hold:
+The controller itself judges the proof, by what its own git makes of the patch. All of this has to hold:
 
 - The patch touches [test paths](factory-format.md#in-factoryyaml) only, and no protected file among them.
 - At least one check has `failed`. None has a result other than `failed` or `passed`.
 - A failed check says that the new test failed: it printed the test's name in a line that also marks a failure, as test runners do (`FAILED`, `not ok`, `✖` and the like). A line of the patch, as a formatter shows it, does not count, nor does the name in quotes, as in a linter's message. A check whose output shows the agent's own file, `.factory/reproduction.json`, says nothing about the test.
 - The name is in a line that the patch adds, and it is not the name of a file in the patch.
+- The patch adds nothing that looks like a credential, and touches no submodule. The files that it changes have at most 20 MiB, before and after it together.
 
 **The labels** say how it stands. One replaces the other; `bug` and all others stay.
 
@@ -66,7 +67,7 @@ The controller itself judges the proof. All of this has to hold:
 |---|---|---|
 | `in-progress` | From the first run to the last. | none |
 | `needs-info` | The worker wrote no test, or its test passes on this commit, and nobody chose another step. Or the foreman asks. | What was tried, and a question. |
-| `ready-for-human` | Everything else: the bug is reproduced (the fix is a person's work so far), a check is red already, the repository has no checks, the patch touches other files, a check did not come to an end, or the run failed. | A report, with the test and the end of what the checks printed. |
+| `ready-for-human` | Everything else: there is a draft with the fix, the bug is reproduced and the blueprint has no fix for it, a fix touches a file that it must not, a check is red already, the repository has no checks, the patch touches other files, a check did not come to an end, or the run failed. | A report, with the test and the end of what the checks printed. |
 
 **To let the factory work on it again,** say in a comment or in the issue's text what is new, and set `ready-for-agent` again. The comments of people without write access are not read, so repeat what matters in them. A release while the work is going on is taken up after it.
 
@@ -74,9 +75,38 @@ That a test fails for the reported reason stays a judgement: read it. The contro
 
 **When there is no proof,** the [foreman](#the-foreman) chooses how to go on, unless it is the one who wrote the test.
 
+## Fixing a bug
+
+A stage with the proof `fixed` comes after one with `reproduced`. Its worker starts from the same commit plus the test that was proven, and changes the code. AMP runs every check again with its patch. The controller applies the patch with its own git and judges what that changes, not what the patch says about itself:
+
+- The fix touches no test path. That holds for the new test and for every other one.
+- It touches no [protected file](factory-format.md#in-factoryyaml): none of the factory's own list, no lockfile, no file that names dependencies.
+- Every check has `passed`.
+- It changes something, and nothing in `.factory/` but the worker's answer. It touches no submodule, adds nothing that looks like a credential, and changes files of at most 20 MiB, before and after it together.
+
+A fix that touches a test or a protected file goes to a person at once. After any other failure [the foreman](#the-foreman) chooses. The new attempt starts from the test again, not from the failed fix.
+
+**When all of it holds,** the controller opens a draft pull request into the default branch:
+
+| Part | |
+|---|---|
+| Branch | `factory/issue-<number>-<hash>`, a new one for each release |
+| First commit | the test, on the commit that all runs started from |
+| Second commit | the fix |
+| Text | `Fixes #<number>`, the proof with its runs, the result of each check, and what the worker says about its fix |
+
+- **The commits hold what was proven.** The controller works out the id of all files after each commit from the patches of the runs. If GitHub comes to another one, there is no draft.
+- **GitHub makes and signs the commits.** Nothing is pushed with git, and no branch that is there is changed.
+- **A review factory takes it from there** by itself, if it has an automation for [the factory's own drafts](#release).
+- **No draft without the proof.** There is also none when somebody without write access changed the issue after its release, because the review would go by the new text, none when a commit changes more than 30 files or adds a credential in a file that is no text, and none when GitHub refuses it. Then the comment on the issue says why, and in which runs AMP has the patches. When the change to the issue came while the commits were made, their branch stays.
+
+**What the proof does not show:** a fix can change how the tests are run, for example in a `pytest.ini` outside the test paths, so that the new test no longer runs. Name such files in `protectedPaths`, and look for them when you read the draft.
+
+**Before you merge a draft,** know that its text holds what the worker says about its fix, word for word. Where a repository takes the text of a pull request as the message of the commit, words like "closes #7" or "[skip ci]" in it count on the default branch. Choose another message in the repository's settings ([docs/github-app.md](github-app.md#create-the-app)).
+
 ## The foreman
 
-A blueprint can have several stages, each with a test that reproduces the bug as its proof. Where there is more than one way on, the factory's foreman, an agent, chooses ([ADR-0002](adr/0002-foreman-proposes-controller-decides.md)). It proposes, and the controller decides:
+A blueprint can have several stages. Where there is more than one way on, the factory's foreman, an agent, chooses ([ADR-0002](adr/0002-foreman-proposes-controller-decides.md)). It proposes, and the controller decides:
 
 ```mermaid
 flowchart TD
@@ -100,11 +130,11 @@ flowchart TD
 - **It never judges a proof.** The controller has done that before, and offers what follows from it.
 - **It gets** its worker's prompt and skills, the prompt of the automation, the issue as every worker gets it, the results so far, and the steps that are allowed now. When there is no room for all results, the oldest are left out; without room for the last one the work ends.
 - **It works in a box** as the reviewer does: it can read the files of the commit, start no program, and reach neither GitHub nor AMP. AMP runs no checks after it.
-- **Its task for the next run** is added to what the worker is told at that stage and replaces none of it. The run begins with the same files as the first one and has to prove the same.
+- **Its task for the next run** is added to what the worker is told at that stage and replaces none of it. The run begins with the same files as the first one at that stage and has to prove the same.
 - **Its runs count** for the [limit of a work item](#limits). It is asked, also for the second time, only when two runs are left: its own and the one it can choose. Otherwise the work ends.
-- **It is not asked** where there is one way on, after a run of its own (nobody judges their own work, so a factory with one worker has no choice to make), when a patch touches a protected file, when another model or the mock model answered, and when the operator stopped the run. The work ends then.
+- **It is not asked** where there is one way on, after a run of its own (nobody judges their own work, so a factory with one worker has no choice to make), when a patch touches a protected file or a fix a test, when another model or the mock model answered, and when the operator stopped the run. The work ends then.
 
-**When the work ends, people get** the last result, or the last proven one if a later stage proved nothing more, and the comment names its run.
+**When the work ends, people get** the last result, or the last proven one if a later stage proved nothing more, and the comment names its run. Below a test without a proven fix they get the last fix that was tried. When the two are long, or that one holds something that looks like a credential, they get only why it failed.
 
 What an issue tells the foreman to do changes at most which of these steps it proposes and what it writes into the task. Its reasons are in the [evidence record](evidence-record.md).
 
@@ -250,13 +280,26 @@ A worker that is to reproduce a bug writes `.factory/reproduction.json`, also wh
 
 A repository whose `.gitignore` hides `.factory/` cannot be worked on.
 
+## The fix file
+
+A worker that is to fix a bug writes `.factory/fix.json`, also when it could not:
+
+```json
+{
+  "schemaVersion": 1,
+  "explanation": "The price of an empty basket came from the last customer's. It now starts at 0."
+}
+```
+
+It is for the people who read the draft, and no part of the proof: without it a fix counts all the same. The schema is [`fix.schema.json`](../packages/factory/src/factory/schemas/fix.schema.json).
+
 ## Running it
 
 You need:
 
 - **A factory directory** whose worker names an agent definition that your AMP has (`x-amp.agent`).
 - **AMP** in full mode on the same machine, [reachable](https://github.com/pmkDev/agent-microbox-platform/blob/main/docs/run-interface.md#reaching-it) on its loopback address.
-- **A GitHub App** ([how to create it](github-app.md), [ADR-0004](adr/0004-github-app-and-its-key.md)), installed in the target repositories, with the rights `Contents: read` and `Pull requests: write`, `Issues: read` for the issues that a pull request closes, and `Issues: write` for a factory that works on issues and for creating labels. The controller asks for tokens with only what each use needs, for one repository, also when the App has more.
+- **A GitHub App** ([how to create it](github-app.md), [ADR-0004](adr/0004-github-app-and-its-key.md)), installed in the target repositories, with the rights `Contents: read`, or `Contents: write` for a factory that fixes bugs, and `Pull requests: write`, `Issues: read` for the issues that a pull request closes, and `Issues: write` for a factory that works on issues and for creating labels. The controller asks for tokens with only what each use needs, for one repository, also when the App has more.
 - **The App's private key** as a file that only you can read.
 - **A directory for its state** that only this controller uses.
 

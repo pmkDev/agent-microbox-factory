@@ -35,6 +35,8 @@ You need about ten minutes and an account that owns the target repository.
 
 6. Choose **Install App**, then **Only select repositories**, and pick the repositories the factory works on. Apply the three rules below there first.
 
+7. For the bugfix factory, open the settings of each of these repositories, **General**, **Pull Requests**, and look at **Allow merge commits** and **Allow squash merging**. The default commit message of those you allow must not be "Pull request title and description": the description of a draft holds an agent's words, and in a commit on the default branch some of them count, such as "closes #7" or "[skip ci]".
+
 If the key may have leaked: suspend the installation first (your account's **Settings**, **Applications**, **Installed GitHub Apps**, **Configure**, **Suspend**), because tokens made from the key live up to an hour. Then generate a new key and delete the old one; GitHub does not delete an App's only key. Lift the suspension an hour after you set it, not earlier.
 
 ## The merge rule

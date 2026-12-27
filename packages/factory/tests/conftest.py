@@ -18,7 +18,8 @@ def github(tmp_path: Path) -> Iterator[FakeGitHub]:
     fake = FakeGitHub(tmp_path)
     yield fake
     fake.close()
-    # In no scenario does the controller write anything but tokens, comments and labels.
+    # In no scenario does the controller write anything but tokens, comments, labels and, for a
+    # draft of its own, new commits on a new branch. So nothing is ever merged or approved.
     for request in fake.requests:
         if request.path.startswith("/api/") and request.method != "GET":
             if re.fullmatch(r"/api/repos/acme/shop/issues/\d+/labels(/[\w-]+)?", request.path):
@@ -30,7 +31,16 @@ def github(tmp_path: Path) -> Iterator[FakeGitHub]:
                 continue
             if re.fullmatch(r"/api/repos/acme/shop/(issues/\d+/comments|labels)", request.path):
                 continue
-            if re.fullmatch(r"/api/repos/acme/shop/pulls/\d+/reviews", request.path):
+            if re.fullmatch(r"/api/repos/acme/shop/git/(blobs|trees)", request.path):
+                continue
+            if request.path == "/api/repos/acme/shop/git/commits":
+                # GitHub signs it only without an author and a committer.
+                assert set(json.loads(request.body)) == {"message", "tree", "parents"}
+            elif request.path == "/api/repos/acme/shop/git/refs":
+                assert json.loads(request.body)["ref"].startswith("refs/heads/factory/")
+            elif request.path == "/api/repos/acme/shop/pulls":
+                assert json.loads(request.body)["draft"] is True
+            elif re.fullmatch(r"/api/repos/acme/shop/pulls/\d+/reviews", request.path):
                 assert json.loads(request.body)["event"] == "COMMENT"
             else:
                 assert request.path == "/api/app/installations/99/access_tokens"

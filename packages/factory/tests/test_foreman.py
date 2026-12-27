@@ -5,18 +5,27 @@ import json
 import shutil
 import subprocess
 import sys
-from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 import pytest
-from factories import EXAMPLES, FAILING, SHOP, Start, attempts, looks_again
+from factories import (
+    EXAMPLES,
+    FAILING,
+    SHOP,
+    Agent,
+    Start,
+    attempts,
+    in_turn,
+    looks_again,
+    nothing,
+    proposes,
+)
 from fake_amp import FakeAmp
 from fake_github import FakeGitHub
 
 FACTORY = EXAMPLES / "attempts"
 RELEASE = "bug", "ready-for-agent"
-Agent = Callable[[Path, str], None]
 
 FOUND_NOTHING = attempts({}, test=None)
 AGAIN = {"decision": "stage", "stage": "reproduce", "task": "Try an empty basket."}
@@ -29,29 +38,6 @@ GIVE_UP = {"decision": "give_up"}
 @pytest.fixture(autouse=True)
 def shop(github: FakeGitHub) -> None:
     github.push_main(SHOP)
-
-
-def proposes(step: dict[str, Any]) -> Agent:
-    def agent(folder: Path, _task: str) -> None:
-        answer = {"schemaVersion": 1, "reason": "The basket was never empty.", **step}
-        (folder / ".factory").mkdir()
-        (folder / ".factory/step.json").write_text(json.dumps(answer) + "\n")
-
-    return agent
-
-
-def nothing(_folder: Path, _task: str) -> None:
-    pass
-
-
-def in_turn(*agents: Agent | dict[str, Any]) -> Agent:
-    """Each run is one of these, a proposal where it is no agent."""
-    left = [agent if callable(agent) else proposes(agent) for agent in agents]
-
-    def agent(folder: Path, task: str) -> None:
-        left.pop(0)(folder, task)
-
-    return agent
 
 
 def changed(folder: Path, *changes: tuple[str, str]) -> Path:

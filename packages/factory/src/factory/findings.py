@@ -80,5 +80,9 @@ def holds_credential(text: str) -> bool:
     return _CREDENTIAL.search(text) is not None
 
 
+def credentials_in(text: str) -> set[str]:
+    return {match[0] for match in _CREDENTIAL.finditer(text)}
+
+
 def without_credentials(text: str) -> str:
     return _CREDENTIAL.sub("[credential removed]", text)

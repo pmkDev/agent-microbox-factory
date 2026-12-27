@@ -108,9 +108,9 @@ x-amp:
 | `limits.dollarsPerWorkItem` | no limit | What its runs may [cost](controller.md#cost), in US dollars, before no other one starts. More than 0. |
 | `limits.reworkRounds` | 2 | Rounds of rework after a review. |
 | `testPaths` | none; required when a stage has a proof other than `none` | Where the target repositories keep their tests. |
-| `protectedPaths` | none | Files no patch may touch, in addition to those that are always protected: `.github/`, `.amp.toml`, `.microbox.toml`, lockfiles and dependency manifests. |
+| `protectedPaths` | none | Files no patch may touch, in addition to those that are always protected: `.github/`, `.amp.toml`, `.microbox.toml`, `.gitmodules`, lockfiles and dependency manifests. |
 
-**Lockfiles and dependency manifests** are these, in every directory: those of npm, Yarn, pnpm, Bun and Deno, of uv, Poetry, PDM, Pipenv and setuptools, `requirements*.txt` and `requirements*.in`, and those of Cargo, Go, Bundler, Composer, Maven, Gradle, NuGet, Mix, Pub and Swift. The file names are in [`proof.py`](../packages/factory/src/factory/proof.py). For another package manager, name its files in `protectedPaths`.
+**Lockfiles and dependency manifests** are these, in every directory: those of npm, Yarn, pnpm, Bun and Deno, of uv, Poetry, PDM, Pipenv and setuptools, `*requirements*.txt` and `*requirements*.in`, every `.txt` and `.in` below `requirements/`, `constraints*.txt`, `pylock.toml`, pixi, and those of Cargo with `.cargo/config.toml`, Nix flakes, Go, Bundler, Composer, Maven, Gradle, NuGet, Mix, Pub and Swift. The file names are in [`proof.py`](../packages/factory/src/factory/proof.py). For another package manager, name its files in `protectedPaths`.
 
 The operator's limits hold over these ([docs/controller.md](controller.md#limits)). Paths are glob patterns from the root of the target repository: `*` stands for anything within one name, and `**`, which only stands alone between slashes, for any number of directories; `tests/**` is everything in `tests`. Other special characters, such as `!` or `?`, are refused, and so is a pattern for every file, such as `**` or `**/*`.
 
@@ -145,7 +145,7 @@ A run of AMP is a shell command. For `scripted`, AMP's definition without a mode
 `factory run` ([docs/controller.md](controller.md)) refuses a directory with more than this, and names the part:
 
 - for a review of pull requests, one stage with the proof `none` and `to: end`, and one worker, the foreman, who works on it;
-- for a [test that reproduces a bug](controller.md#reproducing-a-bug), one or more stages with the proof `reproduced`. Exactly one of them can be the first. Where a stage has several ways on, [the foreman chooses](controller.md#the-foreman), so another worker has to work on that stage. A single way has no condition: `to: <stage>`, not a list. No stage can be called `baseline`, the name of the controller's own first run;
+- for a [test that reproduces a bug](controller.md#reproducing-a-bug), one or more stages with the proof `reproduced`, and for [its fix](controller.md#fixing-a-bug) one or more with `fixed` after them, each with `to: end`. Exactly one of them can be the first. Where a stage has several ways on, [the foreman chooses](controller.md#the-foreman), so another worker has to work on that stage. A single way has no condition: `to: <stage>`, not a list. No stage can be called `baseline`, the name of the controller's own first run;
 - no `inputs` and `outputs` of a stage;
-- triggers with the events `pull_request_labeled` and `pull_request_opened` for the proof `none`, and `issue_labeled` for `reproduced`. The labels of the latter must hold `ready-for-agent`, which the controller replaces by those that say how it stands with the issue;
-- `x-amp` at the top of `factory.yaml` without `limits.reworkRounds`, and with paths only for the proof `reproduced`.
+- triggers with the events `pull_request_labeled` and `pull_request_opened` for the proof `none`, and `issue_labeled` for `reproduced` and `fixed`. The labels of the latter must hold `ready-for-agent`, which the controller replaces by those that say how it stands with the issue;
+- `x-amp` at the top of `factory.yaml` without `limits.reworkRounds`, and with paths only for a stage with a proof other than `none`.

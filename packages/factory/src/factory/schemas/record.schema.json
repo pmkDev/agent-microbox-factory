@@ -219,6 +219,10 @@
           "required": ["number", "closedAt", "merge"],
           "properties": {
             "number": { "type": "integer", "minimum": 1 },
+            "openedWith": {
+              "$ref": "#/$defs/commit",
+              "description": "The newest commit of the draft that the factory opened for an issue, which is the fix. Missing for a pull request that it reviewed."
+            },
             "closedAt": { "anyOf": [{ "$ref": "#/$defs/time" }, { "type": "null" }] },
             "merge": {
               "anyOf": [

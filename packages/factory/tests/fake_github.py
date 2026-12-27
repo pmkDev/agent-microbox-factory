@@ -79,7 +79,7 @@ class Pull(Item):
     reviews: list[dict[str, Any]] = field(default_factory=list[dict[str, Any]])
 
 
-def git(folder: Path, *arguments: str, stdin: bytes | None = None) -> str:
+def git(folder: Path, *arguments: str, stdin: bytes | None = None, index: str = "") -> str:
     who = {
         f"GIT_{role}_{part}": value
         for role in ("AUTHOR", "COMMITTER")
@@ -92,9 +92,9 @@ def git(folder: Path, *arguments: str, stdin: bytes | None = None) -> str:
         input=stdin,
         capture_output=True,
         check=True,
-        env={**os.environ, **config, **who},
+        env={**os.environ, **config, **who, **({"GIT_INDEX_FILE": index} if index else {})},
     )
-    return done.stdout.decode()
+    return done.stdout.decode(errors="surrogateescape")
 
 
 _LINKS = ("repository", "item", "closingIssuesReferences")
@@ -128,6 +128,10 @@ class FakeGitHub:
         self.redirect_to = ""
         # The next review is accepted, but the controller never hears of it.
         self.lose_answer_to_review = False
+        # The same for the next request whose path ends like this.
+        self.lose_answer_to = ""
+        # What it makes of the files of a commit, instead of what it is told.
+        self.other_tree = ""
         # What GraphQL hides below the issues that a pull request closes, as the path to it.
         self.hidden_path: list[str | int] | None = None
 
@@ -149,7 +153,7 @@ class FakeGitHub:
         git(self._work, "add", ".")
         git(self._work, "commit", "--quiet", "--message=Start")
         self.main = git(self._work, "rev-parse", "HEAD").strip()
-        self._push("main", "refs/heads/main")
+        self.put("refs/heads/main", "main")
 
         self._server = ThreadingHTTPServer(("127.0.0.1", 0), self._handler())
         threading.Thread(target=self._server.serve_forever, args=(0.01,), daemon=True).start()
@@ -172,7 +176,7 @@ class FakeGitHub:
         """Opened with these labels, which the maintainer set."""
         number = len(self.pulls) + len(self.issues) + 1
         head = self._commit(f"pull-{number}", files)
-        self._push(head, f"refs/pull/{number}/head")
+        self.put(f"refs/pull/{number}/head", head)
         pull = Pull(number, title, head, self.main, from_fork, updated_at=self.now(), **more)
         pull.opened_at = pull.updated_at
         for name in labels:
@@ -190,12 +194,12 @@ class FakeGitHub:
 
     def push(self, pull: Pull, files: dict[str, str]) -> None:
         head = self._commit(f"pull-{pull.number}", files)
-        self._push(head, f"refs/pull/{pull.number}/head")
+        self.put(f"refs/pull/{pull.number}/head", head)
         pull.head, pull.updated_at = head, self.now()
 
     def push_main(self, files: dict[str, str]) -> None:
         self.main = self._commit("main", files)
-        self._push("main", "refs/heads/main")
+        self.put("refs/heads/main", "main")
 
     def label(self, item: Item, name: str, by: str = "maintainer", kind: str = "User") -> None:
         now = self.now()
@@ -268,7 +272,7 @@ class FakeGitHub:
         git(self._work, "commit", "--quiet", "--message=Change")
         return git(self._work, "rev-parse", "HEAD").strip()
 
-    def _push(self, commit: str, ref: str) -> None:
+    def put(self, ref: str, commit: str) -> None:
         target = str(self._root / "acme/shop.git")
         git(self._work, "push", "--quiet", "--force", target, f"{commit}:{ref}")
 
@@ -289,6 +293,12 @@ class FakeGitHub:
         if self.tokens.get(credential, datetime.min.replace(tzinfo=UTC)) < datetime.now(UTC):
             return 401, {"message": "Bad credentials"}
         rights = self.rights[credential]
+        if route == "GET /repos/acme/shop":
+            return 200, {"default_branch": "main"}
+        if match := re.fullmatch(r"(GET|POST) /repos/acme/shop/git/(\w+)(?:/(.+))?", route):
+            if rights.get("contents") not in ("write", "read" if match[1] == "GET" else "write"):
+                return 403, {"message": "Resource not accessible by integration"}
+            return self._git_data(match, json.loads(request.body or b"{}"))
         if route == "GET /repos/acme/shop/commits/HEAD" and "contents" in rights:
             return 200, {"sha": self.main}
         if match := re.fullmatch(r"GET /repos/acme/shop/collaborators/([\w-]+)/permission", route):
@@ -330,8 +340,16 @@ class FakeGitHub:
         if "pull_requests" not in rights:
             return 403, {"message": "Resource not accessible by integration"}
         if route == "GET /repos/acme/shop/pulls":
-            shown = [self._pull(pull) for pull in self.pulls.values() if pull.state == "open"]
+            asked = parse_qs(url.query)
+            shown = [
+                self._pull(pull)
+                for pull in self.pulls.values()
+                if asked["state"] == ["all"] or pull.state == "open"
+                if asked.get("head", [f"acme:{pull.branch}"]) == [f"acme:{pull.branch}"]
+            ]
             return 200, _page(shown, url.query)
+        if route == "POST /repos/acme/shop/pulls":
+            return self._open(json.loads(request.body), rights)
         if match := re.fullmatch(r"(GET|POST) /repos/acme/shop/pulls/(\d+)(/reviews)?", route):
             pull = self.pulls[int(match[2])]
             if match[1] == "GET" and not match[3]:
@@ -343,6 +361,73 @@ class FakeGitHub:
             if match[3]:
                 return self._review(pull, json.loads(request.body))
         return 404, {"message": "Not Found"}
+
+    def branch(self, name: str) -> str | None:
+        """Its newest commit."""
+        target = str(self._root / "acme/shop.git")
+        return git(self._work, "ls-remote", target, f"refs/heads/{name}").partition("\t")[0] or None
+
+    def show(self, *arguments: str, stdin: bytes | None = None) -> str:
+        """What git says about the commits here."""
+        return git(self._work, *arguments, stdin=stdin)
+
+    def _git_data(self, asked: re.Match[str], body: dict[str, Any]) -> tuple[int, Any]:
+        """GitHub's interface to the objects of git."""
+        method, what, name = asked.groups()
+        if (method, what) == ("GET", "ref"):
+            commit = self.branch(name.removeprefix("heads/"))
+            return (200, {"object": {"sha": commit}}) if commit else (404, {"message": "Not Found"})
+        if (method, what) == ("GET", "commits"):
+            tree = git(self._work, "rev-parse", f"{name}^{{tree}}").strip()
+            return 200, {"sha": name, "tree": {"sha": tree}}
+        if what == "blobs":
+            assert body["encoding"] == "base64"
+            content = base64.b64decode(body["content"])
+            sha = git(self._work, "hash-object", "-w", "--stdin", stdin=content).strip()
+        elif what == "trees":
+            index = str(self._work / ".git" / "index-of-the-interface")
+            git(self._work, "read-tree", body["base_tree"], index=index)
+            lines = [
+                f"{file['mode'] if file['sha'] else 0} {file['sha'] or '0' * 40}\t{file['path']}\0"
+                for file in body["tree"]
+            ]
+            added = "".join(lines).encode()
+            git(self._work, "update-index", "-z", "--index-info", stdin=added, index=index)
+            sha = self.other_tree or git(self._work, "write-tree", index=index).strip()
+        elif what == "commits":
+            parents = [part for parent in body["parents"] for part in ("-p", parent)]
+            made = ["commit-tree", body["tree"], *parents, "-m", body["message"]]
+            sha = git(self._work, *made).strip()
+        else:
+            assert what == "refs"
+            sha = body["sha"]
+            if self.branch(body["ref"].removeprefix("refs/heads/")):
+                return 422, {"message": "Reference already exists"}
+            self.put(body["ref"], sha)
+        return 201, {"sha": sha}
+
+    def _open(self, asked: dict[str, Any], rights: dict[str, str]) -> tuple[int, Any]:
+        """The App opens a pull request, which closes the issues that its text says."""
+        head = self.branch(asked["head"])
+        if rights != {"contents": "read", "pull_requests": "write"} or head is None:
+            return 422, {"message": "Validation Failed"}
+        number = len(self.pulls) + len(self.issues) + 1
+        self.put(f"refs/pull/{number}/head", head)
+        pull = Pull(
+            number,
+            asked["title"],
+            head,
+            asked["base"],
+            author=dict(APP),
+            branch=asked["head"],
+            draft=asked["draft"],
+            closes=[int(n) for n in re.findall(r"^Fixes #(\d+)$", asked["body"], re.MULTILINE)],
+            text=asked["body"],
+            opened_at=self.now(),
+        )
+        pull.updated_at = pull.opened_at
+        self.pulls[number] = pull
+        return 201, {"number": number}
 
     def _labels(self, asked: re.Match[str], body: bytes, query: str) -> tuple[int, Any]:
         """The App's own events for its labels are left out: they release nothing."""
@@ -372,6 +457,8 @@ class FakeGitHub:
         assert wanted["repositories"] == ["shop"]
         assert wanted["permissions"] in (
             {"contents": "read"},
+            {"contents": "write"},
+            {"contents": "read", "pull_requests": "write"},
             {"pull_requests": "write"},
             {"issues": "write"},
             {"issues": "read", "pull_requests": "read"},
@@ -406,6 +493,8 @@ class FakeGitHub:
                 for path in paths
             ]
             return 200, {**found, **({"errors": errors} if errors else {})}
+        if "editor" in asked["query"]:
+            return 200, _item(self._linked(item.number, rights) or {})
         node: dict[str, Any] = {
             "title": item.title,
             "body": item.text,
@@ -545,6 +634,11 @@ class FakeGitHub:
                     posts_review = self.command == "POST" and self.path.endswith("/reviews")
                     if posts_review and status == 200 and github.lose_answer_to_review:
                         github.lose_answer_to_review = False
+                        self.close_connection = True
+                        return
+                    lost = github.lose_answer_to
+                    if lost and self.command == "POST" and self.path.endswith(lost):
+                        github.lose_answer_to = ""
                         self.close_connection = True
                         return
                     text = answer if isinstance(answer, str) else json.dumps(answer)
