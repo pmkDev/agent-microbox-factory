@@ -2,7 +2,7 @@
 
 The factory works on GitHub as a private GitHub App of its operator. It may write branches, issues and pull requests. It may not merge: GitHub refuses that by a rule on `main`, not the factory by good behaviour.
 
-Why it is an App and how its key is kept is in [ADR-0004](adr/0004-github-app-and-its-key.md). All of this was tried out on GitHub on 2026-12-27: see [What was tried](#what-was-tried).
+Why it is an App and how its key is kept is in [ADR-0004](adr/0004-github-app-and-its-key.md). It was tried out on GitHub on 2026-12-27, except for one part that is still open, Renovate's own automerge: see [What was tried](#what-was-tried).
 
 ## Create the App
 
@@ -27,13 +27,15 @@ You need about ten minutes and an account that owns the target repository.
 
    ```sh
    mkdir -p -m 700 ~/.config/agent-microbox-factory
-   mv <the downloaded file>.pem ~/.config/agent-microbox-factory/app.pem
+   mv ~/Downloads/*.private-key.pem ~/.config/agent-microbox-factory/app.pem
    chmod 600 ~/.config/agent-microbox-factory/app.pem
    ```
 
+   In WSL the downloads are in `/mnt/c/Users/<you>/Downloads`.
+
 6. Choose **Install App**, then **Only select repositories**, and pick the repositories the factory works on.
 
-If the key may have leaked, delete it on the App's page under **Private keys**. It stops working at once; tokens made from it live an hour at most.
+If the key may have leaked: suspend the installation first (the App's page, **Install App**, the gear, **Suspend**), because tokens made from the key live up to an hour. Then generate a new key, delete the old one (GitHub does not delete an App's only key), and lift the suspension.
 
 ## The merge rule
 
@@ -46,7 +48,8 @@ If the key may have leaked, delete it on the App's page under **Private keys**. 
 
 - **Keep it separate from the other rules.** An exemption counts for a whole ruleset. In the ruleset with the required checks it would let both skip the checks.
 - **Leave "Allow auto-merge" off.** GitHub's own automerge does not use exemptions, [as others report](https://github.com/orgs/community/discussions/162623). With the setting off, Renovate merges by itself, and its exemption counts.
-- An exempt App has to be installed in the repository, otherwise GitHub refuses the ruleset.
+- An exempt App has to be installed in the repository, otherwise GitHub refuses the ruleset ("Actor Renovate integration must be part of the ruleset source or owner organization"). Without Renovate, remove the entry `2740`.
+- **It guards `main`, not the other branches.** The App may write to any of them, also to one that Renovate will merge. Closing that is [#25](https://github.com/pmkDev/agent-microbox-factory/issues/25).
 
 To apply it, an administrator of the repository runs this. Another operator first puts their own ID in place of `4198905` (`gh api user --jq .id`).
 
@@ -54,7 +57,7 @@ To apply it, an administrator of the repository runs this. Another operator firs
 gh api -X POST repos/<owner>/<repository>/rulesets --input docs/merge-rule.json
 ```
 
-To undo it, delete the ruleset *who may merge* in the repository's settings under **Rules**.
+The maintainer applied it to this repository, agent-microbox and agent-microbox-platform on 2026-12-27. To undo it, delete the ruleset *who may merge* in the repository's settings under **Rules**.
 
 ## What the controller has to know
 
@@ -77,18 +80,18 @@ To undo it, delete the ruleset *who may merge* in the repository's settings unde
 
 ## What was tried
 
-In this repository, on a branch with the merge rule and the rules `main` has in the other two repositories (signed commits, linear history, squash merges of pull requests only, one required check). Every answer is in the [result](https://github.com/pmkDev/agent-microbox-factory/issues/3#issuecomment-8118213510).
+In this repository, on a branch with the merge rule and the main rules of the other two repositories (signed commits, linear history, squash merges of pull requests only, one required check). GitHub's answers are in the [result](https://github.com/pmkDev/agent-microbox-factory/issues/3#issuecomment-8118213510); the Claude session merged #23 after that.
 
 | Tried | GitHub's answer |
 |---|---|
 | The App merges, check green ([#17](https://github.com/pmkDev/agent-microbox-factory/pull/17)) | refused: "Cannot update this protected ref." |
 | The App pushes to the branch directly | refused, same reason |
-| The App switches on automerge, with "Allow auto-merge" on for the trial, then the check goes green ([#21](https://github.com/pmkDev/agent-microbox-factory/pull/21)) | still not merged after 90 seconds |
+| The App switches on automerge, with "Allow auto-merge" on for the trial, then the check goes green ([#21](https://github.com/pmkDev/agent-microbox-factory/pull/21)) | still not merged after 90 seconds, state `blocked` |
 | The App changes the ruleset, or adds a workflow | refused: no right to |
 | The maintainer merges ([#17](https://github.com/pmkDev/agent-microbox-factory/pull/17)) | merged |
 | The maintainer's Claude session merges ([#23](https://github.com/pmkDev/agent-microbox-factory/pull/23)) | merged |
 | An App on the list merges ([#21](https://github.com/pmkDev/agent-microbox-factory/pull/21), our App added for one minute) | merged |
-| Renovate's automerge on `main` | not seen yet; the rule has to be on `main` first |
+| Renovate's automerge on `main` | open: not seen since the rule is active. Before that, Renovate merged by itself ([agent-microbox#68](https://github.com/pmkDev/agent-microbox/pull/68)) |
 | A token without write access to contents merges ([#17](https://github.com/pmkDev/agent-microbox-factory/pull/17)) | refused: no right to |
 | Commits by the App: contents API, Git data API, GraphQL | signed |
 | Commit by the App with another author ([#20](https://github.com/pmkDev/agent-microbox-factory/pull/20)) | unsigned; the maintainer could squash-merge it |
