@@ -34,7 +34,7 @@ stages/<name>.md                           # prompts that the blueprint refers t
 
 - Any other file is refused, and so is a worker that is neither the foreman nor in a stage. A skill is its one `SKILL.md`: the controller puts it into the task text, so further files could not reach the agent.
 - Symbolic links in the directory are refused and not followed.
-- YAML is read strictly: a key that is there twice, a key that is not text (write `"on"`, not `on`) aliases (`*name`) and tags (`!!name`) are errors. A file may have 1 MiB and nest 50 levels.
+- YAML is read strictly: a key that is there twice, a key that is not text (write `"on"`, not `on`), aliases (`*name`) and tags (`!!name`) are errors. A file may have 1 MiB and nest 50 levels.
 - For each worker its prompt, its skills, the longest prompt of its stages and the longest prompt of an automation must stay below 64 KiB together, which is what AMP takes as a task. The issue or pull request comes on top, so stay well below.
 
 ## Supported and refused
@@ -108,7 +108,7 @@ x-amp:
 | `testPaths` | none; required when a stage has a proof other than `none` | Where the target repositories keep their tests. |
 | `protectedPaths` | none | Files no patch may touch, in addition to those that are always protected: `.github/`, `.amp.toml`, `.microbox.toml`, lockfiles and dependency manifests. |
 
-The operator's limits hold over these. Paths are glob patterns from the root of the target repository: `*` stands for anything within one name, `**` for any number of directories, and `tests/**` for everything in `tests`. Other special characters, such as `!` or `?`, are refused, and so is `**` alone or followed only by more wildcards, which covers everything.
+The operator's limits hold over these. Paths are glob patterns from the root of the target repository: `*` stands for anything within one name, and `**`, which only stands alone between slashes, for any number of directories; `tests/**` is everything in `tests`. Other special characters, such as `!` or `?`, are refused, and so is a pattern for every file, such as `**` or `**/*`.
 
 ### At a stage
 

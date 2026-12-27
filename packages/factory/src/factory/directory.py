@@ -128,7 +128,7 @@ def _files(root: Path, problems: list[Problem]) -> list[str]:
                 problems.append(Problem(f"{name}/", "", f"not supported: {DIRECTORIES[name]}"))
             elif re.fullmatch(r"(workers|automations|skills|workers/[^/]+/skills)/@[^/]*", name):
                 problems.append(Problem(f"{name}/", "", f"not supported: {SHARED}"))
-            elif path.is_dir() and name.count("/") + 1 == _DEEPEST_DIRECTORY:
+            elif path.is_dir() and name.count("/") + 1 > _DEEPEST_DIRECTORY:
                 problems.append(Problem(f"{name}/", "", "is nested too deeply"))
             elif path.is_dir():
                 try:

@@ -133,7 +133,7 @@ def _prompts(parts: Parts) -> Iterator[Problem]:
     for stage, file in used.items():
         if file not in parts.others:
             place = f"blueprint.stages.{stage}.prompt.file"
-            yield Problem(FACTORY_FILE, place, f"there is no such file as {file!r}")
+            yield Problem(FACTORY_FILE, place, f"{file!r} is not a prompt file in this directory")
     for file, text in sorted(parts.others.items()):
         if file in used.values():
             if isinstance(text, DocumentError):

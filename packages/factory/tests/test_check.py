@@ -331,6 +331,7 @@ def test_a_path_that_is_no_directory_is_refused(bugfix: Path) -> None:
     ("file", "content", "reason"),
     [
         (FACTORY, b"name: a\nname: b\n", "line 2: the key 'name' is there twice"),
+        (FACTORY, '"\\ud83d\\ude42": 1\n"\U0001f642": 2\n'.encode(), "line 2: the key"),
         (FACTORY, b"a: &x 1\nb: *x\n", "line 2: YAML aliases are not supported"),
         (FACTORY, b"on: 1\n", "line 1: a key must be text, not 'on': put it in quotes"),
         (FACTORY, b"name: [\n", "line 2: "),
@@ -413,7 +414,7 @@ def test_text_from_a_file_stays_on_its_line(bugfix: Path) -> None:
             "file: stages/../../outside.md",
             [
                 "factory.yaml: blueprint.stages.reproduce.prompt.file: "
-                "there is no such file as 'stages/../../outside.md'",
+                "'stages/../../outside.md' is not a prompt file in this directory",
                 "stages/reproduce.md: nothing in the factory uses this file",
             ],
         ),
@@ -704,7 +705,7 @@ def test_a_large_file_that_nothing_uses_is_not_read(bugfix: Path) -> None:
 
 def test_directories_that_never_end_are_refused(bugfix: Path) -> None:
     (bugfix / "/".join(["stages", *"d" * 200])).mkdir(parents=True)
-    assert refusal(bugfix) == [f"{'/'.join(['stages', *'d' * 9])}/: is nested too deeply"]
+    assert refusal(bugfix) == [f"{'/'.join(['stages', *'d' * 10])}/: is nested too deeply"]
 
 
 def test_what_cannot_be_read_is_refused(
@@ -847,13 +848,15 @@ def test_a_shared_component_put_in_place_is_refused_by_name(bugfix: Path) -> Non
     ]
 
 
-@pytest.mark.parametrize("pattern", ["*", "*/*", "**/*.lock", "**/generated/**"])
+@pytest.mark.parametrize("pattern", ["*", "*/*", "*/**", "**/*/*", "**/*.lock", "**/generated/**"])
 def test_a_path_with_wildcards_is_accepted(bugfix: Path, pattern: str) -> None:
     edit(bugfix / FACTORY, "deploy/**", pattern)
     assert check(bugfix).returncode == 0
 
 
-@pytest.mark.parametrize("pattern", ["!deploy/**", "deploy/?", "**", "**/*", "a\\nb"])
+@pytest.mark.parametrize(
+    "pattern", ["!deploy/**", "deploy/?", "**", "**/*", "**/**/*", "***", "a**", "a//b", "a\\nb"]
+)
 def test_a_path_that_would_not_protect_is_refused(bugfix: Path, pattern: str) -> None:
     edit(bugfix / FACTORY, "deploy/**", pattern)
     (reason,) = refusal(bugfix)

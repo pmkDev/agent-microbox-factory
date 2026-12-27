@@ -49,11 +49,11 @@ class _StrictLoader(yaml.SafeLoader):
                 problem = "a key must be text"
             elif key.tag != "tag:yaml.org,2002:str":
                 problem = f"a key must be text, not {key.value!r}: put it in quotes"
-            elif key.value in seen:
+            elif self.construct_scalar(key) in seen:
                 problem = f"the key {key.value!r} is there twice"
             if problem:
                 raise yaml.MarkedYAMLError(problem=problem, problem_mark=key.start_mark)
-            seen.add(key.value)
+            seen.add(self.construct_scalar(key))
         return super().construct_mapping(node, deep)
 
     def construct_scalar(self, node: yaml.ScalarNode | yaml.MappingNode) -> str:
