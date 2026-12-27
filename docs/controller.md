@@ -73,7 +73,7 @@ The label is the release: it says that the work may cost money. The controller a
 - **A run counts** from its start, also when AMP did not answer and does not know it later. A start that AMP refuses does not count.
 - **All factories of one AMP belong into one controller,** because it counts only the runs it started itself.
 
-**The mock model:** while it answers in AMP, work waits, unless the operator starts the controller with `--allow-mock-model`. It also waits while AMP does not know its model or is in a [switch](https://github.com/pmkDev/agent-microbox-platform/blob/main/docs/run-interface.md#operations) that is not complete. If the mock model answered a run all the same, its result is not used. After a switch during a run AMP cannot tell what answered, and the review says so.
+**The mock model:** while it answers in AMP, work waits, unless the operator starts the controller with `--allow-mock-model`. It also waits while AMP does not know its model or is in a [switch](https://github.com/pmkDev/agent-microbox-platform/blob/main/docs/run-interface.md#operations) that is not complete. A result is not used when AMP says that the mock model answered. When AMP cannot tell, for example after most switches during a run, the result is posted and says so.
 
 ## Restart and stop
 
@@ -115,7 +115,7 @@ You need:
 
 - **A factory directory** whose worker names an agent definition that your AMP has (`x-amp.agent`).
 - **AMP** in full mode on the same machine, [reachable](https://github.com/pmkDev/agent-microbox-platform/blob/main/docs/run-interface.md#reaching-it) on its loopback address.
-- **A GitHub App** ([ADR-0004](adr/0004-github-app-and-its-key.md)), installed in the target repositories, with the rights `Contents: read` and `Pull requests: write`, and `Issues: write` for a factory that works on issues and for the labels. The controller asks for tokens with one of these each, for one repository, also when the App has more.
+- **A GitHub App** ([how to create it](github-app.md), [ADR-0004](adr/0004-github-app-and-its-key.md)), installed in the target repositories, with the rights `Contents: read` and `Pull requests: write`, and `Issues: write` for a factory that works on issues and for the labels. The controller asks for tokens with one of these each, for one repository, also when the App has more.
 - **The App's private key** as a file that only you can read.
 - **A directory for its state** that only this controller uses.
 
