@@ -3,7 +3,7 @@
 The label is the release. It counts when an account with write access set it, and it covers what
 could be seen then. So an issue must not have been edited since. A branch in the target repository
 only changes by the hands of people with write access, so there the label also covers later commits.
-Everybody else's pull request is released at one commit.
+Everybody else's pull request is released at one commit, with its title and its base.
 """
 
 from collections.abc import Callable, MutableMapping
@@ -55,6 +55,8 @@ def release_of(
         if subject.edited_at is not None and subject.edited_at >= release.at:
             return NoRelease(release.id, "The issue was edited after its release.")
     elif subject.from_fork:
+        if subject.edited_at is not None and subject.edited_at >= release.at:
+            return NoRelease(release.id, "Its title or its base was changed after its release.")
         # Nothing else on GitHub tells when a commit arrived: its own dates are its author's.
         if release.id not in released_commits and subject.updated_at <= release.at:
             released_commits[release.id] = subject.commit

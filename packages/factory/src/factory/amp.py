@@ -98,10 +98,11 @@ class Amp:
         patch = self._service.ask("GET", f"/v1/runs/{run_id}/outputs/patch")
         return patch.decode(errors="replace")
 
-    def models(self, run_id: str) -> list[str] | None:
-        """The models that answered in this run, or None when AMP does not know."""
+    def models(self, run_id: str) -> tuple[list[str] | None, str | None]:
+        """The models that answered in this run by their names, and the upstream that answered for
+        them, as in `upstream()`. Each is None when AMP does not know."""
         state = self._ask("GET", f"/v1/runs/{run_id}/outputs/factory_state")["state"]
-        return state["models"]["value"]
+        return state["models"]["value"], state["model_upstream"]["value"]
 
     def _ask(self, method: str, path: str, **options: Any) -> Any:
         return self._service.ask_json(method, path, **options)

@@ -122,12 +122,12 @@ def _describe_run(run: argparse.ArgumentParser) -> None:
     )
     limits = Limits()
     for option, default, what in (
-        ("--max-work-items-at-once", limits.at_once, "for each factory"),
-        ("--max-work-items-per-day", limits.per_day, "for each factory and UTC day"),
-        ("--max-runs-per-work-item", limits.runs, "retries included"),
-        ("--max-amp-runs", 3, "runs in AMP at once, over all factories"),
+        ("--max-work-items-at-once", limits.at_once, "for each factory; its own can be lower"),
+        ("--max-work-items-per-day", limits.per_day, "in UTC, for each factory, as above"),
+        ("--max-runs-per-work-item", limits.runs, "retries included, as above"),
+        ("--max-amp-runs", Allowed.amp_runs, "runs in AMP at once, over all factories"),
     ):
-        run.add_argument(option, type=_count, default=default, help=f"{what}; wins over the files")
+        run.add_argument(option, type=_count, default=default, help=what)
     run.add_argument(
         "--allow-mock-model", action="store_true", help="work also while AMP has the mock model"
     )

@@ -2,6 +2,7 @@
 
 from collections.abc import Callable, Iterator
 from pathlib import Path
+from typing import Any
 
 from factory.directory import read_factory
 from factory.github import GitHub
@@ -40,7 +41,7 @@ def create_missing_labels(directory: Path, github: GitHub, say: Callable[[str], 
                 say(f"{repository}: {name} created")
 
 
-def _of_trigger(event: str, only: dict[str, dict[str, list[str]]]) -> Iterator[tuple[str, str]]:
+def _of_trigger(event: str, only: dict[str, Any]) -> Iterator[tuple[str, str]]:
     if event == "issue_labeled":
         yield from _STATES.items()
     for name in only.get("labels", {}).get("all", []):

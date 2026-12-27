@@ -45,7 +45,8 @@ class Item:
     text: str = field(default="The author's own reasoning.", kw_only=True)
     # GraphQL's nodes for who set a label and when, and the times of the other changes.
     labelled: list[dict[str, Any]] = field(default_factory=list[dict[str, Any]], kw_only=True)
-    renamed_at: str | None = field(default=None, kw_only=True)
+    # A new title, or another base of a pull request.
+    changed_at: str | None = field(default=None, kw_only=True)
     edited_at: str | None = field(default=None, kw_only=True)
     updated_at: str = field(default="", kw_only=True)
     comments: list[dict[str, Any]] = field(default_factory=list[dict[str, Any]], kw_only=True)
@@ -186,9 +187,13 @@ class FakeGitHub:
     def edit(self, item: Item, *, title: str | None = None, text: str | None = None) -> None:
         item.updated_at = self.now()
         if title is not None:
-            item.title, item.renamed_at = title, item.updated_at
+            item.title, item.changed_at = title, item.updated_at
         if text is not None:
             item.text, item.edited_at = text, item.updated_at
+
+    def retarget(self, pull: Pull, base: str) -> None:
+        pull.updated_at = pull.changed_at = self.now()
+        pull.base = base
 
     def now(self) -> str:
         """GitHub's clock. It shows whole seconds, and here it goes on by one for each change."""
@@ -310,13 +315,14 @@ class FakeGitHub:
             "body": item.text,
             "state": item.state.upper(),
             "updatedAt": item.updated_at,
-            "lastEditedAt": item.edited_at,
             "labels": {"nodes": [{"name": name} for name in item.labels]},
             "labelled": {"nodes": item.labelled[-100:]},
-            "renamed": {"nodes": [{"createdAt": item.renamed_at}] if item.renamed_at else []},
+            "changed": {"nodes": [{"createdAt": item.changed_at}] if item.changed_at else []},
         }
         if isinstance(item, Pull):
             node |= {"headRefOid": item.head, "isCrossRepository": item.from_fork}
+        else:
+            node["lastEditedAt"] = item.edited_at
         return 200, {"data": {"repository": {"item": node}}}
 
     def _issue(self, item: Item) -> dict[str, Any]:

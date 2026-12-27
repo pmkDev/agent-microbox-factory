@@ -43,6 +43,8 @@ class WorkItem:
     released_at: str
     # The commit its runs start from. Two commits of a pull request are two work items.
     commit: str
+    # The one that has to answer.
+    model: str
     attempts: list[Attempt] = field(default_factory=list[Attempt])
     # The UTC day of its first run.
     day: str | None = None
@@ -70,7 +72,8 @@ class WorkItem:
         return not self.done and (self.has_run or self.result is not None)
 
     def __str__(self) -> str:
-        return f"{self.repository}#{self.number} at {self.commit[:10]}"
+        commit = f" at {self.commit[:10]}" if self.commit else ""
+        return f"{self.repository}#{self.number}{commit}"
 
 
 class StopMark:
@@ -87,6 +90,8 @@ class StopMark:
         self._change(self._file.touch)
 
     def clear(self) -> None:
+        if not self._file.parent.is_dir():
+            raise StateError(f"{self._file.parent}: is not a directory")
         self._change(lambda: self._file.unlink(missing_ok=True))
 
     def _change(self, change: Callable[[], None]) -> None:
@@ -161,8 +166,9 @@ class State:
     def with_runs(self) -> Iterator[WorkItem]:
         return (item for item in self.items.values() if item.has_run)
 
-    def in_work(self, factory: str) -> int:
-        return sum(item.factory == factory and item.in_work for item in self.items.values())
+    def running(self, factory: str) -> int:
+        """A result that GitHub does not take keeps no other work from starting."""
+        return sum(item.factory == factory for item in self.with_runs())
 
     def started_today(self, factory: str) -> int:
         day = today()

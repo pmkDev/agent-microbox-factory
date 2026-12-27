@@ -478,6 +478,15 @@ def test_a_run_that_amp_refuses_is_said_on_the_pull_request(
     assert "unknown agent 'claude-judging'" in review
 
 
+def test_a_repository_that_is_too_large_for_amp_is_said_to_be(
+    github: FakeGitHub, amp: FakeAmp, start: Start
+) -> None:
+    amp.largest = 10
+    review = review_after(leaves(), github, amp, start)
+    assert "No run was started." in review
+    assert "the bundle is too large" in review
+
+
 def test_a_run_that_amp_has_forgotten_counts_as_failed(
     github: FakeGitHub, amp: FakeAmp, start: Start
 ) -> None:
@@ -505,7 +514,7 @@ def test_an_old_token_is_replaced(github: FakeGitHub, amp: FakeAmp, start: Start
 
 
 def test_neither_the_key_nor_a_token_leaves_the_controller(
-    github: FakeGitHub, amp: FakeAmp, start: Start, tmp_path: Path
+    github: FakeGitHub, amp: FakeAmp, start: Start, state_dir: Path, tmp_path: Path
 ) -> None:
     in_box: list[bytes] = []
 
@@ -538,6 +547,9 @@ def test_neither_the_key_nor_a_token_leaves_the_controller(
     posted = [request.body for request in github.requests]
     seen = [*amp.received, *in_box, *posted, controller.output().encode(), arguments, environment]
     seen += [request.path.encode() for request in github.requests]
+    kept = [file.read_bytes() for file in state_dir.iterdir()]
+    assert any(pull.head.encode() in text for text in kept)
+    seen += kept
     assert not [secret for secret in secrets if any(secret in text for text in seen)]
     # Nothing is left on the disk of the controller either.
     assert list((tmp_path / "scratch").iterdir()) == []

@@ -73,9 +73,6 @@ class Controller:
         self._writers: dict[tuple[str, str], bool] = {}
 
     def work(self, poll_seconds: float) -> NoReturn:
-        for name in sorted({item.factory for item in self._state.items.values() if item.in_work}):
-            if name not in self._plans:
-                self._say(f"{name}: has work that is not over, and is not carried out any more")
         while True:
             stopped = self._state.stop.is_set
             if stopped:
@@ -94,8 +91,8 @@ class Controller:
     def _look(self) -> None:
         self._writers.clear()
         for item in list(self._state.items.values()):
-            if item.in_work and item.factory in self._plans:
-                self._trouble_said(str(item), lambda i=item: self._advance(i))
+            if item.in_work:  # also when its factory is no longer carried out
+                self._or_later(str(item), lambda i=item: self._advance(i))
         candidates = [candidate for plan in self._plans.values() for candidate in self._find(plan)]
         waiting = {candidate.item.key for candidate in candidates}
         self._waiting = {key: said for key, said in self._waiting.items() if key in waiting}
@@ -103,9 +100,9 @@ class Controller:
         for candidate in sorted(candidates, key=lambda c: (c.item.released_at, c.item.number)):
             if self._state.stop.is_set:
                 return
-            self._trouble_said(str(candidate.item), lambda c=candidate: self._begin(c))
+            self._or_later(str(candidate.item), lambda c=candidate: self._begin(c))
 
-    def _trouble_said[T](self, what: str, step: Callable[[], T]) -> T | None:
+    def _or_later[T](self, what: str, step: Callable[[], T]) -> T | None:
         """Does this step. When a service does not answer, the next look does it again."""
         try:
             return step()
@@ -118,7 +115,7 @@ class Controller:
     def _find(self, plan: Plan) -> Iterator[_Candidate]:
         for repository in plan.repositories:
             for kind in plan.kinds:
-                listed = self._trouble_said(
+                listed = self._or_later(
                     repository,
                     lambda k=kind, r=repository: self._github.open_items(k, r),
                 )
@@ -126,7 +123,7 @@ class Controller:
                     trigger = plan.trigger_for(one)
                     if trigger is None:
                         continue
-                    found = self._trouble_said(
+                    found = self._or_later(
                         str(one), lambda o=one, t=trigger: self._consider(plan, t, o)
                     )
                     if found is not None:
@@ -146,6 +143,8 @@ class Controller:
         if release is None:
             return None
         if isinstance(release, NoRelease):
+            if self._is_begun(listed, release.id, subject.commit):
+                return None
             text = f"{release.reason} {_RELEASE_AGAIN}"
             self._comment_once(listed, f"{plan.name}: no release {release.id}", text)
             return None
@@ -158,6 +157,7 @@ class Controller:
             released_by=release.by,
             released_at=release.at,
             commit=subject.commit,
+            model=plan.model,
         )
         item = self._state.items.get(item.key, item)
         if item.done or item.in_work:
@@ -166,6 +166,15 @@ class Controller:
             self._end(item)
             return None
         return _Candidate(plan, trigger, listed, subject, item)
+
+    def _is_begun(self, listed: Listed, release: str, commit: str) -> bool:
+        """Whether this very thing was released before it was changed, and is done or in work."""
+        return any(
+            (item.repository, item.number, item.release) == (*_where(listed), release)
+            and (item.kind == "issue" or item.commit == commit)
+            and (item.done or item.in_work)
+            for item in self._state.items.values()
+        )
 
     def _may_write(self, listed: Listed, login: str) -> bool:
         key = listed.repository, login
@@ -203,7 +212,7 @@ class Controller:
 
     def _reason_to_wait(self, plan: Plan, item: WorkItem) -> str | None:
         limits, state = plan.limits, self._state
-        if state.in_work(plan.name) >= limits.at_once:
+        if state.running(plan.name) >= limits.at_once:
             return f"{limits.at_once} work items at once are the limit"
         if item.day != today() and state.started_today(plan.name) >= limits.per_day:
             return f"{limits.per_day} work items a day are the limit"
@@ -241,9 +250,12 @@ class Controller:
         with tempfile.TemporaryDirectory(prefix="factory-") as scratch:
             url = f"{self._github_url}/{item.repository}.git"
             token = self._github.fetch_token(item.repository)
-            repository_id = self._amp.hand_over(
-                bundle_commit(url, token, item.commit, Path(scratch))
-            )
+            bundle = bundle_commit(url, token, item.commit, Path(scratch))
+            try:
+                repository_id = self._amp.hand_over(bundle)
+            except RefusedRequestError as error:
+                self._refused(item, error)
+                return
         if self._state.stop.is_set:
             return
         # Written down before it is done: a run that nobody remembers would be paid for twice.
@@ -259,13 +271,17 @@ class Controller:
             item.attempts.remove(attempt)
             item.day = first_day
             self._keep(item)
-            # AMP forgets what was handed over when it restarts; a killed AMP starts nothing.
-            if error.code in (KILLED, "unknown_repository"):
-                raise
-            self._without_run(item, str(error))
+            self._refused(item, error)
             return
         self._keep(item)
         self._say(f"{item}: started run {attempt.run_id}")
+
+    def _refused(self, item: WorkItem, error: RefusedRequestError) -> None:
+        """AMP takes no run. Raises the error when it may take it later."""
+        # AMP forgets what was handed over when it restarts; a killed AMP starts nothing.
+        if error.status >= 500 or error.code in (KILLED, "unknown_repository"):
+            raise error
+        self._without_run(item, str(error))
 
     def _without_run(self, item: WorkItem, reason: str) -> None:
         self._say(f"{item}: no run: {reason}")
@@ -291,15 +307,14 @@ class Controller:
             item.result = _fit_to_post(item, self._result(item, attempt.run_id, run))
             attempt.over = True
             self._keep(item)
-        if not self._is_said(item):  # it may be, without an answer that reached the controller
-            try:
+        try:
+            if not self._is_said(item):  # it may be, without an answer that reached the controller
                 self._post(item)
-            except RefusedRequestError as error:
-                if error.status not in (404, 410, 422):
-                    raise
-                self._say(f"{item}: {error}; the result is given up")
-            else:
                 self._say(f"{item}: result posted")
+        except RefusedRequestError as error:
+            if error.status not in (404, 410, 422):
+                raise
+            self._say(f"{item}: {error}; the result is given up")
         self._end(item)
 
     def _end(self, item: WorkItem) -> None:
@@ -313,8 +328,10 @@ class Controller:
     def _result(self, item: WorkItem, run_id: str, run: Run) -> str:
         if run.status != "succeeded":
             return _nothing(item, f"The run ended as `{_word(run.status)}`.", run.error)
-        named = self._plans[item.factory].model
-        models = self._amp.models(run_id)
+        named = item.model
+        models, upstream = self._amp.models(run_id)
+        if upstream == "mock" and not self._allowed.mock_model:
+            return _nothing(item, "The mock model answered.", "AMP was switched to it meanwhile")
         others = [model for model in models or [] if not _is(model, named)]
         if others:
             reason = f"{', '.join(others)} answered instead of {named}"
@@ -382,6 +399,10 @@ def stop_runs(state: State, amp: Amp, say: Callable[[str], None]) -> bool:
             say(f"{item}: {error}")
             answered = False
     return answered
+
+
+def _where(listed: Listed) -> tuple[str, int]:
+    return listed.repository, listed.number
 
 
 def _mark(key: str) -> str:

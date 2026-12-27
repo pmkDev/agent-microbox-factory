@@ -44,6 +44,8 @@ class FakeAmp:
     refusal: tuple[int, str] | None = None
     # What answers the model calls, as `GET /v1/upstream` says.
     upstream: dict[str, Any] = field(default_factory=lambda: {"name": "anthropic", "leaving": None})
+    # The largest bundle it takes.
+    largest: int = 100 * 1024 * 1024
     # The next starts end in an error, and no run comes of them.
     faults_before_start: int = 0
     stopped: list[str] = field(default_factory=list[str])
@@ -68,7 +70,8 @@ class FakeAmp:
 
     def _answer(self, method: str, path: str, body: bytes) -> tuple[int, Any]:
         if (method, path) == ("POST", "/v1/repositories"):
-            assert json.loads(body)["size_bytes"] > 0
+            if json.loads(body)["size_bytes"] > self.largest:
+                return 413, {"error": "the bundle is too large", "code": "repository_too_large"}
             name = f"repository-{len(self.bundles)}"
             self.bundles[name] = None
             return 201, {"repository_id": name}
@@ -160,7 +163,10 @@ class FakeAmp:
         if name == "patch" and run.patch:
             return 200, run.patch
         if name == "factory_state":
-            return 200, {"schema_version": 1, "state": {"models": run.models}}
+            return 200, {
+                "schema_version": 1,
+                "state": {"models": run.models, "model_upstream": {"value": self.upstream["name"]}},
+            }
         return 404, {"error": "no such output", "code": "unknown_output"}
 
     def _handler(self) -> type[BaseHTTPRequestHandler]:

@@ -174,6 +174,20 @@ def test_a_limit_is_a_whole_number_from_1(option: str, start: Start) -> None:
         assert controller.process.wait(timeout=30) == 2
 
 
+@pytest.mark.parametrize("status", [403, 410])
+def test_a_result_that_github_does_not_take_keeps_no_other_work_from_starting(
+    status: int, github: FakeGitHub, amp: FakeAmp, start: Start, tmp_path: Path
+) -> None:
+    amp.agent = leaves()
+    first = github.open_pull({"price.py": "price = 2\n"}, "ready-for-review")
+    reviews = f"/pulls/{first.number}/reviews"
+    github.trouble = lambda r: status if reviews in r.path and amp.runs else None
+    with start(review_factory(tmp_path, limits="{workItemsAtOnce: 1}")) as controller:
+        controller.wait_until(lambda: f"GitHub answered {status}" in controller.output())
+        second = github.open_pull({"price.py": "price = 3\n"}, "ready-for-review")
+        controller.wait_until(lambda: second.reviews)
+
+
 # --- The mock model ---------------------------------------------------------------------------
 
 
@@ -209,3 +223,16 @@ def test_the_operator_can_allow_the_mock_model_but_no_unfinished_switch(
         assert amp.runs == {}
         amp.upstream = {"name": "mock", "leaving": None}
         controller.wait_until(lambda: pull.reviews)
+
+
+def test_what_the_mock_model_answered_after_a_switch_is_not_used(
+    github: FakeGitHub, amp: FakeAmp, start: Start
+) -> None:
+    amp.agent, amp.still_running = leaves(), FOREVER
+    (pull,) = pulls(github, 1)
+    with start() as controller:
+        controller.wait_until(lambda: amp.runs)
+        amp.upstream = {"name": "mock", "leaving": None}
+        end_runs(amp)
+        controller.wait_until(lambda: pull.reviews)
+    assert "The mock model answered." in pull.reviews[0]["body"]

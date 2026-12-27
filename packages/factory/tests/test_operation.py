@@ -75,6 +75,20 @@ def test_a_run_that_amp_forgot_while_the_controller_was_down_counts_as_failed(
     assert "AMP no longer knows this run" in pull.reviews[0]["body"]
 
 
+def test_a_run_of_a_factory_that_is_gone_is_ended_all_the_same(
+    github: FakeGitHub, amp: FakeAmp, start: Start, tmp_path: Path
+) -> None:
+    amp.agent, amp.still_running = leaves(), FOREVER
+    pull = github.open_pull(CHANGE, "ready-for-review")
+    with start() as controller:
+        controller.wait_until(lambda: "started run" in controller.output())
+    amp.still_running = 0
+    next(iter(amp.runs.values())).still_running = 0
+    with start(review_factory(tmp_path), "--max-amp-runs", "1") as controller:
+        controller.wait_until(lambda: len(pull.reviews) == 2)
+    assert len(amp.runs) == 2
+
+
 def test_two_controllers_do_not_share_a_state(github: FakeGitHub, start: Start) -> None:
     with start() as first:
         looks_again(github, first, times=1)
@@ -195,8 +209,9 @@ def test_stop_holds_also_when_amp_does_not_answer(
         controller.wait_until(lambda: amp.stopped)
 
 
-def test_stop_without_a_state_says_so(tmp_path: Path) -> None:
-    done = factory("stop", "--state-dir", str(tmp_path / "nothing"))
+@pytest.mark.parametrize("command", ["stop", "resume"])
+def test_a_state_that_is_not_there_is_said_to_be(command: str, tmp_path: Path) -> None:
+    done = factory(command, "--state-dir", str(tmp_path / "nothing"))
     assert done.returncode == 1
     assert "nothing" in done.stderr
 

@@ -22,30 +22,34 @@ _FETCH = "contents", "read"
 _RIGHTS = {"pull": ("pull_requests", "write"), "issue": ("issues", "write")}
 _LISTS = {"pull": "pulls", "issue": "issues"}
 
-_COMMON = """
+_QUERY = """query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) {
+    item: %(item)s(number: $number) {
+      %(fields)s
       title body state updatedAt
       labels(first: 100) { nodes { name } }
       labelled: timelineItems(last: 100, itemTypes: [LABELED_EVENT]) {
         nodes { ... on LabeledEvent { id createdAt actor { __typename login } label { name } } }
-      }"""
+      }
+      changed: timelineItems(last: 1, itemTypes: [%(changes)s]) {
+        nodes {
+          ... on RenamedTitleEvent { createdAt }
+          ... on BaseRefChangedEvent { createdAt }
+        }
+      }
+    }
+  }
+}"""
 # In one request, so that text, commit and label belong to the same moment. Only GraphQL tells when
-# the text of an issue was edited, and that leaves out its title (docs/github-app.md).
+# the text of an issue was edited, and that leaves out its title (tried in #3).
 _QUERIES = {
-    "pull": f"""query($owner: String!, $name: String!, $number: Int!) {{
-  repository(owner: $owner, name: $name) {{
-    item: pullRequest(number: $number) {{ headRefOid isCrossRepository {_COMMON}
-    }}
-  }}
-}}""",
-    "issue": f"""query($owner: String!, $name: String!, $number: Int!) {{
-  repository(owner: $owner, name: $name) {{
-    item: issue(number: $number) {{ lastEditedAt {_COMMON}
-      renamed: timelineItems(last: 1, itemTypes: [RENAMED_TITLE_EVENT]) {{
-        nodes {{ ... on RenamedTitleEvent {{ createdAt }} }}
-      }}
-    }}
-  }}
-}}""",
+    "pull": _QUERY
+    % {
+        "item": "pullRequest",
+        "fields": "headRefOid isCrossRepository",
+        "changes": "RENAMED_TITLE_EVENT, BASE_REF_CHANGED_EVENT",
+    },
+    "issue": _QUERY % {"item": "issue", "fields": "lastEditedAt", "changes": "RENAMED_TITLE_EVENT"},
 }
 
 
@@ -95,7 +99,7 @@ class Subject:
     # The last 100, in their order.
     labelled: tuple[Labelled, ...]
     updated_at: str
-    # When the text or the title of an issue was last changed.
+    # When the text or title of an issue, or the title or base of a pull request, last changed.
     edited_at: str | None = None
     # A pull request's newest commit, and whether it comes from another repository.
     commit: str = ""
@@ -149,7 +153,7 @@ class GitHub:
         if answer.get("errors"):
             raise ServiceError(f"GitHub answered: {answer['errors'][0].get('message')}")
         node = answer["data"]["repository"]["item"]
-        renamed = [event["createdAt"] for event in node.get("renamed", {}).get("nodes", [])]
+        changed = [event["createdAt"] for event in node["changed"]["nodes"]]
         edited = [node["lastEditedAt"]] if node.get("lastEditedAt") else []
         return Subject(
             kind=item.kind,
@@ -173,7 +177,7 @@ class GitHub:
                 for event in node["labelled"]["nodes"]
             ),
             updated_at=node["updatedAt"],
-            edited_at=max(edited + renamed, default=None),
+            edited_at=max(edited + changed, default=None),
             commit=node.get("headRefOid", ""),
             from_fork=node.get("isCrossRepository", False),
         )
