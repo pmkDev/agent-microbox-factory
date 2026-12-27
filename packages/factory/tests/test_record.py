@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 from controller_program import ControllerProgram
-from factories import EXAMPLES, Start, leaves, looks_again, review_factory
+from factories import EXAMPLES, SHOP, Start, attempts, leaves, looks_again, review_factory
 from factory.schema import violations
 from fake_amp import FakeAmp
 from fake_github import FakeGitHub, Request
@@ -25,6 +25,9 @@ FINDING = {
     "mustFix": True,
 }
 CONTROLLER = {"kind": "controller", "name": "controller", "role": "operator"}
+
+REPRODUCE = EXAMPLES / "reproduce"
+RELEASE = "bug", "ready-for-agent"
 
 type Record = dict[str, Any]
 type Export = Callable[[], list[Record]]
@@ -54,11 +57,6 @@ def export(state_dir: Path, tmp_path: Path) -> Export:
 def until(controller: ControllerProgram, export: Export, holds: Callable[[Record], object]) -> None:
     """Waits until this holds for the oldest record."""
     controller.wait_until(lambda: (records := export()) and holds(records[0]))
-
-
-@pytest.fixture
-def on_issues(tmp_path: Path) -> Path:
-    return review_factory(tmp_path, "Issue factory", event="issue_labeled")
 
 
 # --- From the release to the merge ------------------------------------------------------------
@@ -167,11 +165,12 @@ def test_a_record_names_the_commit_that_a_run_really_started_from(
 
 
 def test_a_record_holds_the_text_of_an_issue_as_it_was_released(
-    github: FakeGitHub, amp: FakeAmp, start: Start, export: Export, on_issues: Path
+    github: FakeGitHub, amp: FakeAmp, start: Start, export: Export
 ) -> None:
-    amp.agent = leaves()
-    issue = github.open_issue("ready-for-review", title="Wrong price", text="It is 1, not 2.")
-    with start(on_issues) as controller:
+    github.push_main(SHOP)
+    amp.agent = attempts()
+    issue = github.open_issue(*RELEASE, title="Wrong price", text="It is 1, not 2.")
+    with start(REPRODUCE) as controller:
         controller.wait_until(lambda: amp.runs)
         github.edit(issue, title="Never mind", text="Something else")
         until(controller, export, lambda record: record["endedAt"])
@@ -184,8 +183,149 @@ def test_a_record_holds_the_text_of_an_issue_as_it_was_released(
     )
     assert item["commit"] == github.main
     assert record["pullRequest"] is None
-    assert "cannot use its patch yet" in record["abortReason"]
-    assert record["runs"][0]["patch"]["sha256"]
+    assert record["release"]["labels"] == ["bug", "ready-for-agent"]
+    assert record["abortReason"] is None
+    # The checks alone are a run too, but no attempt at the work.
+    baseline, work = record["runs"]
+    assert (baseline["stage"], baseline["worker"]) == ("baseline", None)
+    assert (baseline["agent"], baseline["model"]) == ("scripted", None)
+    assert (work["stage"], work["worker"]) == ("reproduce", "implementer")
+    assert (work["agent"], work["model"]) == ("claude-implementing", "claude-sonnet-5-5")
+    assert [check["result"] for check in work["checks"]] == ["passed", "failed"]
+    assert work["patch"]["sha256"]
+    assert record["attempts"] == 1
+
+
+# --- Proofs -----------------------------------------------------------------------------------
+
+
+def proof_of(record: Record) -> tuple[bool, str | None, list[str]]:
+    (proof,) = record["proofs"]
+    assert (proof["stage"], proof["proof"], proof["actor"]) == (
+        "reproduce",
+        "reproduced",
+        CONTROLLER,
+    )
+    assert proof["commit"] == record["workItem"]["commit"]
+    assert proof["at"] <= record["endedAt"]
+    return proof["holds"], proof["reason"], proof["runs"]
+
+
+def test_a_proof_names_the_runs_it_rests_on_also_the_one_of_another_work_item(
+    github: FakeGitHub, amp: FakeAmp, start: Start, export: Export
+) -> None:
+    github.push_main(SHOP)
+    amp.agent = attempts()
+    for _ in range(2):
+        github.open_issue(*RELEASE)
+    with start(REPRODUCE) as controller:
+        controller.wait_until(
+            lambda: len(records := export()) == 2 and all(r["endedAt"] for r in records)
+        )
+    first, second = sorted(export(), key=lambda record: -len(record["runs"]))
+    baseline, work = (run["id"] for run in first["runs"])
+    assert proof_of(first) == (True, None, [baseline, work])
+    (other,) = second["runs"]
+    assert proof_of(second) == (True, None, [baseline, other["id"]])
+
+
+def test_a_check_that_is_red_already_is_why_nothing_is_proven(
+    github: FakeGitHub, amp: FakeAmp, start: Start, export: Export
+) -> None:
+    github.push_main(SHOP)
+    amp.results = {"tests": "failed"}
+    for _ in range(2):
+        github.open_issue(*RELEASE)
+    with start(REPRODUCE) as controller:
+        controller.wait_until(
+            lambda: len(records := export()) == 2 and all(r["endedAt"] for r in records)
+        )
+    (baseline,) = amp.runs
+    for record in export():
+        holds, reason, runs = proof_of(record)
+        assert (holds, runs, record["attempts"]) == (False, [baseline], 0)
+        assert reason == record["abortReason"]
+        assert "do not pass on this commit" in str(reason)
+        assert "AssertionError" not in str(reason)
+    assert sorted(len(record["runs"]) for record in export()) == [0, 1]
+
+
+def test_a_test_that_proves_nothing_is_in_the_record_with_the_reason(
+    github: FakeGitHub, amp: FakeAmp, start: Start, export: Export
+) -> None:
+    github.push_main(SHOP)
+    amp.agent = attempts({"price.py": "def price() -> int:\n    return 2\n"})
+    github.open_issue(*RELEASE)
+    with start(REPRODUCE) as controller:
+        until(controller, export, lambda record: record["endedAt"])
+    (record,) = export()
+    reason = "The patch touches files that are no tests."
+    assert proof_of(record) == (False, reason, list(amp.runs))
+    assert record["abortReason"] == reason
+
+
+def test_a_run_that_failed_is_no_proof_either_way(
+    github: FakeGitHub, amp: FakeAmp, start: Start, export: Export
+) -> None:
+    github.push_main(SHOP)
+    amp.agent, amp.status = attempts(), "agent_failed"
+    github.open_issue(*RELEASE)
+    with start(REPRODUCE) as controller:
+        until(controller, export, lambda record: record["endedAt"])
+    (record,) = export()
+    assert record["proofs"] == []
+    assert "ended as `agent_failed`" in record["abortReason"]
+
+
+def test_a_proof_whose_text_is_not_shown_still_holds(
+    github: FakeGitHub, amp: FakeAmp, start: Start, export: Export
+) -> None:
+    github.push_main(SHOP)
+    amp.agent = attempts(tried="Used ghp_" + "dummysecret0000dummysecret0000")
+    github.open_issue(*RELEASE)
+    with start(REPRODUCE) as controller:
+        until(controller, export, lambda record: record["endedAt"])
+    (record,) = export()
+    assert proof_of(record) == (True, None, list(amp.runs))
+    assert "not shown" in record["abortReason"]
+
+
+def test_a_label_that_github_refuses_takes_no_result_out_of_the_record(
+    github: FakeGitHub, amp: FakeAmp, start: Start, export: Export
+) -> None:
+    github.push_main(SHOP)
+    amp.agent = attempts()
+    issue = github.open_issue(*RELEASE)
+
+    def refuse(request: Request) -> int | None:
+        is_label = request.method != "GET" and request.path.endswith("/labels")
+        return 410 if is_label and issue.said() else None
+
+    github.trouble = refuse
+    with start(REPRODUCE) as controller:
+        controller.wait_until(lambda: "the result is given up" in controller.output())
+    (record,) = export()
+    assert record["endedAt"]
+    assert record["abortReason"] is None
+    assert proof_of(record)[0]
+
+
+def test_an_issue_that_is_gone_before_its_work_begins_has_a_record_that_ends(
+    github: FakeGitHub, amp: FakeAmp, start: Start, export: Export
+) -> None:
+    github.push_main(SHOP)
+    github.open_issue(*RELEASE)
+
+    def refuse(request: Request) -> int | None:
+        is_label = "/labels" in request.path
+        return 410 if is_label else None
+
+    github.trouble = refuse
+    with start(REPRODUCE) as controller:
+        until(controller, export, lambda record: record["endedAt"])
+    (record,) = export()
+    assert "The issue is gone" in record["abortReason"]
+    assert (record["runs"], record["proofs"]) == ([], [])
 
 
 def test_each_commit_and_each_release_has_a_record_of_its_own_and_all_learn_of_the_merge(
@@ -535,6 +675,30 @@ def test_a_crash_at_any_moment_leaves_no_false_record(
     assert bool(record["abortReason"]) != was_reviewed
 
 
+@pytest.mark.parametrize("cut_at", range(1, 21))
+def test_a_crash_at_any_moment_leaves_no_false_record_of_an_issue(
+    cut_at: int, github: FakeGitHub, amp: FakeAmp, start: Start, export: Export, tmp_path: Path
+) -> None:
+    github.push_main(SHOP)
+    amp.agent = attempts()
+    issue = github.open_issue(*RELEASE)
+    (tmp_path / "sitecustomize.py").write_text(POWER_CUT)
+    with start(REPRODUCE, PYTHONPATH=str(tmp_path), CUT_AT=str(cut_at)) as controller:
+        assert controller.process.wait(timeout=30) == -signal.SIGKILL
+    with start(REPRODUCE) as controller:
+        until(controller, export, lambda record: record["endedAt"])
+        controller.wait_until(lambda: "ready-for-human" in issue.labels)
+    (record,) = export()
+    came = [run for run in record["runs"] if run["status"] != "not_started"]
+    assert [(run["id"], run["stage"], run["status"]) for run in came] == [
+        (run_id, stage, "succeeded")
+        for run_id, stage in zip(amp.runs, ("baseline", "reproduce"), strict=True)
+    ]
+    assert proof_of(record) == (True, None, list(amp.runs))
+    assert record["abortReason"] is None
+    assert len(issue.said()) == 1
+
+
 def test_a_merge_while_the_controller_was_down_is_found_later(
     github: FakeGitHub, amp: FakeAmp, start: Start, export: Export
 ) -> None:
@@ -573,16 +737,16 @@ def test_a_finished_issue_that_is_found_again_without_the_state_keeps_its_record
     amp: FakeAmp,
     start: Start,
     export: Export,
-    on_issues: Path,
     state_dir: Path,
 ) -> None:
-    amp.agent = leaves()
-    github.open_issue("ready-for-review")
-    with start(on_issues) as controller:
+    github.push_main(SHOP)
+    amp.agent = attempts()
+    github.open_issue(*RELEASE)
+    with start(REPRODUCE) as controller:
         until(controller, export, lambda record: record["endedAt"])
     before = export()
     (state_dir / "state.json").unlink()
-    with start(on_issues) as controller:
+    with start(REPRODUCE) as controller:
         looks_again(github, controller)
     assert export() == before
 
@@ -634,7 +798,7 @@ def test_a_record_that_cannot_be_read_is_not_passed_over(
 
 
 def test_a_record_contains_no_credential(
-    github: FakeGitHub, amp: FakeAmp, start: Start, export: Export, on_issues: Path, state_dir: Path
+    github: FakeGitHub, amp: FakeAmp, start: Start, export: Export, state_dir: Path
 ) -> None:
     secrets = [
         "ghp_" + "dummysecret0000dummysecret0000",
@@ -646,7 +810,8 @@ def test_a_record_contains_no_credential(
     key = (
         "-----BEGIN RSA " + "PRIVATE KEY-----\ndummy-line-0000\n-----END RSA " + "PRIVATE KEY-----"
     )
-    amp.agent = leaves()
+    github.push_main(SHOP)
+    amp.agent = attempts()
     amp.error, amp.status = f"it said {secrets[0]}", "agent_failed"
     amp.checks = [
         {
@@ -659,12 +824,12 @@ def test_a_record_contains_no_credential(
         }
     ]
     issue = github.open_issue(
-        "ready-for-review",
+        *RELEASE,
         title=f"Leaked {secrets[4]}",
         text=f"Before {' and '.join(secrets)}, TOKEN_{secrets[0]}, "
         f"test_gha_workflow_runs_on_main\n{key}\nafter",
     )
-    with start(on_issues) as controller:
+    with start(REPRODUCE) as controller:
         controller.wait_until(issue.said)
         until(controller, export, lambda record: record["endedAt"])
     (record,) = export()

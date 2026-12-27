@@ -3,6 +3,7 @@
 https://github.com/pmkDev/agent-microbox-platform/blob/main/docs/run-interface.md
 """
 
+import json
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -22,11 +23,11 @@ class UnansweredStartError(ServiceError):
 
 @dataclass(frozen=True)
 class Check:
-    """One of the target repository's own checks, on the patch of a run."""
+    """One check of the repository's `.amp.toml`, as it ran on the patch of a run."""
 
     name: str
     command: str
-    # `passed`, or any other word when it does not speak for the patch.
+    # `passed`, `failed`, `timed_out`, `error`, or a word that a later AMP adds.
     result: str
     exit_code: int | None
     duration_ms: int | None
@@ -38,6 +39,7 @@ class Run:
     status: str
     error: str
     has_patch: bool
+    # Empty when none ran: the repository names none, or the run left no patch.
     checks: tuple[Check, ...] = ()
     # The tokens and their cost, as AMP counts them. An AMP before 2026-12-27 does not say.
     usage: dict[str, Any] | None = None
@@ -135,6 +137,12 @@ class Amp:
             if error.code in ("unknown_run", "unknown_output"):
                 return None
             raise
+
+    def check_outputs(self, run_id: str) -> dict[str, str]:
+        """What each check of this run printed, by its name. Of a long text, the end."""
+        lines = self._service.ask("GET", f"/v1/runs/{run_id}/outputs/checks").split(b"\n")
+        entries = [json.loads(line) for line in lines if line]
+        return {entry["name"]: entry["output"] for entry in entries}
 
     def _ask(self, method: str, path: str, **options: Any) -> Any:
         return self._service.ask_json(method, path, **options)

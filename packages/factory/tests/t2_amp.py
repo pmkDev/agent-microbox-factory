@@ -14,6 +14,7 @@ import os
 import shutil
 import subprocess
 import urllib.request
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -53,16 +54,22 @@ def review_by(
     factory = shutil.copytree(EXAMPLES / "review", folder / "factory")
     (factory / "workers/reviewer/worker.md").write_text(worker)
     pull = github.open_pull(files, "ready-for-review")
+    work_until(lambda: pull.reviews, factory, github, key_file, folder)
+    (review,) = pull.reviews
+    assert (review["commit_id"], review["event"]) == (pull.head, "COMMENT")
+    return review["body"]
+
+
+def work_until(
+    happened: Callable[[], object], factory: Path, github: FakeGitHub, key_file: Path, folder: Path
+) -> None:
     log = folder / "container.log"
     name, controller = container(factory, key_file, github, AMP_URL, log, "--allow-mock-model")
     try:
         with controller:
-            controller.wait_until(lambda: pull.reviews, patience=PATIENCE)
+            controller.wait_until(happened, patience=PATIENCE)
     finally:
         subprocess.run(["docker", "rm", "--force", name], capture_output=True, check=True)  # noqa: S607
-    (review,) = pull.reviews
-    assert (review["commit_id"], review["event"]) == (pull.head, "COMMENT")
-    return review["body"]
 
 
 def worker(agent: str, model: str, prompt: str) -> str:
@@ -145,3 +152,44 @@ def test_a_pull_request_that_looks_like_a_git_repository_runs_nothing(
         "forge.sh": f"{FORGE}\n",
     }
     assert said in review_by(reviewer, github, key_file, tmp_path, files)
+
+
+# A test here is a shell script with its name in the first line, and the check says which one fails.
+SHOP = {
+    ".amp.toml": """\
+[checks]
+tests = '''for t in tests/*.sh; do sh "$t" || { echo "FAILED: $(head -n 1 "$t")"; exit 1; }; done'''
+""",
+    "price": "1\n",
+    "tests/some.sh": "# there-is-a-price\ntest -s price\n",
+}
+REPRODUCE = """\
+set -eu
+mkdir -p .factory
+printf '%s\n' '# price-is-two' 'test "$(cat price)" = 2' > tests/price.sh
+cat > .factory/reproduction.json <<END
+{"schemaVersion": 1, "test": "price-is-two", "tried": "I read the price.", "question": "Why 2?"}
+END
+exit 0
+"""
+
+
+@pytest.mark.parametrize(
+    ("price", "label", "said"),
+    [
+        ("1\n", "ready-for-human", "The bug is reproduced"),
+        ("2\n", "needs-info", "it passes on this commit"),
+        ("", "ready-for-human", "The repository's own checks do not pass on this commit"),
+    ],
+    ids=["a bug", "no bug", "a red check"],
+)
+def test_a_bug_is_proven_by_checks_in_boxes(
+    price: str, label: str, said: str, github: FakeGitHub, key_file: Path, tmp_path: Path
+) -> None:
+    factory = shutil.copytree(EXAMPLES / "reproduce", tmp_path / "factory")
+    (factory / "workers/implementer/worker.md").write_text(worker("scripted", "none", REPRODUCE))
+    github.push_main({**SHOP, "price": price})
+    issue = github.open_issue("bug", "ready-for-agent")
+    work_until(lambda: label in issue.labels, factory, github, key_file, tmp_path)
+    (comment,) = issue.said()
+    assert said in comment, comment

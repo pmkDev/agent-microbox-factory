@@ -29,16 +29,17 @@ The schema, with every field, is [`record.schema.json`](../packages/factory/src/
 | What was done? | `runs`, each with its stage, worker, agent definition, commit, times, status and error |
 | With what? | `factoryState` of a run: versions, image, models and more, [as AMP says it](https://github.com/pmkDev/agent-microbox-platform/blob/main/docs/run-interface.md#factory-state) |
 | What came of it? | In a run: the `patch` as SHA-256 and size, or why they are unknown; the results of the repository's own `checks`, and `usage`, the tokens and their cost [as AMP counts them](https://github.com/pmkDev/agent-microbox-platform/blob/main/docs/run-interface.md#usage) |
-| Was it proven? | `proofs`. Empty so far: no stage with a proof can be carried out yet |
+| Was it proven? | `proofs`: whether the proof that a stage requires holds, why not, and the ids of the runs it rests on. There is none when the work ended before anything could be judged, for example because the run failed |
 | Who reviewed it? | `reviews`: the factory's own with the number of its findings and, once the pull request is closed, those of everybody else |
 | Who merged which commit? | `pullRequest.merge`: `commit` on the base branch, and `headCommit`, the newest one of the pull request. When `headCommit` is not `workItem.commit`, another commit was merged than this record is about |
-| How long, how often? | `durationSeconds` from `foundAt`, when the controller first saw the released work, to the posted result, waiting included; `attempts`; `reworkRounds`, 0 so far |
+| How long, how often? | `durationSeconds` from `foundAt`, when the controller first saw the released work, to the posted result, waiting included; `attempts`, the runs without the [baseline](controller.md#reproducing-a-bug); `reworkRounds`, 0 so far |
 | Why did it end without a result? | `abortReason`. It is `null` when there was a result, and also while there is no `endedAt`: then the work goes on or waits, or its release was overtaken by a new commit, an edit or a removed label before it began |
 | What held it up? | `limitsHit`, each limit once with the first time; `stops`, when the operator stopped everything while it had a run |
 
 - **Every action names an actor and a role.** The actor is a `person` or an `app` with its login on GitHub, or the `controller`. The role is `operator` for the one who runs the factory and for the controller, which works with the operator's access; `approver` for who releases, for who merges, and for a person who reviews and has write access when the pull request ends; `viewer` for every other reviewer, apps included. `factory stop` knows no login, so its actor is `operator`.
 - **Another release, and another commit of a pull request,** is another work item with a record of its own.
 - **`startCommit` of a run** is the commit that AMP got. It differs from `commit` when a pull request holds an `.amp.toml` or a `.microbox.toml`: its reviewer gets a commit without them ([ADR-0006](adr/0006-a-reviewer-only-reads.md)). That commit is made anew for each run and is not on GitHub; its message names the original.
+- **A baseline serves every issue on a commit.** So a proof can name a run that is in the record of another work item, the one it ran for.
 - **Times** are UTC. Those of the release, the merge and other people's reviews are GitHub's, the rest are the controller's.
 
 ## What it does not hold

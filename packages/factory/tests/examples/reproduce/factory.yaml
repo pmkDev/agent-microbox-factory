@@ -1,0 +1,21 @@
+schemaVersion: "0.2.0"
+name: Example reproduction factory
+description: Writes a test that fails because of a reported bug.
+repositories:
+  - owner: acme
+    name: shop
+workerDefaults: {}
+x-amp:
+  testPaths: ["tests/**"]
+  protectedPaths: ["tests/golden/**"]
+blueprint:
+  worker: implementer
+  start:
+    to: reproduce
+  stages:
+    reproduce:
+      worker: implementer
+      prompt: Write one test that fails because of the bug.
+      to: end
+      x-amp:
+        proof: reproduced

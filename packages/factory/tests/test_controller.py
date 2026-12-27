@@ -422,7 +422,7 @@ def test_findings_that_are_too_long_for_github_are_said_to_be(
     # Each fence has to be longer than the longest in the text.
     long = {**FINDING, "problem": "`" * 1200}
     review = review_after(leaves(*[long] * 20), github, amp, start)
-    assert "The findings are too long for a review." in review
+    assert "The findings are too long for GitHub." in review
 
 
 # --- When something does not answer -----------------------------------------------------------
@@ -684,8 +684,8 @@ def test_a_factory_that_asks_for_more_than_a_review_is_refused_with_every_reason
     assert first == f"{EXAMPLES / 'bugfix'}: refused"
     assert "  factory.yaml: blueprint.stages: only one stage can be carried out yet" in reasons
     assert "  factory.yaml: x-amp.limits.reworkRounds: is not kept yet" in reasons
-    assert "  factory.yaml: x-amp.testPaths: is not kept yet" in reasons
-    assert any("no proof can be judged yet" in reason for reason in reasons)
+    fixed = "blueprint.stages.fix.x-amp.proof: cannot be judged yet"
+    assert f"  factory.yaml: {fixed}" in reasons
 
 
 def test_nothing_that_is_not_carried_out_is_dropped_silently(start: Start, tmp_path: Path) -> None:

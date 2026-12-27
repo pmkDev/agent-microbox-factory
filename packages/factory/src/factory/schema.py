@@ -53,6 +53,7 @@ def _registry() -> Registry[Any]:
         schemas / "x-amp.schema.json",
         schemas / "findings.schema.json",
         schemas / "record.schema.json",
+        schemas / "reproduction.schema.json",
     ]
     resources: list[tuple[str, Resource[Any]]] = [
         (file.name, Resource.from_contents(json.loads(file.read_text("utf-8"))))

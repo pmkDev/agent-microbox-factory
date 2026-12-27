@@ -19,8 +19,9 @@ from typing import Any, cast
 from factory.amp import Check, Run
 from factory.findings import without_credentials
 from factory.github import Account, Ended, Subject
+from factory.proof import Outcome
 from factory.schema import violations
-from factory.state import Attempt, StateError, WorkItem, now, write_json
+from factory.state import BASELINE, Attempt, StateError, WorkItem, now, write_json
 
 SCHEMA_VERSION = 1
 _SCHEMA = "record.schema.json"
@@ -135,24 +136,38 @@ class Records:
             if stop not in record["stops"]:
                 record["stops"].append(stop)
 
-    def result(
-        self, item: WorkItem, aborted: str, must_fix: int | None, optional: int | None
-    ) -> None:
-        """What came of the work, before GitHub has it. `aborted` says why it ends without what
-        the factory was to deliver; findings have only those of a review."""
+    def result(self, item: WorkItem, outcome: Outcome) -> None:
+        """What came of the work, before GitHub has it."""
         with self._change(item) as record:
-            record["abortReason"] = aborted or None
+            record["abortReason"] = outcome.aborted or None
             others = _others_reviews(record)
             record["reviews"] = others
-            if must_fix is not None:
+            if outcome.must_fix is not None:
                 own = {
                     "at": None,
                     "actor": _CONTROLLER,
                     "commit": item.commit,
                     "verdict": "commented",
-                    "findings": {"mustFix": must_fix, "optional": optional},
+                    "findings": {"mustFix": outcome.must_fix, "optional": outcome.optional},
                 }
                 record["reviews"] = [own, *others]
+            if item.assignment is not None:
+                # A crash can have kept one that the state never got, and it is judged again.
+                stage = item.assignment.stage
+                record["proofs"] = [p for p in record["proofs"] if p["stage"] != stage]
+                if outcome.proof is not None:
+                    record["proofs"].append(
+                        {
+                            "stage": stage,
+                            "proof": "reproduced",
+                            "at": now(),
+                            "actor": _CONTROLLER,
+                            "commit": item.commit,
+                            "holds": outcome.proof.holds,
+                            "reason": outcome.proof.reason,
+                            "runs": list(outcome.proof.runs),
+                        }
+                    )
 
     def said(self, item: WorkItem) -> None:
         """GitHub has the result. Without a record there is nothing left to tell about it."""
@@ -164,9 +179,11 @@ class Records:
                 review["at"] = review["at"] or record["endedAt"]
 
     def given_up(self, item: WorkItem, reason: str) -> None:
-        """GitHub will never take the result."""
+        """The work ends without a result on GitHub. One that is there already stays."""
         with self._change(item) as record:
-            record["endedAt"] = record["endedAt"] or now()
+            if record["endedAt"] is not None:
+                return
+            record["endedAt"] = now()
             record["abortReason"] = record["abortReason"] or reason
             record["reviews"] = _others_reviews(record)
 
@@ -341,10 +358,11 @@ def _run(record: Record, item: WorkItem, attempt: Attempt) -> dict[str, Any]:
             "id": attempt.run_id,
             "repositoryId": attempt.repository_id,
             "actor": _CONTROLLER,
-            "stage": attempt.stage,
+            "stage": attempt.stage or None,
             "worker": attempt.worker,
             "agent": attempt.agent,
-            "model": item.model,
+            # The checks alone run without a model.
+            "model": None if attempt.stage == BASELINE else item.model,
             "commit": item.commit,
             "startCommit": attempt.start_commit,
             "startedAt": attempt.started_at,
@@ -384,7 +402,8 @@ def _actor(account: Account, role: str) -> dict[str, str]:
 
 
 def _sum_up(record: Record) -> None:
-    record["attempts"] = len(record["runs"])
+    # The checks alone are no attempt at the work.
+    record["attempts"] = sum(run["stage"] != BASELINE for run in record["runs"])
     if record["endedAt"] is not None:
         found, ended = (datetime.fromisoformat(record[at]) for at in ("foundAt", "endedAt"))
         record["durationSeconds"] = max(0, round((ended - found).total_seconds()))

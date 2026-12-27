@@ -21,6 +21,10 @@ class StateError(Exception):
     """The state cannot be read, written or used. Without it, no limit would hold."""
 
 
+# The stage before the blueprint's: the target repository's own checks, before anything is changed.
+BASELINE = "baseline"
+
+
 @dataclass
 class Attempt:
     """One run, or a start of which nobody knows yet whether it became one."""
@@ -29,12 +33,42 @@ class Attempt:
     repository_id: str
     run_id: str | None = None
     over: bool = False
-    # For the evidence record: who works at which stage, on the commit that AMP got, since when.
-    stage: str | None = None
+    # Its name in the blueprint, or `BASELINE`.
+    stage: str = ""
+    # For the evidence record: who works on it, on the commit that AMP got, since when.
     worker: str | None = None
     agent: str | None = None
     start_commit: str | None = None
     started_at: str | None = None
+
+
+@dataclass
+class Assignment:
+    """What is to be done about an issue, as it was when it was released and its work began.
+
+    It is kept because the work takes several runs: a later edit of the issue or of the factory's
+    files changes nothing of it.
+    """
+
+    stage: str
+    agent: str
+    task: str
+    test_paths: list[str]
+    protected_paths: list[str]
+    # For the evidence record.
+    worker: str | None = None
+
+
+@dataclass
+class Baseline:
+    """What the checks came to on a commit as it is. One result serves every issue there."""
+
+    ended_at: str
+    # Why nothing can be proven on this commit, for people, or None when every check passed.
+    broken: str | None = None
+    # For the evidence record: the run of the checks, and why in short.
+    run_id: str | None = None
+    reason: str | None = None
 
 
 @dataclass
@@ -58,6 +92,11 @@ class WorkItem:
     # What is to be said on GitHub. It is kept until GitHub has it: a second run costs money.
     result: str | None = None
     done: bool = False
+    # Of an issue, from the moment when work on it begins.
+    assignment: Assignment | None = None
+    # The label that says how it stands with an issue, and the last one that GitHub got.
+    label: str | None = None
+    labelled: str | None = None
 
     @property
     def key(self) -> str:
@@ -75,8 +114,19 @@ class WorkItem:
         return self.last is not None and not self.last.over
 
     @property
+    def is_busy(self) -> bool:
+        """Whether it has a run, or is an issue between two of them."""
+        return self.has_run or (
+            self.assignment is not None and self.result is None and not self.done
+        )
+
+    @property
     def in_work(self) -> bool:
-        return not self.done and (self.has_run or self.result is not None)
+        return not self.done and (self.is_busy or self.result is not None)
+
+    def runs(self, stage: str) -> int:
+        """How many of its runs count for the limit at this stage: the baseline has its own."""
+        return sum((a.stage == BASELINE) == (stage == BASELINE) for a in self.attempts)
 
     def __str__(self) -> str:
         commit = f" at {self.commit[:10]}" if self.commit else ""
@@ -132,6 +182,8 @@ class State:
         self.items: dict[str, WorkItem] = {}
         # For each release of a stranger's pull request, the commit that was released.
         self.released_commits: dict[str, str] = {}
+        # By repository and commit.
+        self.baselines: dict[str, Baseline] = {}
         # What was said on GitHub and must not be said twice.
         self.said: list[str] = []
         if not folder.is_dir():
@@ -151,9 +203,17 @@ class State:
                 raise StateError(f"{self._file}: is of another version of the factory")
             for entry in document["items"]:
                 attempts = [Attempt(**attempt) for attempt in entry.pop("attempts")]
-                item = WorkItem(**entry, attempts=attempts)
+                assignment = entry.pop("assignment", None)
+                item = WorkItem(
+                    **entry,
+                    attempts=attempts,
+                    assignment=Assignment(**assignment) if assignment else None,
+                )
                 self.items[item.key] = item
             self.released_commits = dict(document["releasedCommits"])
+            # It came later, and an older state has none.
+            baselines = document.get("baselines", {})
+            self.baselines = {key: Baseline(**kept) for key, kept in baselines.items()}
             self.said = list(document["said"])
         except (KeyError, TypeError, AttributeError) as error:
             raise StateError(f"{self._file}: is not a state of the factory") from error
@@ -173,6 +233,7 @@ class State:
             "schemaVersion": _VERSION,
             "items": [asdict(item) for item in self.items.values()],
             "releasedCommits": self.released_commits,
+            "baselines": {key: asdict(kept) for key, kept in self.baselines.items()},
             "said": self.said,
         }
         write_json(self._file, document)
@@ -180,9 +241,24 @@ class State:
     def with_runs(self) -> Iterator[WorkItem]:
         return (item for item in self.items.values() if item.has_run)
 
-    def running(self, factory: str) -> int:
+    def baseline(self, item: WorkItem) -> Baseline | None:
+        """The one on the commit of this work item."""
+        return self.baselines.get(f"{item.repository}@{item.commit}")
+
+    def keep_baseline(self, item: WorkItem, baseline: Baseline) -> None:
+        self.baselines[f"{item.repository}@{item.commit}"] = baseline
+
+    def busy(self, factory: str) -> int:
         """A result that GitHub does not take keeps no other work from starting."""
-        return sum(item.factory == factory for item in self.with_runs())
+        return sum(item.factory == factory and item.is_busy for item in self.items.values())
+
+    def baseline_goes_on(self, repository: str, commit: str) -> bool:
+        return any(
+            (item.repository, item.commit) == (repository, commit)
+            and item.last is not None
+            and item.last.stage == BASELINE
+            for item in self.with_runs()
+        )
 
     def started_today(self, factory: str) -> int:
         day = today()

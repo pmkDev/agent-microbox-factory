@@ -1,7 +1,7 @@
 """What the controller does on GitHub, as a GitHub App (docs/adr/0004-github-app-and-its-key.md).
 
-It reads issues and pull requests, posts comments and reviews that are comments, and creates
-labels. There is no code that approves or merges.
+It reads issues and pull requests, posts comments and reviews that are comments, creates labels
+and changes those of an issue. There is no code that approves or merges.
 """
 
 import time
@@ -322,6 +322,23 @@ class GitHub:
     def create_label(self, repository: str, name: str, color: str, description: str) -> None:
         label = {"name": name, "color": color, "description": description}
         self._ask(repository, "POST", f"/repos/{repository}/labels", _RIGHTS["issue"], body=label)
+
+    def labels_of(self, repository: str, number: int) -> set[str]:
+        """The labels of this issue, in lower case."""
+        path = f"/repos/{repository}/issues/{number}/labels?"
+        return {label["name"].lower() for label in self._pages(repository, path, _RIGHTS["issue"])}
+
+    def add_label(self, repository: str, number: int, name: str) -> None:
+        path = f"/repos/{repository}/issues/{number}/labels"
+        self._ask(repository, "POST", path, _RIGHTS["issue"], body={"labels": [name]})
+
+    def remove_label(self, repository: str, number: int, name: str) -> None:
+        path = f"/repos/{repository}/issues/{number}/labels/{quote(name, safe='')}"
+        try:
+            self._ask(repository, "DELETE", path, _RIGHTS["issue"])
+        except RefusedRequestError as error:
+            if error.status != 404:  # somebody was faster
+                raise
 
     def _is_own(self, said: dict[str, Any], mark: str) -> bool:
         return self._is_by_app(said) and (said["body"] or "").startswith(mark)

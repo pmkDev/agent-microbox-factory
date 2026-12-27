@@ -9,10 +9,15 @@ from factory.github import GitHub
 
 _COLOR = "1D76DB"
 # The states of an issue (docs/spec/review-and-bugfix-factory.md, "GitHub").
-_STATES = {
-    "in-progress": "A factory works on it",
-    "needs-info": "A question has to be answered before work can go on",
-    "ready-for-human": "A person has to take over",
+RELEASED = "ready-for-agent"
+IN_PROGRESS = "in-progress"
+NEEDS_INFO = "needs-info"
+READY_FOR_HUMAN = "ready-for-human"
+STATES = frozenset({RELEASED, IN_PROGRESS, NEEDS_INFO, READY_FOR_HUMAN})
+_DESCRIPTIONS = {
+    IN_PROGRESS: "A factory works on it",
+    NEEDS_INFO: "A question has to be answered before work can go on",
+    READY_FOR_HUMAN: "A person has to take over",
 }
 
 
@@ -43,6 +48,6 @@ def create_missing_labels(directory: Path, github: GitHub, say: Callable[[str], 
 
 def _of_trigger(event: str, only: dict[str, Any]) -> Iterator[tuple[str, str]]:
     if event == "issue_labeled":
-        yield from _STATES.items()
+        yield from _DESCRIPTIONS.items()
     for name in only.get("labels", {}).get("all", []):
         yield name, "Releases work to a factory, when set with write access"

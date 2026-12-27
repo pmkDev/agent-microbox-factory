@@ -18,9 +18,12 @@ def github(tmp_path: Path) -> Iterator[FakeGitHub]:
     fake = FakeGitHub(tmp_path)
     yield fake
     fake.close()
-    # In no scenario does the controller write anything but tokens and comments.
+    # In no scenario does the controller write anything but tokens, comments and labels.
     for request in fake.requests:
         if request.path.startswith("/api/") and request.method != "GET":
+            if re.fullmatch(r"/api/repos/acme/shop/issues/\d+/labels(/[\w-]+)?", request.path):
+                assert request.method in ("POST", "DELETE")
+                continue
             assert request.method == "POST"
             if request.path == "/api/graphql":
                 assert json.loads(request.body)["query"].startswith("query")
