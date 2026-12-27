@@ -1,0 +1,194 @@
+"""How the files of a factory directory have to fit together (docs/factory-format.md)."""
+
+from collections.abc import Iterator, Mapping
+from dataclasses import dataclass
+from pathlib import PurePosixPath
+from typing import Any
+
+from factory.problem import Problem
+
+_FACTORY = "factory.yaml"
+# AMP refuses a longer task (its run interface, "Starting a run").
+_LONGEST_TASK = 64 * 1024
+# For people. The only file that may be there without a meaning for the factory.
+_README = "README.md"
+
+
+@dataclass(frozen=True)
+class Text:
+    """A Markdown file: its path, its frontmatter and the text below it."""
+
+    file: str
+    head: dict[str, Any]
+    body: str
+
+
+@dataclass(frozen=True)
+class Parts:
+    """The files of a directory, each right on its own."""
+
+    factory: dict[str, Any]
+    workers: Mapping[str, Text]
+    automations: Mapping[str, Text]
+    skills: Mapping[str, Text]
+    # Every other file, with None for what is no text.
+    others: Mapping[str, str | None]
+
+
+def wrong_between(parts: Parts) -> Iterator[Problem]:
+    yield from _workers(parts)
+    yield from _blueprint(parts)
+    yield from _prompts(parts)
+    yield from _automations(parts)
+    yield from _skills(parts)
+    yield from _task_lengths(parts)
+
+
+def _workers(parts: Parts) -> Iterator[Problem]:
+    foremen = _foremen(parts)
+    if len(foremen) != 1:
+        names = f" ({', '.join(foremen)})" if foremen else ""
+        reason = f"exactly one worker must be the foreman, not {len(foremen)}{names}"
+        yield Problem("workers/", "", reason)
+    default = parts.factory.get("workerDefaults", {}).get("model")
+    for worker in parts.workers.values():
+        if not (worker.head.get("model") or default):
+            yield Problem(worker.file, "model", "is missing, here and in workerDefaults")
+
+
+def _blueprint(parts: Parts) -> Iterator[Problem]:
+    blueprint = parts.factory["blueprint"]
+    stages: dict[str, dict[str, Any]] = blueprint["stages"]
+
+    yield from _must_be_foreman(parts, _FACTORY, "blueprint.worker", blueprint["worker"])
+    for name, stage in stages.items():
+        if stage["worker"] not in parts.workers:
+            reason = f"there is no worker {stage['worker']!r}"
+            yield Problem(_FACTORY, f"blueprint.stages.{name}.worker", reason)
+
+    ways = {"start": _targets(blueprint["start"]["to"])}
+    ways |= {name: _targets(stage["to"]) for name, stage in stages.items()}
+    lost = False
+    for origin, targets in ways.items():
+        place = "blueprint.start" if origin == "start" else f"blueprint.stages.{origin}"
+        for part, target in targets.items():
+            if target not in stages and (target != "end" or origin == "start"):
+                lost = True
+                yield Problem(_FACTORY, f"{place}.{part}", f"there is no stage {target!r}")
+    if not lost and "end" not in _reachable(ways):
+        yield Problem(_FACTORY, "blueprint", "end cannot be reached from start")
+
+    proven = [name for name, stage in stages.items() if stage["x-amp"]["proof"] != "none"]
+    if proven and "testPaths" not in parts.factory.get("x-amp", {}):
+        *others, last = proven
+        who = f"stages {', '.join(others)} and {last} need" if others else f"stage {last} needs"
+        reason = f"is missing, and the {who} it for {'their' if others else 'its'} proof"
+        yield Problem(_FACTORY, "x-amp.testPaths", reason)
+
+
+def _targets(to: str | list[dict[str, str]]) -> dict[str, str]:
+    """Where a transition leads, by the part of the file that says so."""
+    if isinstance(to, str):
+        return {"to": to}
+    return {f"to.{number}.stage": edge["stage"] for number, edge in enumerate(to)}
+
+
+def _reachable(ways: Mapping[str, Mapping[str, str]]) -> set[str]:
+    reached, open_ends = set[str](), ["start"]
+    while open_ends:
+        name = open_ends.pop()
+        if name not in reached:
+            reached.add(name)
+            open_ends += ways.get(name, {}).values()
+    return reached
+
+
+def _prompts(parts: Parts) -> Iterator[Problem]:
+    """The files that no known place claims: they must be the prompt of a stage."""
+    used = _prompt_files(parts)
+    for stage, file in used.items():
+        if parts.others.get(file) is None:
+            place = f"blueprint.stages.{stage}.prompt.file"
+            yield Problem(_FACTORY, place, f"there is no text file {file!r}")
+    for file, text in sorted(parts.others.items()):
+        if file in used.values():
+            if text is not None and not text.strip():
+                yield Problem(file, "", "is empty")
+        elif file != _README:
+            yield Problem(file, "", "nothing in the factory uses this file")
+
+
+def _prompt_files(parts: Parts) -> dict[str, str]:
+    """The file each stage takes its prompt from, for the stages that name one."""
+    return {
+        name: PurePosixPath(stage["prompt"]["file"]).as_posix()
+        for name, stage in parts.factory["blueprint"]["stages"].items()
+        if isinstance(stage["prompt"], dict)
+    }
+
+
+def _automations(parts: Parts) -> Iterator[Problem]:
+    # GitHub does not tell upper from lower case in these names.
+    known = {f"{r['owner']}/{r['name']}".lower() for r in parts.factory["repositories"]}
+    for automation in parts.automations.values():
+        file, head = automation.file, automation.head
+        if "worker" in head:
+            yield from _must_be_foreman(parts, file, "worker", head["worker"])
+        for number, trigger in enumerate(head["triggers"]):
+            place = f"triggers.{number}.filter"
+            only = trigger.get("filter", {})
+            for index, name in enumerate(only.get("repos", [])):
+                if name.lower() not in known:
+                    reason = f"{name!r} is not a repository of factory.yaml"
+                    yield Problem(file, f"{place}.repos.{index}", reason)
+            if trigger["event"].endswith("_labeled") and "labels" not in only:
+                reason = "is missing: without it any label would start work"
+                yield Problem(file, f"{place}.labels", reason)
+
+
+def _skills(parts: Parts) -> Iterator[Problem]:
+    for skill in parts.skills.values():
+        directory = _skill_name(skill)
+        if skill.head["name"] != directory:
+            reason = f"must be the name of its directory, {directory!r}"
+            yield Problem(skill.file, "name", reason)
+
+
+def _task_lengths(parts: Parts) -> Iterator[Problem]:
+    """The controller puts a worker's prompt, its stage's and its skills into the task."""
+    shared = {_skill_name(s): s for s in parts.skills.values() if s.file.startswith("skills/")}
+    prompt_files = _prompt_files(parts)
+    for name, worker in parts.workers.items():
+        own = {
+            _skill_name(s): s
+            for s in parts.skills.values()
+            if s.file.startswith(f"workers/{name}/")
+        }
+        always = worker.body + "".join(skill.body for skill in (shared | own).values())
+        for stage, content in parts.factory["blueprint"]["stages"].items():
+            if content["worker"] != name:
+                continue
+            file = prompt_files.get(stage)
+            prompt = (parts.others.get(file) or "") if file else content["prompt"]
+            length = len((always + prompt).encode())
+            if length >= _LONGEST_TASK:
+                reason = (
+                    f"its prompt, its skills and the stage {stage!r} take {length} "
+                    f"of the {_LONGEST_TASK} bytes that AMP takes as a task"
+                )
+                yield Problem(worker.file, "", reason)
+                break
+
+
+def _skill_name(skill: Text) -> str:
+    return PurePosixPath(skill.file).parent.name
+
+
+def _foremen(parts: Parts) -> list[str]:
+    return [name for name, w in parts.workers.items() if w.head.get("workerRole") == "foreman"]
+
+
+def _must_be_foreman(parts: Parts, file: str, place: str, worker: str) -> Iterator[Problem]:
+    foremen = _foremen(parts)
+    if len(foremen) == 1 and worker != foremen[0]:
+        yield Problem(file, place, f"must be the foreman, {foremen[0]!r}")

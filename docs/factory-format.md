@@ -1,0 +1,135 @@
+# The format of a factory
+
+A factory is a directory in the format of the [Open Factory Spec](https://github.com/warpdotdev/open-factory-spec/blob/131a6e04ef01c287967a0470a55a9cf48b05b907/SPEC.md) 0.2.0, limited to what the factory can carry out ([ADR-0001](adr/0001-format-open-factory-spec-subset.md)). This page says what is supported, what is refused and what `x-amp` adds.
+
+## Checking a directory
+
+```sh
+uv run --locked factory check <directory>
+```
+
+The command reads the directory and nothing else. It starts nothing, writes nothing and needs no network.
+
+| Exit code | Meaning |
+|---|---|
+| 0 | Accepted. A summary is on standard output. |
+| 1 | Refused. Every reason is on standard error, one per line: file, part, reason. |
+| 2 | The command was called wrongly. |
+
+It looks at each file on its own first. How the files fit together is checked only when each of them is right, so a second call can show new reasons.
+
+Two complete examples are in [`packages/factory/tests/examples/`](../packages/factory/tests/examples).
+
+## Files
+
+```text
+factory.yaml                               # required, with a blueprint
+README.md                                  # optional, for people; not read
+workers/<name>/worker.md                   # exactly one worker is the foreman
+workers/<name>/skills/<skill>/SKILL.md     # only for this worker; wins over a shared skill of the same name
+skills/<skill>/SKILL.md                    # for all workers
+automations/<name>/automation.md           # what starts the blueprint
+stages/<name>.md                           # prompts that the blueprint refers to
+```
+
+- Any other file is refused, and so is a prompt file that no stage uses. A skill is its one `SKILL.md`: the controller puts it into the task text, so further files could not reach the agent.
+- Symbolic links are refused and not followed.
+- YAML is read strictly: a key that is there twice, a key that is not text (write `"on"`, not `on`) and aliases (`*name`) are errors.
+- A worker's prompt, its skills and the prompt of its longest stage must stay below 64 KiB together, which is what AMP takes as a task. The issue or pull request comes on top, so stay well below.
+
+## Supported and refused
+
+| Part | |
+|---|---|
+| `schemaVersion`, `name`, `description` | supported |
+| `repositories` | supported, GitHub only; not `deferred` |
+| `codeForges` | `github` only |
+| `workerDefaults` | `model` only |
+| `blueprint` | supported, and required; one level of stages, each with `worker`, `prompt` and `to`, and optionally `displayName`, `description`, `inputs`, `outputs` |
+| Worker | `description`, `workerRole`, `model`, prompt |
+| Automation | `displayName`, `enabled`, `triggers`, prompt; `worker` only if it names the foreman |
+| Skill | `name` (the name of its directory), `description`, `license`, `metadata`, text |
+| `extends`, `imports/`, `routers/` | refused: a factory is one directory |
+| `runners/`, `runner` | refused: AMP and the target repository's `.amp.toml` decide this |
+| `scorers/`, `benchmarks/`, `scorerDefaults` | refused for now, planned later |
+| `webhooks/`, `integrations` | refused: the controller asks GitHub and talks to nothing else |
+| `secrets`, `cloudProviders`, `mcpServers`, `networkPolicy` | refused: no box gets a credential or a way out |
+| `hooks` | refused: AMP has none |
+| `harness` | refused: AMP's agent definition decides it, see `x-amp.agent` |
+| `requiredRepos`, `deferred` | refused: a run works on the repository of its work item |
+| `spawnableBy` | refused: the blueprint decides this |
+| `agentDefaults` | refused: deprecated, use `workerDefaults` |
+| Stages inside a stage, `gates` | refused: the controller has neither; it asks a person on the issue |
+| `stage` and overrides such as `model` in an automation | refused: work starts at the blueprint's start, so that no stage goes without its proof |
+| Any extension key but `x-amp` | refused |
+
+The rules of the Open Factory Spec for these parts hold too, for example that the blueprint's `worker` is the foreman, that a stage leads to a stage or to `end`, and that `end` can be reached. Every worker needs a `model`, its own or that of `workerDefaults`: the controller compares it with the model that answered.
+
+### Triggers
+
+The Open Factory Spec leaves events and filters to the runtime. This one knows, with `provider: github`:
+
+| Event | |
+|---|---|
+| `issue_labeled` | needs `filter.labels` |
+| `pull_request_labeled` | needs `filter.labels` |
+| `pull_request_opened` | |
+
+| Filter | Meaning |
+|---|---|
+| `labels: {all: [<label>, …]}` | Every one of these labels is set. |
+| `repos: [<owner>/<name>, …]` | Only these repositories of `factory.yaml`. Without it, all of them. |
+
+A trigger says which events a factory looks at. Whether work may start is not in these files: the controller also checks who set a label ([spec](spec/review-and-bugfix-factory.md#github)).
+
+## `x-amp`
+
+Its schema is [`x-amp.schema.json`](../packages/factory/src/factory/schemas/x-amp.schema.json).
+
+### In `factory.yaml`
+
+```yaml
+x-amp:
+  limits:
+    workItemsAtOnce: 3
+    workItemsPerDay: 10
+    runsPerWorkItem: 10
+    reworkRounds: 2
+  testPaths: ["tests/**", "packages/*/tests/**"]
+  protectedPaths: ["deploy/**"]
+```
+
+| Key | Default | Meaning |
+|---|---|---|
+| `limits.workItemsAtOnce` | 3 | Work items in work at the same time. |
+| `limits.workItemsPerDay` | 10 | Work items started per UTC day. |
+| `limits.runsPerWorkItem` | 10 | Runs for one work item, retries included, the baseline not. |
+| `limits.reworkRounds` | 2 | Rounds of rework after a review. |
+| `testPaths` | none; required when a stage has a proof other than `none` | Where the target repositories keep their tests. |
+| `protectedPaths` | none | Files no patch may touch, in addition to those that are always protected: `.github/`, `.amp.toml`, `.microbox.toml`, lockfiles and dependency manifests. |
+
+The operator's limits hold over these. Paths are glob patterns from the root of the target repository: `*` stands for anything within one name, `**` for any number of directories, and `tests/**` for everything in `tests`.
+
+### At a stage
+
+```yaml
+x-amp:
+  proof: reproduced
+```
+
+Required at every stage. What the controller has to find proven before the stage counts as done ([ADR-0003](adr/0003-proof-of-a-bug-fix.md)):
+
+| Proof | Meaning |
+|---|---|
+| `reproduced` | Only test paths were touched, and a check fails because of the new test. |
+| `fixed` | No test path and no protected path was touched, and every check passes. |
+| `none` | Nothing is proven here, for example at a review. |
+
+### In a `worker.md`
+
+```yaml
+x-amp:
+  agent: claude-judge
+```
+
+Required. The name of the AMP [agent definition](https://github.com/pmkDev/agent-microbox-platform/blob/main/GLOSSARY.md) the worker runs as. Whether AMP has one of this name shows only when a run starts.

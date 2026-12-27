@@ -1,0 +1,52 @@
+schemaVersion: "0.2.0"
+name: Example bugfix factory
+codeForges: [github]
+repositories:
+  - owner: acme
+    name: shop
+workerDefaults:
+  model: claude-opus-5-6
+x-amp:
+  limits:
+    workItemsAtOnce: 2
+    reworkRounds: 1
+  testPaths: ["tests/**", "packages/*/tests/**"]
+  protectedPaths: ["deploy/**"]
+blueprint:
+  worker: foreman
+  start:
+    to: reproduce
+  stages:
+    reproduce:
+      worker: implementer
+      prompt:
+        file: stages/reproduce.md
+      to:
+        - stage: fix
+          when: The new test fails because of the reported bug.
+        - stage: end
+          when: The bug cannot be reproduced.
+      x-amp:
+        proof: reproduced
+    fix:
+      worker: implementer
+      prompt: Fix the bug. Do not touch a test.
+      to: review
+      x-amp:
+        proof: fixed
+    review:
+      worker: foreman
+      prompt: Read the review of the draft pull request.
+      to:
+        - stage: rework
+          when: A finding must be fixed.
+        - stage: end
+          when: Nothing must be fixed.
+      x-amp:
+        proof: none
+    rework:
+      worker: implementer
+      prompt: Fix the findings. Do not touch a test.
+      to: review
+      x-amp:
+        proof: fixed
