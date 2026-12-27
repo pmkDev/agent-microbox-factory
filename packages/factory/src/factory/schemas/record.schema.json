@@ -34,7 +34,7 @@
         "number": { "type": "integer", "minimum": 1 },
         "commit": {
           "anyOf": [{"$ref": "#/$defs/commit"}, {"type": "null"}],
-          "description": "The one its first run starts from. Null until an issue has a run."
+          "description": "The pull request's, or the one an issue's first run starts from. Null until an issue has a run."
         },
         "title": { "type": ["string", "null"], "description": "The one its first run got." },
         "text": {

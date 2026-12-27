@@ -151,6 +151,21 @@ def test_a_record_follows_a_pull_request_from_its_release_to_its_merge(
     }
 
 
+def test_a_record_names_the_commit_that_a_run_really_started_from(
+    github: FakeGitHub, amp: FakeAmp, start: Start, export: Export
+) -> None:
+    """AMP gets a pull request without its `.amp.toml`, which is a commit of its own."""
+    amp.agent = leaves(FINDING)
+    pull = github.open_pull({**CHANGE, ".amp.toml": "lockfiles = []\n"}, "ready-for-review")
+    with start() as controller:
+        until(controller, export, lambda record: record["endedAt"])
+    (record,) = export()
+    (run,) = record["runs"]
+    (seen,) = amp.runs.values()
+    assert record["workItem"]["commit"] == run["commit"] == pull.head
+    assert run["startCommit"] == seen.request["base_commit"] != pull.head
+
+
 def test_a_record_holds_the_text_of_an_issue_as_it_was_released(
     github: FakeGitHub, amp: FakeAmp, start: Start, export: Export, on_issues: Path
 ) -> None:

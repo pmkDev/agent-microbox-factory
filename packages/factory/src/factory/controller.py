@@ -355,7 +355,7 @@ class Controller:
             stage=plan.stage,
             worker=plan.worker,
             agent=plan.agent,
-            start_commit=item.commit,
+            start_commit=bundle.commit,
             started_at=now(),
         )
         item.day = item.day or today()
