@@ -16,6 +16,8 @@ from factories import (
     looks_again,
 )
 from factory.cli import main
+from factory.patch import matching
+from factory.plan import load_plan
 from fake_amp import FakeAmp
 from fake_github import FakeGitHub
 
@@ -79,3 +81,33 @@ def test_a_fix_cannot_change_how_the_checks_run(
         controller.wait_until(issue.said)
     assert "The fix touches" in issue.said()[0]
     assert not github.pulls
+
+
+def test_the_paths_fit_the_files_of_the_platform() -> None:
+    plan = load_plan(SHIPPED / "bugfix")
+    tests = [
+        "packages/amp-corpus/tests/test_job_radar.py",
+        "packages/amp-sandbox/tests/fixtures/one.json",
+        "crates/key-proxy/tests/proxy.rs",
+        "workers/sandbox/test/run.test.ts",
+    ]
+    protected = [
+        "conftest.py",
+        "packages/amp-pii-service/tests/conftest.py",
+        "packages/amp-sandbox/src/amp_sandbox/testing/contract.py",
+        "packages/amp-cli/src/amp_cli/testing.py",
+        "packages/amp-eval/src/amp_eval/baselines/pii.json",
+        "packages/amp-pii-service/src/amp_pii_service/spacy-models.env",
+        "workers/sandbox/tsconfig.json",
+        "deploy/pins.env",
+    ]
+    free = [
+        "packages/amp-corpus/src/amp_corpus/job_radar.py",
+        "packages/amp-sandbox/src/amp_sandbox/microvm_runner.py",
+        "crates/key-proxy/src/main.rs",
+        "docs/setup.md",
+    ]
+    files = [*tests, *protected, *free]
+    assert set(tests) <= set(matching(files, plan.test_paths))
+    assert not set(free) & set(matching(files, plan.test_paths))
+    assert matching(files, plan.protected_paths) == sorted(protected)

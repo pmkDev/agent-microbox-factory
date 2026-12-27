@@ -133,9 +133,10 @@ flowchart TD
 - somebody else has pushed to the branch. What they pushed stays, and the comment names the run whose patch was not pushed;
 - a person merged or closed the pull request, or marked it as ready. A run that is going on ends first, and its result is not used;
 - there is no review within 24 hours (`--max-review-hours`), or the review came to no result, for example because its run failed;
-- GitHub refuses to add the commit or to mark the draft as ready.
+- the branch is set back to an earlier commit of the factory, and stays there as long;
+- GitHub refuses to add the commit or to mark the draft as ready, or fails as long at the latter.
 
-**While it waits** no run is going on, but the issue still counts as one that is in work, for the [limit](#limits) of them. The time to wait begins anew after a restart and after `factory resume`, because the review may have had to wait, too.
+**While it waits** no run is going on, but the issue still counts as one that is in work, for the [limit](#limits) of them. The time to wait begins anew after a restart, after `factory resume`, and when AMP is back with a real model, because the review had to wait then, too.
 
 **A draft that is left behind** stays open. A new release of the issue makes a new branch and a new draft, so close the old one.
 

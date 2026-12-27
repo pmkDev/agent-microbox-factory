@@ -135,6 +135,8 @@ class Assignment:
     # Each builds on the one before. The draft has this many of them.
     reworks: list[ProvenPatch] = field(default_factory=list[ProvenPatch])
     pushed_reworks: int = 0
+    # The commit on GitHub that the branch is about to be moved to.
+    next_commit: str | None = None
     # How often a review sent the work back, and what the last one said must be fixed.
     rework_rounds: int = 0
     findings: list[str] = field(default_factory=list[str])

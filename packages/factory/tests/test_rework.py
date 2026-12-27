@@ -3,6 +3,7 @@ or a person takes over (docs/controller.md, "Rework after a review")."""
 
 import json
 import shutil
+import time
 from collections.abc import Callable
 from pathlib import Path
 
@@ -24,6 +25,7 @@ from factories import (
     proposes,
     rework_factory,
 )
+from factory.cli import main
 from fake_amp import FakeAmp
 from fake_github import BOT, FakeGitHub, Item, Pull, Request
 from test_fix import GIVE_UP, WEAKER, behind, by_agents, forges, has_ended, the_draft, the_record
@@ -147,7 +149,7 @@ def test_a_finding_is_reworked_and_then_the_draft_is_ready(
         ("reproduce", True, github.main, runs[:2]),
         ("fix", True, github.main, runs[:3]),
         ("review", False, fixed, []),
-        ("rework", True, github.main, [runs[0], runs[1], runs[4]]),
+        ("rework", True, github.main, [*runs[:3], runs[4]]),
         ("review", True, pull.head, []),
     ]
 
@@ -355,7 +357,7 @@ def test_without_a_review_a_person_takes_over_after_a_while(
 # --- Somebody else does something with the pull request ---------------------------------------
 
 
-@pytest.mark.parametrize("during_a_run", [False, True])
+@pytest.mark.parametrize("during", ["", "a rework", "a rework that fails for good"])
 @pytest.mark.parametrize(
     ("what", "labels"),
     [
@@ -367,7 +369,7 @@ def test_without_a_review_a_person_takes_over_after_a_while(
 def test_the_work_ends_when_a_person_ends_the_draft(
     what: str,
     labels: list[str],
-    during_a_run: bool,
+    during: str,
     github: FakeGitHub,
     amp: FakeAmp,
     start: Start,
@@ -383,16 +385,18 @@ def test_the_work_ends_when_a_person_ends_the_draft(
 
     def reworks(folder: Path, task: str) -> None:
         ends(the_draft(github))
-        fixes(REWORKED)(folder, task)
+        touched = {"uv.lock": "x\n"} if "fails" in during else {}
+        fixes({**REWORKED, **touched})(folder, task)
 
     amp.agent = in_turn(attempts(), fixes(), reworks)
-    if during_a_run:
+    if during:
         when_drafted(github, lambda pull: github.review_by_app(pull, "Do better."))
     else:
         when_drafted(github, ends)
     issue, said = work(github, start, factory)
     assert issue.labels == labels
     assert what in said
+    assert "stays a draft" not in said
     assert "The factory does nothing more to it." in said
     assert len(subjects(github, the_draft(github))) == 2
 
@@ -618,3 +622,96 @@ def test_a_pull_request_that_is_gone_ends_the_work(
     issue, said = work(github, start, factory)
     assert issue.labels == ["bug", "ready-for-human"]
     assert "stays a draft: it has no review yet." in said
+
+
+def test_a_branch_that_is_set_back_does_not_become_ready(
+    github: FakeGitHub, amp: FakeAmp, start: Start, factory: Path
+) -> None:
+    """The commit that is there then is the one whose review found something."""
+    amp.agent = in_turn(attempts(), fixes(), fixes(REWORKED))
+    when_drafted(github, lambda pull: github.review_by_app(pull, "Do better."))
+    issue = github.open_issue(*RELEASE)
+    with start(factory, "--max-review-hours", "0.001") as controller:
+        controller.wait_until(lambda: github.pulls and the_draft(github).said())
+        pull = the_draft(github)
+        github.review_by_app(pull)
+        pull.head = pull.reviews[0]["commit_id"]
+        github.put(f"refs/heads/{pull.branch}", pull.head)
+        controller.wait_until(lambda: has_ended(issue))
+    assert pull.draft
+    assert "is at an older commit than" in issue.said()[0]
+
+
+def test_a_branch_that_github_shows_as_it_was_is_moved_to_the_same_commit(
+    github: FakeGitHub, amp: FakeAmp, start: Start, factory: Path
+) -> None:
+    amp.agent = in_turn(attempts(), fixes(), fixes(REWORKED))
+    old, moved = list[str](), list[str]()
+
+    def meanwhile(request: Request) -> int | None:
+        if "/reviews?" in request.path and not github.reviews():
+            pull = the_draft(github)
+            old.append(pull.head)
+            github.review_by_app(pull, "Do better.")
+        if request.method == "PATCH":
+            moved.append(json.loads(request.body)["sha"])
+            return 502 if len(moved) == 1 else None
+        return None
+
+    github.trouble = meanwhile
+    issue = github.open_issue(*RELEASE)
+    with start(factory) as controller:
+        controller.wait_until(lambda: github.pulls and the_draft(github).said())
+        github.review_by_app(the_draft(github))
+        controller.wait_until(lambda: has_ended(issue))
+    assert len(moved) == 2
+    assert len(set(moved)) == 1
+    made = [r for r in github.requests if r.method == "POST" and r.path.endswith("/git/commits")]
+    assert len(made) == 3
+    assert not the_draft(github).draft
+
+
+def test_the_time_to_wait_does_not_count_while_no_reviewer_could_work(
+    github: FakeGitHub, amp: FakeAmp, start: Start, factory: Path
+) -> None:
+    def mocks(_: Pull) -> None:
+        amp.upstream = {"name": "mock", "leaving": None}
+
+    when_drafted(github, mocks)
+    issue = github.open_issue(*RELEASE)
+    with start(factory, "--max-review-hours", "0.0003") as controller:
+        controller.wait_until(
+            lambda: "waits: AMP answers with the mock model" in controller.output()
+        )
+        looks_again(github, controller, 20)
+        assert issue.labels == ["bug", "in-progress"]
+        amp.upstream = {"name": "anthropic", "leaving": None}
+        controller.wait_until(lambda: has_ended(issue))
+    assert "Nobody reviewed" in issue.said()[0]
+
+
+def test_a_draft_that_github_never_marks_as_ready_goes_to_a_person_after_a_while(
+    github: FakeGitHub, start: Start, factory: Path
+) -> None:
+    github.refuses_ready = "SOMETHING_NEW"
+    when_drafted(github, github.review_by_app)
+    issue, said = work(github, start, factory, "--max-review-hours", "0.0003")
+    assert issue.labels == ["bug", "ready-for-human"]
+    assert "the draft cannot be marked as ready" in said
+
+
+def test_the_time_to_wait_begins_anew_after_a_stop(
+    github: FakeGitHub, start: Start, factory: Path, state_dir: Path, amp: FakeAmp
+) -> None:
+    issue = github.open_issue(*RELEASE)
+    hours = 4 / 3600
+    with start(factory, "--max-review-hours", str(hours)) as controller:
+        controller.wait_until(lambda: "no review of the draft" in controller.output())
+        place = ["--state-dir", str(state_dir)]
+        assert main(["stop", *place, "--amp-url", amp.url]) == 0
+        controller.wait_until(lambda: "stopped by the operator" in controller.output())
+        time.sleep(4.5)
+        assert main(["resume", *place]) == 0
+        looks_again(github, controller, 5)
+        assert issue.labels == ["bug", "in-progress"]
+        controller.wait_until(lambda: has_ended(issue))

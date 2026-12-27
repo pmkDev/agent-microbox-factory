@@ -175,13 +175,13 @@ function drawFactory(factory, items) {
     const states = state === "running" ? ["running", "in_work"] : [state];
     return make("span", "", make("b", "", own.filter((item) => states.includes(item.state)).length), text);
   });
-  const { workItemsAtOnce, workItemsPerDay, runsPerWorkItem, dollarsPerWorkItem } = factory.limits;
+  const { workItemsAtOnce, workItemsPerDay, runsPerWorkItem, dollarsPerWorkItem, reworkRounds } = factory.limits;
   return make(
     "div", "",
     make("strong", "foreign", factory.name),
     make("span", "note foreign", factory.repositories.join(", ")),
     make("div", "counts", ...counts),
-    make("span", "note", `Limits: ${workItemsAtOnce} at once, ${workItemsPerDay} a day, ${count(runsPerWorkItem, "run", "runs")}${dollarsPerWorkItem == null ? "" : ` and ${dollars(dollarsPerWorkItem)}`} each`),
+    make("span", "note", `Limits: ${workItemsAtOnce} at once, ${workItemsPerDay} a day, ${count(runsPerWorkItem, "run", "runs")}${dollarsPerWorkItem == null ? "" : ` and ${dollars(dollarsPerWorkItem)}`} each${reworkRounds == null ? "" : `, ${count(reworkRounds, "round", "rounds")} of rework`}`),
   );
 }
 

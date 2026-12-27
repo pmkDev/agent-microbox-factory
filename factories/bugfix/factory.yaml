@@ -15,11 +15,7 @@ x-amp:
   protectedPaths:
     # What decides how the checks run and what they see. The factory protects .amp.toml, .github/,
     # lockfiles and files that name dependencies by itself.
-    - conftest.py
-    - packages/conftest.py
-    - packages/*/conftest.py
-    - packages/*/src/**/conftest.py
-    - crates/**/conftest.py
+    - "**/conftest.py"
     - "**/pytest.ini"
     - "**/.pytest.ini"
     - "**/pytest.toml"
@@ -37,11 +33,16 @@ x-amp:
     # Tests that a package ships for others.
     - packages/*/src/*/testing/**
     - packages/*/src/*/testing.py
+    # What CI measures the evals against. A box does not run them.
+    - packages/amp-eval/src/amp_eval/baselines/**
+    - packages/amp-eval/src/amp_eval/datasets/**
+    - docs/evidence/**
     # Versions, and what may be used at all.
     - rust-toolchain.toml
     - .python-version
     - workers/sandbox/.node-version
     - deploy/pins.env
+    - "**/spacy-models.env"
     - deny.toml
     - renovate.json
     # What people have decided, and what agents are told.

@@ -154,9 +154,9 @@ class Controller:
         self._open: dict[tuple[str, str], list[Listed] | None] = {}
         # When GitHub was last asked what became of a pull request.
         self._asked: dict[tuple[str, int], float] = {}
-        # Since when a draft waits for the review of a commit. Not kept over a restart or a stop:
+        # Since when the work on a draft waits, and what for. Not kept over a restart or a stop:
         # while the controller did not work, there may have been nobody to review it.
-        self._unreviewed: dict[tuple[str, str], float] = {}
+        self._since: dict[tuple[str, str], float] = {}
 
     def work(self, poll_seconds: float) -> NoReturn:
         for item in self._state.items.values():
@@ -168,7 +168,7 @@ class Controller:
                 self._wait_for("everything", "stopped by the operator, until `factory resume`")
                 self._record_stop()
                 stop_runs(self._state, self._amp, self._say)
-                self._unreviewed.clear()
+                self._since.clear()
             else:
                 self._waiting.pop("everything", None)
                 self._look()
@@ -458,6 +458,9 @@ class Controller:
         if sum(1 for _ in self._state.with_runs()) >= self._allowed.amp_runs:
             reason = f"{self._allowed.amp_runs} runs in AMP at once are the limit"
             return _Wait(reason, "ampRuns", self._allowed.amp_runs)
+        return self._model_not_ready()
+
+    def _model_not_ready(self) -> _Wait | None:
         upstream = self._amp.upstream()
         if upstream.is_switching:
             return _Wait("AMP is in a switch to another model that is not complete")
@@ -672,6 +675,11 @@ class Controller:
                 self._records.stopped(item, stop)
             outputs = self._outputs(attempt.run_id, run)
             self._records.ended(item, attempt, run, outputs)
+            taken_over = self._taken_over_meanwhile(item)
+            if taken_over is not None:
+                attempt.over = True
+                self._close(item, taken_over)
+                return
             outcome = self._judge(item, attempt.stage, attempt.run_id, run, outputs)
             attempt.over = True
             if outcome is not None:
@@ -720,6 +728,19 @@ class Controller:
     def _keep(self, item: WorkItem) -> None:
         self._state.items[item.key] = item
         self._state.save()
+
+    def _taken_over_meanwhile(self, item: WorkItem) -> Outcome | None:
+        """The end of the work, when a person ended the draft while a run was going on. Asked before
+        the run is judged, because an error of GitHub's lets all of that happen again."""
+        if item.draft is None:
+            return None
+        try:
+            pull = self._github.pull_state(item.repository, item.draft)
+        except RefusedRequestError as error:
+            if _may_pass(error):
+                raise
+            return None  # the next step meets it again
+        return None if pull.is_open and pull.is_draft else _taken_over(item.draft, pull)
 
     def _outputs(self, run_id: str, run: Run) -> Outputs:
         state = self._amp.factory_state(run_id)
@@ -782,8 +803,9 @@ class Controller:
             assignment.protected_paths,
         )
         baseline = self._state.baseline(item)
-        test = assignment.test.run_id if is_fix and assignment.test else None
-        runs = _known(baseline.run_id if baseline else None, test, run_id)
+        # What it builds on.
+        before = [proven.run_id for proven in assignment.proven_patches] if is_fix else []
+        runs = _known(baseline.run_id if baseline else None, *before, run_id)
         return replace(
             outcome,
             text=f"{outcome.text}\n\n{answered}",
@@ -1100,8 +1122,14 @@ class Controller:
         *_, before, after = made.commits
         commit, files = there
         if commit == item.draft_commit:
-            what = f"Rework the fix of issue {item.number}, round {assignment.rework_rounds}"
-            commit = self._github.commit(where, commit, before.tree, what, after)
+            if assignment.next_commit is None:
+                what = f"Rework the fix of issue {item.number}, round {assignment.rework_rounds}"
+                made_commit = self._github.commit(where, commit, before.tree, what, after)
+                # Written down first. GitHub may show the branch as it was for a while after it was
+                # moved, and moving it to the same commit again changes nothing.
+                assignment.next_commit = made_commit
+                self._keep(item)
+            commit = assignment.next_commit
             self._github.move_branch(where, branch, commit)
         elif files != after.tree:
             raise _NoDraftError(f"Somebody else changed the branch {branch}")
@@ -1110,6 +1138,7 @@ class Controller:
         item.earlier_commits.append(item.draft_commit)
         item.draft_commit = commit
         assignment.pushed_reworks += 1
+        assignment.next_commit = None
         self._keep(item)
         self._say(f"{item}: pushed a rework to the draft #{number}")
 
@@ -1140,8 +1169,16 @@ class Controller:
         """Only what this App said about the newest commit counts, and of that the last."""
         there = self._github.branch(item.repository, _branch_of(item))
         newest = there[0] if there else None
-        # GitHub may still show the branch as it was before the last push.
-        if newest != item.draft_commit and newest not in item.earlier_commits:
+        if newest in item.earlier_commits:
+            # GitHub may still show the branch as it was before the last push, or somebody set it
+            # back. What was said about a commit that is not there does not count.
+            self._wait_for_github(
+                item,
+                f"the draft #{number} to have {item.draft_commit}",
+                f"The branch {_branch_of(item)} is at an older commit than {item.draft_commit}",
+            )
+            return
+        if newest != item.draft_commit:
             raise _NoDraftError(f"Somebody else changed the branch {_branch_of(item)}")
         said = [
             _without_heading(text)
@@ -1172,26 +1209,47 @@ class Controller:
             self._send_back(item, assignment, findings)
 
     def _mark_ready(self, item: WorkItem, pull: PullState) -> None:
+        why = "The review found nothing that must be fixed, but the draft cannot be marked as ready"
         try:
             self._github.mark_ready(item.repository, pull.id)
         except RefusedRequestError as error:
-            if _may_pass(error):
-                raise
-            raise _NoDraftError(
-                "The review found nothing that must be fixed, but the draft cannot be marked as "
-                f"ready: {error}"
-            ) from error
+            if not _may_pass(error):
+                raise _NoDraftError(f"{why}: {error}") from error
+            self._wait_for_github(item, "GitHub to mark the draft as ready", f"{why}: {error}")
+            raise
+        except ServiceError as error:
+            self._wait_for_github(item, "GitHub to mark the draft as ready", f"{why}: {error}")
+            raise
 
     def _wait_for_review(self, item: WorkItem, number: int) -> None:
-        what = item.key, item.draft_commit
-        waited = time.monotonic() - self._unreviewed.setdefault(what, time.monotonic())
-        hours = self._allowed.review_hours
-        if waited > hours * 3600:
+        """While AMP has no model for a reviewer either, the time does not count."""
+        what = item.key, f"review of {item.draft_commit}"
+        try:
+            model = self._model_not_ready()
+        except ServiceError:
+            self._since.pop(what, None)
+            raise
+        if model is not None:
+            self._since.pop(what, None)
+            self._wait(item, model)
+            return
+        if self._is_overdue(*what):
             raise _NoDraftError(
-                f"Nobody reviewed {item.draft_commit} within {hours:g} hours. Is there a review "
-                "factory for this repository, and does it look at the factory's own drafts?"
+                f"Nobody reviewed {item.draft_commit} within {self._allowed.review_hours:g} hours. "
+                "Is there a review factory for this repository, and does it look at the factory's "
+                "own drafts?"
             )
         self._wait_for(item.key, f"no review of the draft #{number} yet", str(item))
+
+    def _wait_for_github(self, item: WorkItem, what: str, why: str) -> None:
+        """Raises `_NoDraftError` with `why` when it takes as long as a review may take."""
+        if self._is_overdue(item.key, what):
+            raise _NoDraftError(why)
+        self._wait_for(item.key, what, str(item))
+
+    def _is_overdue(self, key: str, what: str) -> bool:
+        since = self._since.setdefault((key, what), time.monotonic())
+        return time.monotonic() - since > self._allowed.review_hours * 3600
 
     def _send_back(self, item: WorkItem, assignment: Assignment, findings: list[str]) -> None:
         """What the review found goes to a worker, as often as the factory allows."""
