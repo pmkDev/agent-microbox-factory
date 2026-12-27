@@ -310,7 +310,7 @@ The two changes in AMP can run in parallel; the agent definitions are needed bef
 
 ### Facts to verify during implementation
 
-The first three got a ticket of their own, [#3](https://github.com/pmkDev/agent-microbox-factory/issues/3), which ends before the App gets write access to a repository that matters. The answers are in [docs/github-app.md](../github-app.md); Renovate's automerge is still open there.
+The first three got a ticket of their own, [#3](https://github.com/pmkDev/agent-microbox-factory/issues/3), which ends before the App gets write access to a repository that matters. The answers are in [docs/github-app.md](../github-app.md).
 
 - That a GitHub rule can allow merging to the maintainer and Renovate and refuse it to the App, without breaking Renovate's automerge.
 - That commits the App makes through GitHub's API count as signed, which both repositories require.

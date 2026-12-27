@@ -2,7 +2,7 @@
 
 The factory works on GitHub as a private GitHub App of its operator. It may write branches, issues and pull requests. It may not merge: GitHub refuses that by a rule on `main`, not the factory by good behaviour.
 
-Why it is an App and how its key is kept is in [ADR-0004](adr/0004-github-app-and-its-key.md). It was tried out on GitHub on 2026-12-27, except for one part that is still open, Renovate's own automerge: see [What was tried](#what-was-tried).
+Why it is an App and how its key is kept is in [ADR-0004](adr/0004-github-app-and-its-key.md). It was tried out on GitHub on 2026-12-27: see [What was tried](#what-was-tried).
 
 ## Create the App
 
@@ -91,7 +91,7 @@ In this repository, on a branch with the merge rule and the main rules of the ot
 | The maintainer merges ([#17](https://github.com/pmkDev/agent-microbox-factory/pull/17)) | merged |
 | The maintainer's Claude session merges ([#23](https://github.com/pmkDev/agent-microbox-factory/pull/23)) | merged |
 | An App on the list merges ([#21](https://github.com/pmkDev/agent-microbox-factory/pull/21), our App added for one minute) | merged |
-| Renovate's automerge on `main` | open: not seen since the rule is active. Before that, Renovate merged by itself ([agent-microbox#68](https://github.com/pmkDev/agent-microbox/pull/68)) |
+| Renovate's automerge on agent-microbox's `main` | merged by Renovate itself, four minutes after the rule was applied there ([agent-microbox#80](https://github.com/pmkDev/agent-microbox/pull/80)) |
 | A token without write access to contents merges ([#17](https://github.com/pmkDev/agent-microbox-factory/pull/17)) | refused: no right to |
 | Commits by the App: contents API, Git data API, GraphQL | signed |
 | Commit by the App with another author ([#20](https://github.com/pmkDev/agent-microbox-factory/pull/20)) | unsigned; the maintainer could squash-merge it |
