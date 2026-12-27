@@ -26,7 +26,7 @@ sequenceDiagram
 
 1. **It asks GitHub every minute** for the open pull requests and issues of the factories' repositories. Nothing calls it, so it needs no open port.
 2. **A label starts work when somebody with write access set it** ([below](#release)). The factory's own drafts need none. Each commit of a released pull request gets one review. When several automations of a factory fit, the first by name gives the prompt, and one with labels comes before one without.
-3. **The run gets** the commit's files without their history, and a task: the worker's prompt, its skills, the prompts of the stage and of the automation, the repository's rules, the issues that the pull request closes, its title and its patch. The rules are `AGENTS.md`, or `CLAUDE.md` when there is none, from the branch that the pull request goes to, so that it cannot change them for its own review. Of an issue it is the title and the text, of the first five issues that GitHub names, without those of another repository. The author's description and all comments are left out. For an issue see [below](#reproducing-a-bug). Claude Code starts in its safe mode and without the settings of a project, so it takes no hooks, settings, instructions or tools from the pull request's files (`.claude/`, `CLAUDE.md`, `.mcp.json`). A reviewer can read and search the files and write its findings, but start no program. A run ends when it has cost $2. That limit is fixed.
+3. **The run gets** the commit's files without their history, and a task: the worker's prompt, its skills, the prompts of the stage and of the automation, the repository's rules, the issues that the pull request closes, its title and its patch. The rules are `AGENTS.md`, or `CLAUDE.md` when there is none, from the branch that the pull request goes to, so that it cannot change them for its own review. Of an issue it is the title and the text, of the first five issues that GitHub names, without those of another repository. The author's description and all comments are left out. For an issue see [below](#reproducing-a-bug). Claude Code starts in its safe mode and without the settings of a project, so it takes no hooks, settings, instructions or tools from the pull request's files (`.claude/`, `CLAUDE.md`, `.mcp.json`). A reviewer can read and search the files and write its findings, but start no program. A run ends when it has cost $2. That limit is fixed. For a whole work item there is [another one](#cost).
 4. **The run ends**, and the controller posts the findings, or why there are none. It does not repeat a run that failed; a new release does.
 
 Every review is a comment. There is no code that approves, asks for changes or merges.
@@ -199,15 +199,35 @@ What remains is the text: a title, a patch, a file or an issue can try to talk t
 | Work items in work at once, for each factory | 3 | `workItemsAtOnce` | `--max-work-items-at-once` |
 | Work items on one UTC day, for each factory | 10 | `workItemsPerDay` | `--max-work-items-per-day` |
 | Runs for one work item, without the baseline | 10 | `runsPerWorkItem` | `--max-runs-per-work-item` |
+| [Cost](#cost) of one work item, in US dollars | none | `dollarsPerWorkItem` | `--max-dollars-per-work-item` |
 | Runs in AMP at once, over all factories | 3 | | `--max-amp-runs` |
 
 - **The lower one of the two holds.** The operator's options have the same defaults, so a factory's file alone can lower a limit but not raise it.
-- **What is over a limit waits,** the oldest release first. The log says why, and nothing is said on GitHub. Only a work item whose own runs are used up ends, with a review or comment that says so.
+- **What is over a limit waits,** the oldest release first. The log says why, and nothing is said on GitHub. Only a work item whose own runs or dollars are used up ends, with a review or comment that says so.
 - **A run counts** from its start, also when AMP did not answer and does not know it later. A start that AMP refuses does not count.
 - **The baseline** counts as a run in AMP, but not as one of the work item: it costs no model call.
 - **All factories of one AMP belong into one controller,** because it counts only the runs it started itself.
 
 **The mock model:** while it answers in AMP, work waits, unless the operator starts the controller with `--allow-mock-model`. It also waits while AMP does not know its model or is in a [switch](https://github.com/pmkDev/agent-microbox-platform/blob/main/docs/run-interface.md#operations) that is not complete. A result is not used when AMP says that the mock model answered. When AMP cannot tell, for example after most switches during a run, the result is posted and says so.
+
+## Cost
+
+AMP says [what a run used and what that cost](https://github.com/pmkDev/agent-microbox-platform/blob/main/docs/run-interface.md#usage). The cost of a work item is the sum of its runs that have ended, the baseline and the foreman's included. It is on [the page](page.md) and in the [evidence record](evidence-record.md).
+
+- **It is AMP's estimate** at list prices, not a bill. [What it leaves out](https://github.com/pmkDev/agent-microbox-platform/blob/main/docs/limits.md#limits-of-a-runs-cost) can make a run cost more.
+- **"At least"** stands before a cost when AMP may have missed something.
+- **"Unknown"** is the cost of a run when AMP has no price for a model, does not know what answered, or no longer knows the run. It makes the whole sum unknown, never 0.
+- **A start of which AMP knows no run** makes the sum an "at least": AMP forgets its runs when it restarts, so there may have been one.
+
+**The limit in dollars** is off until a factory or the operator sets it. Before each run of a work item the controller looks at what its runs have cost so far:
+
+| Cost so far | |
+|---|---|
+| below the limit, also with "at least" | The run starts. |
+| at the limit or above it | No other run. The work ends in `ready-for-human`, with what came of it so far. |
+| unknown | The same: a limit that cannot be checked does not count as kept. |
+
+It holds between two runs only: one that is going on can go beyond it, and its result is still used. So the work can cost more than the limit, by what its last run costs. An issue that is released again is another work item and begins at 0.
 
 ## Restart and stop
 
@@ -308,6 +328,8 @@ docker run --rm --name factory --network host \
 | `--amp-url` | `http://127.0.0.1:8080` | |
 | `--github-api-url`, `--github-url` | GitHub's | For the tests, and for a GitHub of your own. |
 | `--interface` | none | The socket to make for [the page](page.md). Without it there is no page. |
+| `--prometheus-url` | none | AMP's Prometheus, for [the state of AMP](page.md#the-state-of-amp) on the page. |
+| `--grafana-url`, `--langfuse-url` | with `--prometheus-url`: `http://localhost:3001`, `http://localhost:3000`; else none | Where the page's links to them lead. The controller asks neither. |
 | `--poll-seconds` | 60 | The time between two looks. |
 | `--state-dir` | `/var/lib/factory` | See [Restart and stop](#restart-and-stop). |
 | `--max-…` | | See [Limits](#limits). |

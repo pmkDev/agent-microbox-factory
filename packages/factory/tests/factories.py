@@ -1,6 +1,7 @@
 """Factory directories and agents that several test files use."""
 
 import json
+import shutil
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -132,4 +133,14 @@ def review_factory(folder: Path, name: str = "Another review factory", limits: s
                 text = text.replace("Example review factory", name)
                 text += f"x-amp:\n  limits: {limits}\n" if limits else ""
             copy.write_text(text)
+    return factory
+
+
+def limited_attempts(folder: Path, limits: str) -> Path:
+    """The example whose foreman chooses among several ways, with these limits (YAML)."""
+    factory = shutil.copytree(EXAMPLES / "attempts", folder / "limited-attempts")
+    file = factory / "factory.yaml"
+    text = file.read_text()
+    assert "x-amp:\n  testPaths" in text
+    file.write_text(text.replace("x-amp:\n  test", f"x-amp:\n  limits: {{{limits}}}\n  test"))
     return factory

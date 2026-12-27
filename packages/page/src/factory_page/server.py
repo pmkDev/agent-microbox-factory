@@ -20,7 +20,7 @@ _FILES = {
     "/page.js": ("page.js", "text/javascript; charset=utf-8"),
 }
 # All that the page asks the controller for.
-_PASSED_ON = re.compile(r"/v1/overview|/v1/runs/[\w-]+/log\?from=[0-9]{1,9}", re.ASCII)
+_PASSED_ON = re.compile(r"/v1/overview|/v1/platform|/v1/runs/[\w-]+/log\?from=[0-9]{1,9}", re.ASCII)
 # A page of somebody else can have its own name lead to this machine. The browser then takes it for
 # the same site, but still sends that name.
 _HOSTS = ("127.0.0.1", "localhost")

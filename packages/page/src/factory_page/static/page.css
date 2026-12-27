@@ -34,7 +34,13 @@ a:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px solid
 #factories b { font-size: 26px; font-weight: 600; margin-right: 4px; }
 #factories .counts { display: flex; flex-wrap: wrap; gap: 0 20px; margin: 6px 0; }
 
-table { border-collapse: collapse; width: 100%; min-width: 760px; font-size: 15px; font-variant-numeric: tabular-nums; }
+#services, #alerts { list-style: none; margin: 0 0 12px; padding: 0; }
+#services { display: flex; flex-wrap: wrap; gap: 4px 24px; }
+#alerts li { padding: 4px 0; }
+#platform table { min-width: 640px; }
+#platform-links { margin-top: 10px; }
+
+table { border-collapse: collapse; width: 100%; min-width: 920px; font-size: 15px; font-variant-numeric: tabular-nums; }
 th { text-align: left; font-size: 13px; font-weight: 600; color: var(--quiet); white-space: nowrap; }
 th, td { padding: 8px 16px 8px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
 td:first-child { max-width: 380px; }

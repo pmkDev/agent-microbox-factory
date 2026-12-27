@@ -2,9 +2,11 @@
 
 Stricter than YAML itself. A key that is there twice, or that YAML reads as something other than
 text, is an error (Open Factory Spec, section 3). So is an alias, because what a file says has to
-stand where a reviewer reads it, and a tag, because it changes what a value means.
+stand where a reviewer reads it, and a tag, because it changes what a value means. So is a number
+that is not finite, because a limit of that size would never be reached.
 """
 
+import math
 from pathlib import Path
 from typing import Any, cast
 
@@ -70,6 +72,17 @@ class _StrictLoader(yaml.SafeLoader):
         if problem:
             raise yaml.MarkedYAMLError(problem=problem, problem_mark=node.start_mark)
         return text
+
+    def construct_yaml_float(self, node: yaml.ScalarNode) -> float:
+        number = super().construct_yaml_float(node)
+        if not math.isfinite(number):
+            raise yaml.MarkedYAMLError(
+                problem="the number is not a finite one", problem_mark=node.start_mark
+            )
+        return number
+
+
+_StrictLoader.add_constructor("tag:yaml.org,2002:float", _StrictLoader.construct_yaml_float)
 
 
 def read_text(file: Path) -> str:

@@ -26,6 +26,11 @@
               "minimum": 1,
               "default": 10
             },
+            "dollarsPerWorkItem": {
+              "description": "What its runs may cost, in US dollars as AMP reports it, before no other one starts. No limit without it.",
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
             "reworkRounds": { "type": "integer", "minimum": 0, "default": 2 }
           }
         },
