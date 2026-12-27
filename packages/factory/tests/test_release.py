@@ -100,8 +100,25 @@ def test_a_released_issue_is_worked_on_once(
     for expected in ("number 1 of acme/shop", "Wrong price", "It is 1, not 2."):
         assert expected in run.request["task"]
     assert "findings.json" not in run.request["task"]
+    assert "--tools" not in run.request["task"]
     (said,) = issue.said()
     assert "`succeeded`" in said
+
+
+def test_a_run_on_an_issue_gets_all_files_of_the_default_branch(
+    github: FakeGitHub, amp: FakeAmp, start: Start, on_issues: Path
+) -> None:
+    files: set[str] = set()
+
+    def agent(folder: Path, _task: str) -> None:
+        files.update(file.name for file in folder.iterdir())
+
+    amp.agent = agent
+    github.push_main({".amp.toml": 'lockfiles = ["uv.lock"]\n'})
+    issue = github.open_issue("ready-for-review")
+    with start(on_issues) as controller:
+        controller.wait_until(issue.said)
+    assert files == {".git", ".amp.toml", "price.py"}
 
 
 def new_title(github: FakeGitHub, issue: Item) -> None:
