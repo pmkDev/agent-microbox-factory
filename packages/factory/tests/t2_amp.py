@@ -53,7 +53,8 @@ def review_by(
     factory = shutil.copytree(EXAMPLES / "review", folder / "factory")
     (factory / "workers/reviewer/worker.md").write_text(worker)
     pull = github.open_pull(files, "ready-for-review")
-    name, controller = container(factory, key_file, github, AMP_URL, folder / "container.log")
+    log = folder / "container.log"
+    name, controller = container(factory, key_file, github, AMP_URL, log, "--allow-mock-model")
     try:
         with controller:
             controller.wait_until(lambda: pull.reviews, patience=PATIENCE)

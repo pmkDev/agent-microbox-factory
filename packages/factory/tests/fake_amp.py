@@ -42,6 +42,11 @@ class FakeAmp:
     models: dict[str, Any] = field(default_factory=lambda: {"value": ["claude-opus-5-5"]})
     # A test puts in here the status and code that the start of a run is refused with.
     refusal: tuple[int, str] | None = None
+    # What answers the model calls, as `GET /v1/upstream` says.
+    upstream: dict[str, Any] = field(default_factory=lambda: {"name": "anthropic", "leaving": None})
+    # The next starts end in an error, and no run comes of them.
+    faults_before_start: int = 0
+    stopped: list[str] = field(default_factory=list[str])
     # The next run starts, but this often the caller gets an error instead of its id or of the list.
     faults_after_start: int = 0
     agents: tuple[str, ...] = ("claude-judging",)
@@ -73,6 +78,17 @@ class FakeAmp:
             if not header:
                 return 422, {"error": "not a bundle of one commit", "code": "invalid_repository"}
             return 200, {"repository_id": match[1], "base_commit": header[1].decode()}
+        if (method, path) == ("GET", "/v1/upstream"):
+            return 200, self.upstream
+        if match := re.fullmatch(r"POST /v1/runs/([\w-]+)/stop", f"{method} {path}"):
+            run = self.runs.get(match[1])
+            if run is None:
+                return 404, {"error": "no such run", "code": "unknown_run"}
+            if run.still_running <= 0:
+                return 409, {"error": "it has ended", "code": "run_ended"}
+            self.stopped.append(match[1])
+            run.still_running, run.status = 0, "stopped"
+            return 202, {"run_id": match[1], "status": "running"}
         if (method, path) == ("POST", "/v1/runs"):
             return self._start(json.loads(body))
         if (method, path) == ("GET", "/v1/runs"):
@@ -99,6 +115,9 @@ class FakeAmp:
         bundle = self.bundles.pop(request["repository_id"], None)
         if bundle is None:
             return 404, {"error": "no such repository", "code": "unknown_repository"}
+        if self.faults_before_start:
+            self.faults_before_start -= 1
+            return 500, {"error": "a fault in the service", "code": "service_error"}
         run_id = f"20261227T100000Z-{len(self.runs):016x}"
         patch = self._work(bundle, request["base_commit"], request["task"])
         self.runs[run_id] = Run(
@@ -154,7 +173,10 @@ class FakeAmp:
             def _serve(self) -> None:
                 body = self.rfile.read(int(self.headers.get("content-length", 0)))
                 amp.received.append(f"{self.command} {self.path}\n{self.headers}".encode() + body)
-                if self.command == "POST" and self.headers["content-type"] != "application/json":
+                if self.command == "POST" and self.headers["content-type"] not in (
+                    # A POST without a body needs none.
+                    ("application/json",) if body else (None,)
+                ):
                     status, answer = 415, {"error": "no", "code": "wrong_content_type"}
                 else:
                     status, answer = amp._answer(self.command, self.path, body)

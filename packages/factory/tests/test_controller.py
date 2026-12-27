@@ -11,13 +11,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from controller_program import ControllerProgram
+from factories import EXAMPLES, Start, leaves, looks_again
 from fake_amp import FakeAmp
 from fake_github import BOT, FakeGitHub, Pull, Request
-
-Start = Callable[..., ControllerProgram]
-
-EXAMPLES = Path(__file__).parent / "examples"
 
 FINDING = {
     "file": "price.py",
@@ -26,30 +22,6 @@ FINDING = {
     "consequence": "A customer gets money for buying.",
     "mustFix": True,
 }
-
-
-def leaves(*findings: dict[str, Any]) -> Callable[[Path, str], None]:
-    """An agent that writes these findings, and something else that nobody asked for."""
-
-    def agent(folder: Path, _task: str) -> None:
-        (folder / ".factory").mkdir()
-        content = json.dumps({"schemaVersion": 1, "findings": findings})
-        (folder / ".factory/findings.json").write_text(content + "\n")
-        (folder / "price.py").write_text("changed by the reviewer\n")
-
-    return agent
-
-
-def looks_again(github: FakeGitHub, controller: ControllerProgram, times: int = 3) -> None:
-    """Waits until the controller has looked for work this often, from now on."""
-    looks = [r for r in github.requests if r.path.startswith("/api/repos/acme/shop/pulls?")]
-    end = len(looks) + times
-
-    def looked() -> bool:
-        requests = list(github.requests)
-        return sum(r.path.startswith("/api/repos/acme/shop/pulls?") for r in requests) > end
-
-    controller.wait_until(looked)
 
 
 def review_of(pull: Pull, login: str) -> dict[str, Any]:
@@ -83,7 +55,7 @@ def test_a_labelled_pull_request_gets_the_findings_as_a_review_of_its_commit(
     with start() as controller:
         controller.wait_until(lambda: len(github.requests) > 3)
         assert amp.runs == {}
-        pull.labels.append("ready-for-review")
+        github.label(pull, "ready-for-review")
         controller.wait_until(lambda: pull.reviews)
 
     assert controller.exit_code == 0
@@ -136,7 +108,7 @@ def test_a_label_is_found_on_every_page_of_pull_requests(
     amp.agent = leaves()
     first = github.open_pull({"price.py": "price = 2\n"})
     for number in range(2, 101):
-        github.pulls[number] = Pull(number, "Other", first.head, first.base, ["bug"])
+        github.pulls[number] = Pull(number, "Other", first.head, first.base, labels=["bug"])
     last = github.open_pull({"price.py": "price = 3\n"}, "bug", "Ready-For-Review")
     with start() as controller:
         controller.wait_until(lambda: last.reviews)
@@ -581,7 +553,7 @@ def test_a_token_does_not_follow_a_redirect(
     github.open_pull({"price.py": "price = 2\n"}, "ready-for-review")
     with start() as controller:
         controller.wait_until(lambda: controller.output().count("trying again") > 1)
-    assert amp.received == []
+    assert not [request for request in amp.received if b"/elsewhere" in request]
 
 
 def test_the_operators_settings_for_git_get_no_token(
@@ -662,11 +634,7 @@ def test_a_factory_that_asks_for_more_than_a_review_is_refused_with_every_reason
     first, *reasons = controller.output().splitlines()
     assert first == f"{EXAMPLES / 'bugfix'}: refused"
     assert "  factory.yaml: blueprint.stages: only one stage can be carried out yet" in reasons
-    assert "  factory.yaml: x-amp.limits: is not kept yet" in reasons
-    assert (
-        "  automations/issue-released/automation.md: triggers.0.event: "
-        "only pull_request_labeled can start work yet"
-    ) in reasons
+    assert "  factory.yaml: x-amp.limits.reworkRounds: is not kept yet" in reasons
     assert "  factory.yaml: x-amp.testPaths: is not kept yet" in reasons
     assert any("no proof can be judged yet" in reason for reason in reasons)
 

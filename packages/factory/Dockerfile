@@ -1,5 +1,5 @@
 # The controller's image: the `factory` command. Python on Debian slim, not root, with nothing
-# to write but /tmp. Build from the repository root:
+# to write but /tmp and the state that is mounted. Build from the repository root:
 #
 #   docker build --file packages/factory/Dockerfile --tag factory .
 #
@@ -26,6 +26,7 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=build /opt/factory /opt/factory
 ENV PYTHONDONTWRITEBYTECODE=1 \
-    HOME=/tmp
+    HOME=/tmp \
+    PATH=/opt/factory/bin:$PATH
 USER 65532:65532
 ENTRYPOINT ["/opt/factory/bin/factory"]

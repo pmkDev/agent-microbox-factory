@@ -4,7 +4,7 @@ The controller is the program that carries out a factory: it finds work on GitHu
 
 **A review can be forged by the author of the pull request.** When its `.amp.toml` names lockfiles, AMP installs the packages in the reviewer's box, and an install script there can write the findings ([#27](https://github.com/pmkDev/agent-microbox-factory/issues/27)). It gets no credential and no way out of the box.
 
-**So far it can carry out a review factory, for trying it out.** It does not check yet who set a label and keeps no limits ([#5](https://github.com/pmkDev/agent-microbox-factory/issues/5)): everyone who may set labels in a target repository can start runs, as many as they like. A new commit in a labelled pull request starts a new one. Do not let it work on a repository that matters before that ticket is done.
+**So far it can carry out a review factory, for trying it out.** On an issue it can start a run too, but not use its patch yet ([#8](https://github.com/pmkDev/agent-microbox-factory/issues/8)).
 
 ## What it does
 
@@ -17,16 +17,17 @@ sequenceDiagram
     C->>G: open pull requests?
   end
   G-->>C: one has the factory's label
+  C->>G: who set it, and may they write?
   C->>G: its patch, and its commit with git
   C->>A: the commit as a git bundle, a task
   A-->>C: the run has ended, its patch
   C->>G: a review of that commit
 ```
 
-1. **It asks GitHub every minute** for the open pull requests of the factory's repositories. Nothing calls it, so it needs no open port.
-2. **A pull request with all labels of a trigger** gets one review for each commit. When several automations fit, the first by name gives the prompt. Whether a commit has been dealt with is on GitHub: it has a review by the App. So a restart repeats no review; only a run that was going on starts again.
-3. **The run gets** the commit's files without their history, and a task: the worker's prompt, its skills, the prompts of the stage and of the automation, the pull request's title and its patch. The author's description is left out. Claude Code starts in its safe mode and without the settings of a project, so it takes no hooks, settings, instructions or tools from the pull request's files (`.claude/`, `CLAUDE.md`, `.mcp.json`). A run ends when it has cost $2. That limit is fixed for now.
-4. **The run ends**, and the controller posts the findings, or why there are none. It does not repeat a run that failed.
+1. **It asks GitHub every minute** for the open pull requests and issues of the factories' repositories. Nothing calls it, so it needs no open port.
+2. **A label starts work when somebody with write access set it** ([below](#release)). Each commit of a released pull request gets one review. When several automations of a factory fit, the first by name gives the prompt.
+3. **The run gets** the commit's files without their history, and a task: the worker's prompt, its skills, the prompts of the stage and of the automation, the pull request's title and its patch. The author's description is left out. For an issue it is the issue's title, its text and the comments of people with write access, on the newest commit of the default branch. Claude Code starts in its safe mode and without the settings of a project, so it takes no hooks, settings, instructions or tools from the pull request's files (`.claude/`, `CLAUDE.md`, `.mcp.json`). A run ends when it has cost $2. That limit is fixed.
+4. **The run ends**, and the controller posts the findings, or why there are none. It does not repeat a run that failed; a new release does.
 
 Every review is a comment. There is no code that approves, asks for changes or merges.
 
@@ -41,6 +42,50 @@ Every review is a comment. There is no code that approves, asks for changes or m
 | The text holds something that looks like a credential | It is not posted. |
 
 When GitHub or AMP does not answer, is overloaded or, in AMP's case, was killed, the controller tries again a minute later.
+
+## Release
+
+The label is the release: it says that the work may cost money. The controller asks GitHub who set each label that a trigger needs, and what right that account has now.
+
+| | Starts | Otherwise |
+|---|---|---|
+| Every needed label was set by a person who may write to the repository | yes | A comment says who set it, once. An app never counts, whatever its name. |
+| Issue: neither title nor text was changed since the last of these labels | yes | A comment asks for a new release. A change in the same second counts as one after it. |
+| Pull request from a branch of the repository itself | yes, and so does each later commit | |
+| Pull request from another repository, a stranger's | at the released commit only | A later commit needs a new release. A comment says so, once for each release. |
+
+**A new release** is to remove the label and set it again. It also starts work again that has ended, for example a review of a commit that has one.
+
+**Which commit of a stranger was released:** GitHub does not tell when a commit arrived. So the controller takes the newest one if nothing at all has happened to the pull request since the label, and remembers it. When it first looks after something has happened, it asks for a new release rather than guess. One gap is left: GitHub's times are whole seconds, so a push in the very second of the label is not noticed. The review names its commit.
+
+## Limits
+
+| Limit | Default | In `factory.yaml`, `x-amp.limits` | The operator's option |
+|---|---|---|---|
+| Work items at once, for each factory | 3 | `workItemsAtOnce` | `--max-work-items-at-once` |
+| Work items on one UTC day, for each factory | 10 | `workItemsPerDay` | `--max-work-items-per-day` |
+| Runs for one work item | 10 | `runsPerWorkItem` | `--max-runs-per-work-item` |
+| Runs in AMP at once, over all factories | 3 | | `--max-amp-runs` |
+
+- **The lower one of the two holds.** The operator's options have the same defaults, so a factory's file alone can lower a limit but not raise it.
+- **What is over a limit waits,** the oldest release first. The log says why, and nothing is said on GitHub. Only a work item whose own runs are used up ends, with a review or comment that says so.
+- **A run counts** from its start, also when AMP did not answer and does not know it later. A start that AMP refuses does not count.
+- **All factories of one AMP belong into one controller,** because it counts only the runs it started itself.
+
+**The mock model:** while it answers in AMP, work waits, unless the operator starts the controller with `--allow-mock-model`. It also waits while AMP does not know its model or is in a [switch](https://github.com/pmkDev/agent-microbox-platform/blob/main/docs/run-interface.md#operations) that is not complete.
+
+## Restart and stop
+
+**A restart** costs nothing. The controller writes each step into its state directory before it takes it, and goes on from there: a run that was going on is awaited, a result that was not posted is posted. A run that AMP no longer knows counts as failed. Without the state directory it still repeats no review, but forgets the runs that are going on and how many work items the day has had. It does not start with a state that it cannot read.
+
+**Stopping everything** is one command. It ends every run of the factories in AMP, and nothing starts any more, also after a restart:
+
+```sh
+docker exec factory factory stop
+docker exec factory factory resume   # work can start again
+```
+
+When the container is not up, the same works with `docker run` and the state directory as below. If AMP does not answer, the command ends with 1; the controller goes on trying. A work item whose run was stopped ends with a review that says so, after `resume`. A new release starts it again.
 
 ## The findings file
 
@@ -69,22 +114,26 @@ You need:
 
 - **A factory directory** whose worker names an agent definition that your AMP has (`x-amp.agent`).
 - **AMP** in full mode on the same machine, [reachable](https://github.com/pmkDev/agent-microbox-platform/blob/main/docs/run-interface.md#reaching-it) on its loopback address.
-- **A GitHub App** ([ADR-0004](adr/0004-github-app-and-its-key.md)), installed in the target repositories, with the rights `Contents: read` and `Pull requests: write`. The controller asks for tokens with one of the two each, for one repository, also when the App has more.
+- **A GitHub App** ([ADR-0004](adr/0004-github-app-and-its-key.md)), installed in the target repositories, with the rights `Contents: read` and `Pull requests: write`, and `Issues: write` for a factory that works on issues and for the labels. The controller asks for tokens with one of these each, for one repository, also when the App has more.
 - **The App's private key** as a file that only you can read.
+- **A directory for its state** that only this controller uses.
 
 ```sh
 docker build --file packages/factory/Dockerfile --tag factory .
+mkdir -p -m 700 "$HOME/.local/state/factory"
 docker run --rm --name factory --network host \
   --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges \
   --user "$(id -u):$(id -g)" \
   --volume "$HOME/.config/factory/app-key.pem:/run/factory/app-key.pem:ro" \
+  --volume "$HOME/.local/state/factory:/var/lib/factory" \
   --volume "<factory directory>:/run/factory/directory:ro" \
   factory run /run/factory/directory --app-id <id> --key-file /run/factory/app-key.pem
 ```
 
 - `--network host`: AMP listens on the loopback address of the machine.
-- `--user`: your own user, who can read the key file.
-- `docker stop factory` ends it. A run that is going on goes on in AMP, without a review.
+- `--user`: your own user, who can read the key file and write the state.
+- Several factories: mount each directory and name them one after the other.
+- `docker stop factory` ends it. A run that is going on goes on in AMP, and the next start picks it up.
 
 | Option | Default | |
 |---|---|---|
@@ -93,6 +142,22 @@ docker run --rm --name factory --network host \
 | `--amp-url` | `http://127.0.0.1:8080` | |
 | `--github-api-url`, `--github-url` | GitHub's | For the tests, and for a GitHub of your own. |
 | `--poll-seconds` | 60 | The time between two looks. |
+| `--state-dir` | `/var/lib/factory` | See [Restart and stop](#restart-and-stop). |
+| `--max-…` | | See [Limits](#limits). |
+| `--allow-mock-model` | off | Work also while AMP answers with the mock model. |
+
+### Creating the labels
+
+This creates the labels in every target repository of a factory that are missing there: those of its triggers and, for a factory that works on issues, `in-progress`, `needs-info` and `ready-for-human`. It changes no label that is there. The App needs `Issues: write` for it.
+
+```sh
+docker run --rm --user "$(id -u):$(id -g)" \
+  --volume "$HOME/.config/factory/app-key.pem:/run/factory/app-key.pem:ro" \
+  --volume "<factory directory>:/run/factory/directory:ro" \
+  factory labels /run/factory/directory --app-id <id> --key-file /run/factory/app-key.pem
+```
+
+### When it does not start
 
 An address that is not on this machine must begin with `https://`. The controller logs what it does to standard error. A directory that `factory check` accepts can still be refused, with the part that the controller [cannot carry out yet](factory-format.md#what-the-controller-carries-out-so-far).
 

@@ -44,6 +44,10 @@ def test_the_container_reviews_a_pull_request_and_shows_its_key_nowhere(
     try:
         with controller:
             controller.wait_until(lambda: pull.reviews, patience=60)
+            # As the docs say: the defaults fit the container, but for this AMP.
+            docker("exec", name, "factory", "stop", "--amp-url", amp.url)
+            controller.wait_until(lambda: "stopped by the operator" in controller.output())
+            docker("exec", name, "factory", "resume")
         assert controller.exit_code == 0
         seen = docker("logs", name) + docker("inspect", name) + docker("diff", name)
     finally:
