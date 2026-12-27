@@ -43,6 +43,7 @@ class Run:
     error: str | None
     models: dict[str, Any]
     upstream: dict[str, Any]
+    usage: dict[str, Any] | None
 
 
 @dataclass
@@ -53,6 +54,10 @@ class FakeAmp:
     error: str | None = None
     # None: the one of the run's agent definition.
     models: dict[str, Any] | None = None
+    # What the checks of the agents with a model came to, instead of what they did.
+    checks: list[dict[str, Any]] | None = None
+    # What each run used. An older AMP does not say that.
+    usage: dict[str, Any] | None = None
     # A test puts in here the status and code that the start of a run is refused with.
     refusal: tuple[int, str] | None = None
     # What answers the model calls, as `GET /v1/upstream` says.
@@ -61,6 +66,10 @@ class FakeAmp:
     largest: int = 100 * 1024 * 1024
     # The next starts end in an error, and no run comes of them.
     faults_before_start: int = 0
+    # It has deleted the large outputs, between the answer about a run and the one about its patch.
+    patches_removed: bool = False
+    # What happens when somebody asks for a run, before the answer.
+    asked_for_run: Callable[[], None] = lambda: None
     stopped: list[str] = field(default_factory=list[str])
     # The next run starts, but this often the caller gets an error instead of its id or of the list.
     faults_after_start: int = 0
@@ -73,6 +82,8 @@ class FakeAmp:
     scripted_status: str = "succeeded"
     runs: dict[str, Run] = field(default_factory=dict[str, Run])
     received: list[bytes] = field(default_factory=list[bytes])
+    # How many repositories it was told of. It gives out no id twice.
+    announced: int = 0
     bundles: dict[str, bytes | None] = field(default_factory=dict[str, bytes | None])
 
     def __post_init__(self) -> None:
@@ -95,7 +106,8 @@ class FakeAmp:
         if (method, path) == ("POST", "/v1/repositories"):
             if json.loads(body)["size_bytes"] > self.largest:
                 return 413, {"error": "the bundle is too large", "code": "repository_too_large"}
-            name = f"repository-{len(self.bundles)}"
+            self.announced += 1
+            name = f"repository-{self.announced}"
             self.bundles[name] = None
             return 201, {"repository_id": name}
         if match := re.fullmatch(r"PUT /v1/repositories/([\w-]+)", f"{method} {path}"):
@@ -128,7 +140,10 @@ class FakeAmp:
             run = self.runs.get(match[1])
             if run is None:
                 return 404, {"error": "no such run", "code": "unknown_run"}
-            return self._run(match[1], run) if match[2] is None else self._output(run, match[2])
+            if match[2] is None:
+                self.asked_for_run()
+                return self._run(match[1], run)
+            return self._output(run, match[2])
         return 404, {"error": "no such operation", "code": "unknown_operation"}
 
     def _start(self, request: dict[str, Any]) -> tuple[int, Any]:
@@ -151,10 +166,20 @@ class FakeAmp:
         patch, checks = self._work(bundle, request, _run_script if is_scripted else self.agent)
         if self.patch is not None and not is_scripted:
             patch = self.patch
+        if self.checks is not None and not is_scripted:
+            checks = self.checks
         status = self.scripted_status if is_scripted else self.status
         models = self.models or {"value": _MODELS[request["agent"]]}
         self.runs[run_id] = Run(
-            request, patch, checks, self.still_running, status, self.error, models, self.upstream
+            request,
+            patch,
+            checks,
+            self.still_running,
+            status,
+            self.error,
+            models,
+            self.upstream,
+            self.usage,
         )
         if self.faults_after_start:
             return self._fault()
@@ -213,9 +238,12 @@ class FakeAmp:
             if running
             else [{k: v for k, v in check.items() if k != "output"} for check in run.checks],
             "outputs": {"patch": "somewhere" if kept else None},
+            **({} if self.usage is None else {"usage": None if running else run.usage}),
         }
 
     def _output(self, run: Run, name: str) -> tuple[int, Any]:
+        if name == "patch" and self.patches_removed:
+            return 410, {"error": "the patch was removed", "code": "output_removed"}
         if name == "patch" and run.patch:
             return 200, run.patch
         if name == "checks" and run.checks:

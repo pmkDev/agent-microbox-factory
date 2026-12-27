@@ -58,11 +58,30 @@ _MOST_FILES = 20
 
 
 @dataclass(frozen=True)
-class Outcome:
-    """What is said on GitHub at the end, and the label that an issue gets."""
+class Proof:
+    """Whether the proof that a stage requires holds, for the evidence record."""
 
+    holds: bool
+    # Why it does not.
+    reason: str | None = None
+    # The runs that it rests on.
+    runs: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class Outcome:
+    """What came of a work item."""
+
+    # What is said on GitHub at the end, and the label that an issue gets.
     text: str
     label: str = READY_FOR_HUMAN
+    # Why the work ends without what the factory was to deliver.
+    aborted: str = ""
+    # None when it did not come to a proof, or none is required.
+    proof: Proof | None = None
+    # How many findings a review has.
+    must_fix: int | None = None
+    optional: int | None = None
 
 
 def reproduction_schema() -> str:
@@ -120,7 +139,7 @@ def judge_reproduction(
         reason = "The patch touches files that are no tests."
         return _unproven(reason, _listed(elsewhere), tried)
     if test is None:
-        return Outcome(f"The bug could not be reproduced.\n\n{tried}\n\n{question}", NEEDS_INFO)
+        return _not_reproduced("The bug could not be reproduced.", tried, question)
 
     shown = f"**The test**\n\n{_shown_patch(changes)}"
     if not _is_new(test, changes):
@@ -140,7 +159,7 @@ def judge_reproduction(
             "The bug could not be reproduced: a test was written for it, and it passes on this "
             "commit."
         )
-        return Outcome(f"{text}\n\n{tried}\n\n{shown}\n\n{question}", NEEDS_INFO)
+        return _not_reproduced(text, tried, shown, question)
     naming = [c for c in failed if _reports(test, outputs.get(c.name, ""), changes)]
     results = _shown_checks(checks, naming or failed, outputs)
     if not naming:
@@ -152,11 +171,17 @@ def judge_reproduction(
         f"{as_text(test)}"
     )
     todo = "The factory cannot fix a bug yet, so a person takes over from here."
-    return Outcome("\n\n".join([proven, tried, shown, results, todo]))
+    return Outcome("\n\n".join([proven, tried, shown, results, todo]), proof=Proof(True))
 
 
-def _unproven(*parts: str) -> Outcome:
-    return Outcome("\n\n".join(["The bug is not proven.", *parts]))
+def _not_reproduced(reason: str, *parts: str) -> Outcome:
+    text = "\n\n".join([reason, *parts])
+    return Outcome(text, NEEDS_INFO, aborted=reason, proof=Proof(False, reason))
+
+
+def _unproven(reason: str, *parts: str) -> Outcome:
+    text = "\n\n".join(["The bug is not proven.", reason, *parts])
+    return Outcome(text, aborted=reason, proof=Proof(False, reason))
 
 
 def _is_new(test: str, changes: Sequence[Change]) -> bool:

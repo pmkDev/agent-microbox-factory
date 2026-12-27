@@ -120,6 +120,40 @@ class Comment:
     text: str
 
 
+@dataclass(frozen=True)
+class Account:
+    name: str
+    # An app can have the name of a person.
+    is_person: bool
+
+
+@dataclass(frozen=True)
+class Merge:
+    by: Account
+    at: str
+    # The commit on the base branch, and the newest one of the pull request.
+    commit: str
+    head: str
+
+
+@dataclass(frozen=True)
+class Review:
+    by: Account
+    at: str
+    commit: str | None
+    # `approved`, `changes_requested`, `commented` or `dismissed`.
+    verdict: str
+
+
+@dataclass(frozen=True)
+class Ended:
+    """A pull request that is closed, with the reviews of everybody but this App."""
+
+    closed_at: str
+    merge: Merge | None
+    reviews: tuple[Review, ...]
+
+
 class GitHub:
     def __init__(self, api_url: str, app_id: str, key: str) -> None:
         self._service = Service("GitHub", api_url)
@@ -231,6 +265,32 @@ class GitHub:
         is_same = (now["head"]["sha"], now["base"]["ref"]) == (pull.commit, pull.base)
         return patch.decode(errors="replace") if is_same else None
 
+    def ended(self, repository: str, number: int) -> Ended | None:
+        """What became of a pull request, or None while it is open."""
+        path, right = f"/repos/{repository}/pulls/{number}", _RIGHTS["pull"]
+        pull = self._ask_json(repository, "GET", path, right)
+        if pull["state"] == "open":
+            return None
+        merge = None
+        if pull["merged"]:
+            merge = Merge(
+                by=_account(pull["merged_by"]),
+                at=pull["merged_at"],
+                commit=pull["merge_commit_sha"],
+                head=pull["head"]["sha"],
+            )
+        reviews = tuple(
+            Review(
+                by=_account(review["user"]),
+                at=review["submitted_at"],
+                commit=review["commit_id"],
+                verdict=review["state"].lower(),
+            )
+            for review in self._pages(repository, f"{path}/reviews?", right)
+            if not self._is_by_app(review)
+        )
+        return Ended(pull["closed_at"], merge, reviews)
+
     def has_reviewed(self, repository: str, number: int, commit: str, mark: str) -> bool:
         """Whether this App has posted a review of this commit that begins with this mark."""
         path = f"/repos/{repository}/pulls/{number}/reviews?"
@@ -281,11 +341,13 @@ class GitHub:
                 raise
 
     def _is_own(self, said: dict[str, Any], mark: str) -> bool:
+        return self._is_by_app(said) and (said["body"] or "").startswith(mark)
+
+    def _is_by_app(self, said: dict[str, Any]) -> bool:
         if self._name is None:
             app = self._service.ask_json("GET", "/app", headers=self._as_app())
             self._name = f"{app['slug']}[bot]"
-        user, text = said["user"], said["body"] or ""
-        return user is not None and user["login"] == self._name and text.startswith(mark)
+        return said["user"] is not None and said["user"]["login"] == self._name
 
     def fetch_token(self, repository: str) -> str:
         """A token that can read the files of this repository and nothing else."""
@@ -357,3 +419,10 @@ def _headers(token: str) -> dict[str, str]:
 
 def _person(account: dict[str, Any] | None, kind: str) -> str | None:
     return account["login"] if account and account[kind] == "User" else None
+
+
+def _account(account: dict[str, Any] | None) -> Account:
+    # GitHub shows an account that is gone as this one, and leaves it out here.
+    if account is None:
+        return Account("ghost", is_person=True)
+    return Account(account["login"], is_person=account["type"] == "User")

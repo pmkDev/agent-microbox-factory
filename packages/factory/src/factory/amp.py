@@ -41,6 +41,8 @@ class Run:
     has_patch: bool
     # Empty when none ran: the repository names none, or the run left no patch.
     checks: tuple[Check, ...] = ()
+    # The tokens and their cost, as AMP counts them. An AMP before 2026-12-27 does not say.
+    usage: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -107,28 +109,40 @@ class Amp:
             if error.code != "unknown_run":
                 raise
             return Run("unknown_run", "AMP no longer knows this run", has_patch=False)
-        checks = tuple(
-            Check(c["name"], c["command"], c["result"], c["exit_code"], c["duration_ms"])
-            for c in run["checks"]
+        return Run(
+            status=run["status"],
+            error=run["error"] or "",
+            has_patch=run["outputs"]["patch"] is not None,
+            checks=tuple(
+                Check(
+                    name=check["name"],
+                    command=check["command"],
+                    result=check["result"],
+                    exit_code=check["exit_code"],
+                    duration_ms=check["duration_ms"],
+                )
+                for check in run["checks"]
+            ),
+            usage=run.get("usage"),
         )
-        has_patch = run["outputs"]["patch"] is not None
-        return Run(run["status"], run["error"] or "", has_patch, checks)
 
-    def patch(self, run_id: str) -> str:
-        patch = self._service.ask("GET", f"/v1/runs/{run_id}/outputs/patch")
-        return patch.decode(errors="replace")
+    def patch(self, run_id: str) -> bytes:
+        return self._service.ask("GET", f"/v1/runs/{run_id}/outputs/patch")
+
+    def factory_state(self, run_id: str) -> dict[str, Any] | None:
+        """What the run ran with. AMP keeps it also of a run that it no longer knows otherwise."""
+        try:
+            return self._ask("GET", f"/v1/runs/{run_id}/outputs/factory_state")["state"]
+        except RefusedRequestError as error:
+            if error.code in ("unknown_run", "unknown_output"):
+                return None
+            raise
 
     def check_outputs(self, run_id: str) -> dict[str, str]:
         """What each check of this run printed, by its name. Of a long text, the end."""
         lines = self._service.ask("GET", f"/v1/runs/{run_id}/outputs/checks").split(b"\n")
         entries = [json.loads(line) for line in lines if line]
         return {entry["name"]: entry["output"] for entry in entries}
-
-    def models(self, run_id: str) -> tuple[list[str] | None, str | None]:
-        """The models that answered in this run by their names, and the upstream that answered for
-        them, as in `upstream()`. Each is None when AMP does not know."""
-        state = self._ask("GET", f"/v1/runs/{run_id}/outputs/factory_state")["state"]
-        return state["models"]["value"], state["model_upstream"]["value"]
 
     def _ask(self, method: str, path: str, **options: Any) -> Any:
         return self._service.ask_json(method, path, **options)

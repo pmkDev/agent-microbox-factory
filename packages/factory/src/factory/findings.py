@@ -12,12 +12,16 @@ FINDINGS_FILE = ".factory/findings.json"
 _SCHEMA = "findings.schema.json"
 # What private keys, signed tokens and the credentials of GitHub, AWS, Google, Slack and of model
 # providers look like. GitHub's tokens for an App are ghs_<app id>_<signed token>.
+# Each reaches to the end of the credential, for the texts from which it is taken out.
 _CREDENTIAL = re.compile(
-    r"-----BEGIN [A-Z ]*PRIVATE KEY"
-    r"|\beyJ[\w-]{8,}\.eyJ[\w-]{8,}\."
-    r"|\bgh[a-z]_[\w.-]{16,}|\bgithub_pat_\w{16,}"
-    r"|\bsk-(?:ant|proj)-[\w-]{8,}|\bxox[a-z]-[\w-]{8,}|\bAIza[\w-]{30,}"
-    r"|\b(?:AKIA|ASIA)[A-Z0-9]{16}\b"
+    r"-----BEGIN [A-Z ]*PRIVATE KEY(?s:.*?-----END [A-Z ]*PRIVATE KEY[A-Z ]*-----|.*)"
+    # An underscore may be before it, as in TOKEN_ghp_….
+    r"|(?<![A-Za-z0-9])(?:"
+    r"eyJ[\w-]{8,}\.eyJ[\w-]{8,}\.[\w-]*"
+    r"|gh[oprsu]_[\w.-]{16,}|github_pat_\w{16,}"
+    r"|sk-(?:ant|proj)-[\w-]{8,}|xox[a-z]-[\w-]{8,}|AIza[\w-]{30,}"
+    r"|(?:AKIA|ASIA)[A-Z0-9]{16}(?![A-Za-z0-9])"
+    r")"
 )
 
 
@@ -74,3 +78,7 @@ def as_text(untrusted: str) -> str:
 
 def holds_credential(text: str) -> bool:
     return _CREDENTIAL.search(text) is not None
+
+
+def without_credentials(text: str) -> str:
+    return _CREDENTIAL.sub("[credential removed]", text)

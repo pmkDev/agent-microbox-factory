@@ -50,6 +50,7 @@ class Plan:
     name: str
     repositories: tuple[str, ...]
     stage: str
+    worker: str
     agent: str
     model: str
     # The worker's prompt, its skills and the prompt of its stage.
@@ -141,14 +142,15 @@ def load_plan(root: Path) -> Plan:
     parts = read_factory(root)
     if problems := list(_not_yet(parts)):
         raise RefusedError(problems)
-    ((name, stage),) = parts.factory["blueprint"]["stages"].items()
+    ((stage_name, stage),) = parts.factory["blueprint"]["stages"].items()
     extension = parts.factory.get(EXTENSION, {})
     worker = parts.workers[stage["worker"]]
     everywhere = [f"{r['owner']}/{r['name']}" for r in parts.factory["repositories"]]
     return Plan(
         name=parts.factory["name"],
         repositories=tuple(everywhere),
-        stage=name,
+        stage=stage_name,
+        worker=stage["worker"],
         agent=worker.head[EXTENSION]["agent"],
         model=worker.head.get("model") or parts.factory["workerDefaults"]["model"],
         instructions="\n\n".join(

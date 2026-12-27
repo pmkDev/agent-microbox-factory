@@ -17,7 +17,7 @@ Terms from AMP (run, run interface, run log, factory state, check, agent definit
 | **Release** | The label by which a person with the right to do so allows the work, and with it its cost. | trigger |
 | **Baseline** | The checks of the target repository on the start commit, before anything is changed. They must pass, or a later failure proves nothing. | |
 | **Rework** | A new fix after a review with must-fix findings. | retry (the same stage again after it failed) |
-| **Evidence record** | The file that ties together all that happened to one work item. | audit log |
+| **Evidence record** | The file that ties together all that happened to one work item ([docs/evidence-record.md](docs/evidence-record.md)). | audit log |
 | **Target repository** | A repository that a factory works on, named in its `factory.yaml`. | |
 | **Test path** | A place in a target repository where its tests are. A reproduction touches nothing else, a fix never touches it. | |
 | **Protected path** | A file that no patch of an agent may touch. A person has to take over. | |

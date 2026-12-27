@@ -1,24 +1,16 @@
 """Restarting and stopping the controller, and its labels (docs/controller.md)."""
 
-import os
 import signal
-import subprocess
-import sys
 from pathlib import Path
 
 import pytest
 from factories import EXAMPLES, Start, leaves, looks_again, review_factory
 from fake_amp import FakeAmp
 from fake_github import APP_ID, FakeGitHub, Request
+from program import factory
 
 FOREVER = 1_000_000
 CHANGE = {"price.py": "price = 2\n"}
-
-
-def factory(*arguments: str) -> subprocess.CompletedProcess[str]:
-    environment = {k: v for k, v in os.environ.items() if "proxy" not in k.lower()}
-    command = [sys.executable, "-m", "factory.cli", *arguments]
-    return subprocess.run(command, capture_output=True, text=True, check=False, env=environment)
 
 
 # --- Restart ----------------------------------------------------------------------------------

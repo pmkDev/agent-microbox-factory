@@ -1,7 +1,8 @@
 """What the controller has to know after a restart, in one folder on its disk.
 
 `state.json` holds the work items with their runs. It is written before each step that cannot be
-taken twice. `stopped` is there while the operator has stopped everything.
+taken twice. `stopped` is there while the operator has stopped everything. `records` holds the
+evidence records (`factory/record.py`).
 """
 
 import fcntl
@@ -34,6 +35,11 @@ class Attempt:
     over: bool = False
     # Its name in the blueprint, or `BASELINE`.
     stage: str = ""
+    # For the evidence record: who works on it, on the commit that AMP got, since when.
+    worker: str | None = None
+    agent: str | None = None
+    start_commit: str | None = None
+    started_at: str | None = None
 
 
 @dataclass
@@ -49,6 +55,8 @@ class Assignment:
     task: str
     test_paths: list[str]
     protected_paths: list[str]
+    # For the evidence record.
+    worker: str | None = None
 
 
 @dataclass
@@ -58,6 +66,9 @@ class Baseline:
     ended_at: str
     # Why nothing can be proven on this commit, for people, or None when every check passed.
     broken: str | None = None
+    # For the evidence record: the run of the checks, and why in short.
+    run_id: str | None = None
+    reason: str | None = None
 
 
 @dataclass
@@ -127,10 +138,21 @@ class StopMark:
 
     def __init__(self, folder: Path) -> None:
         self._file = folder / "stopped"
+        # The last one that was lifted. It keeps the time at which it was set.
+        self._lifted = folder / "stopped.last"
 
     @property
     def is_set(self) -> bool:
         return self._file.exists()
+
+    def last_set_at(self) -> str | None:
+        """When the operator last stopped everything, also when work can start again since."""
+        for file in (self._file, self._lifted):
+            try:
+                return as_time(datetime.fromtimestamp(file.stat().st_mtime, UTC))
+            except OSError:
+                continue
+        return None
 
     def set(self) -> None:
         self._change(self._file.touch)
@@ -138,7 +160,11 @@ class StopMark:
     def clear(self) -> None:
         if not self._file.parent.is_dir():
             raise StateError(f"{self._file.parent}: is not a directory")
-        self._change(lambda: self._file.unlink(missing_ok=True))
+        self._change(self._lift)
+
+    def _lift(self) -> None:
+        if self.is_set:
+            self._file.replace(self._lifted)
 
     def _change(self, change: Callable[[], None]) -> None:
         try:
@@ -210,15 +236,7 @@ class State:
             "baselines": {key: asdict(kept) for key, kept in self.baselines.items()},
             "said": self.said,
         }
-        new = self._file.with_name("state.json.new")
-        try:
-            with new.open("w") as file:
-                json.dump(document, file, indent=1)
-                file.flush()
-                os.fsync(file.fileno())
-            new.replace(self._file)
-        except OSError as error:
-            raise StateError(f"{self._file}: cannot be written: {error.strerror}") from error
+        write_json(self._file, document)
 
     def with_runs(self) -> Iterator[WorkItem]:
         return (item for item in self.items.values() if item.has_run)
@@ -247,9 +265,26 @@ class State:
         return sum(item.factory == factory and item.day == day for item in self.items.values())
 
 
+def write_json(file: Path, document: Any) -> None:
+    """Writes the whole file or, whatever happens meanwhile, leaves the old one."""
+    new = file.with_name(f"{file.name}.new")
+    try:
+        with new.open("w") as content:
+            json.dump(document, content, indent=1)
+            content.flush()
+            os.fsync(content.fileno())
+        new.replace(file)
+    except OSError as error:
+        raise StateError(f"{file}: cannot be written: {error.strerror}") from error
+
+
 def now() -> str:
-    """As GitHub writes its times, so that the two can be compared."""
-    return f"{datetime.now(UTC):%Y-%m-%dT%H:%M:%SZ}"
+    return as_time(datetime.now(UTC))
+
+
+def as_time(moment: datetime) -> str:
+    """As GitHub writes a time."""
+    return f"{moment.astimezone(UTC):%Y-%m-%dT%H:%M:%SZ}"
 
 
 def today() -> str:

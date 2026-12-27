@@ -7,11 +7,12 @@ pytest does not collect this file by itself, because of its name.
 """
 
 import json
+import os
 import shutil
 import subprocess
 from pathlib import Path
 
-from container import container
+from container import container, image
 from fake_amp import FakeAmp
 from fake_github import FakeGitHub
 
@@ -48,12 +49,20 @@ def test_the_container_reviews_a_pull_request_and_shows_its_key_nowhere(
             docker("exec", name, "factory", "stop", "--amp-url", amp.url)
             controller.wait_until(lambda: "stopped by the operator" in controller.output())
             docker("exec", name, "factory", "resume")
+        # As docs/evidence-record.md says.
+        records = tmp_path / "records"
+        records.mkdir()
+        place = ["--volume", f"{tmp_path / 'container-state'}:/var/lib/factory:ro"]
+        place += ["--volume", f"{records}:/records", "--user", f"{os.getuid()}:{os.getgid()}"]
+        docker("run", "--rm", *place, image(), "export", "/records")
         assert controller.exit_code == 0
         seen = docker("logs", name) + docker("inspect", name) + docker("diff", name)
     finally:
         docker("rm", "--force", name)
 
     assert "No findings." in pull.reviews[0]["body"]
+    (record,) = records.iterdir()
+    assert json.loads(record.read_text())["reviews"][0]["findings"] == {"mustFix": 0, "optional": 0}
     secrets = [*github.key.splitlines()[1:-1], *github.tokens]
     assert not [secret for secret in secrets if secret in seen]
 
