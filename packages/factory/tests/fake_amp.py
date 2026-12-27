@@ -3,13 +3,17 @@
 https://github.com/pmkDev/agent-microbox-platform/blob/main/docs/run-interface.md
 
 The agent of a run is a function of the test: it gets the start commit's files and the task. What
-it changed becomes the run's patch, made by git as AMP makes it.
+it changed becomes the run's patch, made by git as AMP makes it. The agent `scripted` runs its task
+as a program, and the checks of the start commit's `.amp.toml` run on the patch. All of that happens
+on this machine.
 """
 
 import json
 import re
+import subprocess
 import tempfile
 import threading
+import tomllib
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -19,6 +23,12 @@ from typing import Any
 from fake_github import git
 
 Agent = Callable[[Path, str], None]
+# The agent definitions, and the models that answer them.
+_MODELS = {
+    "claude-judging": ["claude-opus-5-5"],
+    "claude-implementing": ["claude-sonnet-5-5"],
+    "scripted": list[str](),
+}
 _FIELDS = {"agent", "repository_id", "base_commit", "task"}
 
 
@@ -26,6 +36,7 @@ _FIELDS = {"agent", "repository_id", "base_commit", "task"}
 class Run:
     request: dict[str, Any]
     patch: str
+    checks: list[dict[str, Any]]
     # How often its status is still asked for before it has ended.
     still_running: int
     status: str
@@ -40,7 +51,8 @@ class FakeAmp:
     still_running: int = 1
     status: str = "succeeded"
     error: str | None = None
-    models: dict[str, Any] = field(default_factory=lambda: {"value": ["claude-opus-5-5"]})
+    # None: the one of the run's agent definition.
+    models: dict[str, Any] | None = None
     # A test puts in here the status and code that the start of a run is refused with.
     refusal: tuple[int, str] | None = None
     # What answers the model calls, as `GET /v1/upstream` says.
@@ -52,7 +64,13 @@ class FakeAmp:
     stopped: list[str] = field(default_factory=list[str])
     # The next run starts, but this often the caller gets an error instead of its id or of the list.
     faults_after_start: int = 0
-    agents: tuple[str, ...] = ("claude-judging",)
+    agents: tuple[str, ...] = tuple(_MODELS)
+    # What a check came to, by its name, instead of what its command does.
+    results: dict[str, str] = field(default_factory=dict[str, str])
+    # The patch of the agents with a model, instead of what they did.
+    patch: str | None = None
+    # How the runs of the agent `scripted` end. `status` is for all others.
+    scripted_status: str = "succeeded"
     runs: dict[str, Run] = field(default_factory=dict[str, Run])
     received: list[bytes] = field(default_factory=list[bytes])
     bundles: dict[str, bytes | None] = field(default_factory=dict[str, bytes | None])
@@ -67,7 +85,11 @@ class FakeAmp:
         self._server.server_close()
 
     def tasks(self) -> list[str]:
-        return [run.request["task"] for run in self.runs.values()]
+        """What the agents with a model were told."""
+        return [run.request["task"] for run in self.by_agents()]
+
+    def by_agents(self) -> list[Run]:
+        return [run for run in self.runs.values() if run.request["agent"] != "scripted"]
 
     def _answer(self, method: str, path: str, body: bytes) -> tuple[int, Any]:
         if (method, path) == ("POST", "/v1/repositories"):
@@ -123,9 +145,14 @@ class FakeAmp:
             self.faults_before_start -= 1
             return 500, {"error": "a fault in the service", "code": "service_error"}
         run_id = f"20261227T100000Z-{len(self.runs):016x}"
-        patch = self._work(bundle, request["base_commit"], request["task"])
+        is_scripted = request["agent"] == "scripted"
+        patch, checks = self._work(bundle, request, _run_script if is_scripted else self.agent)
+        if self.patch is not None and not is_scripted:
+            patch = self.patch
+        status = self.scripted_status if is_scripted else self.status
+        models = self.models or {"value": _MODELS[request["agent"]]}
         self.runs[run_id] = Run(
-            request, patch, self.still_running, self.status, self.error, self.models, self.upstream
+            request, patch, checks, self.still_running, status, self.error, models, self.upstream
         )
         if self.faults_after_start:
             return self._fault()
@@ -135,7 +162,11 @@ class FakeAmp:
         self.faults_after_start -= 1
         return 500, {"error": "a fault in the service", "code": "service_error"}
 
-    def _work(self, bundle: bytes, commit: str, task: str) -> str:
+    def _work(
+        self, bundle: bytes, request: dict[str, Any], agent: Agent
+    ) -> tuple[str, list[dict[str, Any]]]:
+        """The patch, and what the checks came to on it."""
+        commit = request["base_commit"]
         with tempfile.TemporaryDirectory() as scratch:
             folder = Path(scratch) / "workspace"
             folder.mkdir()
@@ -145,9 +176,28 @@ class FakeAmp:
             (folder / ".git/shallow").write_text(f"{commit}\n")
             git(folder, "fetch", "--quiet", "../start.bundle", "refs/amp/base")
             git(folder, "checkout", "--quiet", "FETCH_HEAD")
-            self.agent(folder, task)
+            config = folder / ".amp.toml"
+            checks: dict[str, str] = {}
+            if config.is_file():
+                checks = tomllib.loads(config.read_text()).get("checks", {})
+            agent(folder, request["task"])
             git(folder, "add", "--all")
-            return git(folder, "diff", "--binary", "--cached", "FETCH_HEAD")
+            patch = git(folder, "diff", "--binary", "--cached", "FETCH_HEAD")
+            return patch, [self._check(folder, *c) for c in checks.items()] if patch else []
+
+    def _check(self, folder: Path, name: str, command: str) -> dict[str, Any]:
+        done = subprocess.run(  # noqa: S602 - a check is a shell command
+            command, shell=True, cwd=folder, capture_output=True, text=True, check=False
+        )
+        return {
+            "name": name,
+            "command": command,
+            "result": self.results.get(name, "failed" if done.returncode else "passed"),
+            "exit_code": done.returncode,
+            "duration_ms": 1,
+            "error": None,
+            "output": done.stdout + done.stderr,
+        }
 
     def _run(self, run_id: str, run: Run) -> tuple[int, Any]:
         running = run.still_running > 0
@@ -157,12 +207,17 @@ class FakeAmp:
             "run_id": run_id,
             "status": "running" if running else run.status,
             "error": None if running else run.error,
+            "checks": []
+            if running
+            else [{k: v for k, v in check.items() if k != "output"} for check in run.checks],
             "outputs": {"patch": "somewhere" if kept else None},
         }
 
     def _output(self, run: Run, name: str) -> tuple[int, Any]:
         if name == "patch" and run.patch:
             return 200, run.patch
+        if name == "checks" and run.checks:
+            return 200, "".join(f"{json.dumps(check)}\n" for check in run.checks)
         if name == "factory_state":
             # AMP names it only when it saw the same one at the start and at the end.
             upstream = run.upstream["name"] if run.upstream == self.upstream else None
@@ -198,3 +253,7 @@ class FakeAmp:
             do_GET = do_POST = do_PUT = _serve
 
         return Handler
+
+
+def _run_script(folder: Path, task: str) -> None:
+    subprocess.run(["/bin/sh", "-c", task], cwd=folder, check=True)

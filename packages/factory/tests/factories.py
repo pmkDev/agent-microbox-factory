@@ -25,6 +25,48 @@ def leaves(*findings: dict[str, Any]) -> Callable[[Path, str], None]:
     return agent
 
 
+# A repository that a bugfix factory can work on. Its price is wrong, and no test says so.
+SHOP = {
+    ".amp.toml": '[checks]\nlint = "true"\ntests = "python3 -m unittest discover -s tests"\n',
+    "price.py": "def price() -> int:\n    return 1\n",
+    "tests/test_shop.py": (
+        "import unittest\n\n\nclass Shop(unittest.TestCase):\n"
+        "    def test_open(self) -> None:\n        pass\n"
+    ),
+}
+
+
+def unit_test(name: str, body: str) -> str:
+    return (
+        "import unittest\n\nfrom price import price\n\n\nclass Price(unittest.TestCase):\n"
+        f"    def {name}(self) -> None:\n        {body}\n"
+    )
+
+
+FAILING = unit_test("test_price_is_two", "self.assertEqual(price(), 2)")
+
+
+def attempts(
+    files: dict[str, str] | None = None, test: str | None = "test_price_is_two", **changed: Any
+) -> Callable[[Path, str], None]:
+    """An agent that tries to reproduce a bug and leaves these files, a failing test by default."""
+
+    def agent(folder: Path, _task: str) -> None:
+        answer = {
+            "schemaVersion": 1,
+            "test": test,
+            "tried": "Called price() and got 1.",
+            "question": "Which price did you expect?",
+        }
+        texts = {"tests/test_price.py": FAILING} if files is None else files
+        texts = {**texts, ".factory/reproduction.json": json.dumps({**answer, **changed}) + "\n"}
+        for name, text in texts.items():
+            (folder / name).parent.mkdir(parents=True, exist_ok=True)
+            (folder / name).write_text(text)
+
+    return agent
+
+
 def looks_again(github: FakeGitHub, controller: ControllerProgram, times: int = 3) -> None:
     """Waits until the controller has looked for work this often, from now on."""
 
@@ -37,10 +79,8 @@ def looks_again(github: FakeGitHub, controller: ControllerProgram, times: int = 
     controller.wait_until(lambda: looks() > end)
 
 
-def review_factory(
-    folder: Path, name: str = "Another review factory", limits: str = "", event: str = ""
-) -> Path:
-    """The review example with this name, these limits (YAML) and what starts it."""
+def review_factory(folder: Path, name: str = "Another review factory", limits: str = "") -> Path:
+    """The review example with this name and these limits (YAML)."""
     factory = folder / name.replace(" ", "-")
     for file in (EXAMPLES / "review").rglob("*"):
         if file.is_file():
@@ -50,7 +90,5 @@ def review_factory(
             if file.name == "factory.yaml":
                 text = text.replace("Example review factory", name)
                 text += f"x-amp:\n  limits: {limits}\n" if limits else ""
-            if file.name == "automation.md" and event:
-                text = text.replace("pull_request_labeled", event)
             copy.write_text(text)
     return factory
