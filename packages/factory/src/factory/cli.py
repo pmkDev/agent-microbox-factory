@@ -22,11 +22,11 @@ def main(arguments: list[str] | None = None) -> int:
     try:
         factory = load_factory(directory)
     except RefusedError as refused:
-        print(f"{directory}: refused", file=sys.stderr)
+        print(_one_line(f"{directory}: refused"), file=sys.stderr)
         for problem in refused.problems:
             print(f"  {_one_line(str(problem))}", file=sys.stderr)
         return 1
-    print(f"{directory}: accepted")
+    print(_one_line(f"{directory}: accepted"))
     for line in _summary(factory):
         print(f"  {_one_line(line)}")
     return 0
@@ -45,8 +45,14 @@ def _summary(factory: Factory) -> list[str]:
 
 
 def _one_line(text: str) -> str:
-    """Text from a file cannot start a line of its own or send control codes to a terminal."""
-    return "".join(c if c.isprintable() else c.encode("unicode_escape").decode() for c in text)
+    """Text from a directory cannot start a line, steer a terminal or command a GitHub runner.
+
+    A runner takes `::` at the start of a line, and `##[` anywhere in it, as a command.
+    """
+    line = "".join(c if c.isprintable() else c.encode("unicode_escape").decode() for c in text)
+    if line.lstrip().startswith("::"):
+        line = line.replace("::", r"\x3a\x3a", 1)
+    return line.replace("##[", r"#\x23[")
 
 
 def entrypoint() -> None:

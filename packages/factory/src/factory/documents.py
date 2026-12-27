@@ -10,25 +10,39 @@ from typing import Any, cast
 
 import yaml
 
+_LARGEST_FILE = 1024 * 1024
+_DEEPEST_NESTING = 50
+_LONGEST_NUMBER = 20
+
 
 class DocumentError(Exception):
     """The file cannot be read as what it has to be."""
 
 
 class _StrictLoader(yaml.SafeLoader):
+    _depth = 0
+
     def compose_node(self, parent: yaml.Node | None, index: Any) -> yaml.Node:
         if self.check_event(yaml.AliasEvent):
             alias = cast("Any", self).get_event()
             raise yaml.MarkedYAMLError(
                 problem="YAML aliases are not supported", problem_mark=alias.start_mark
             )
-        return super().compose_node(parent, index)
+        if self._depth == _DEEPEST_NESTING:
+            raise yaml.MarkedYAMLError(problem="nested too deeply")
+        self._depth += 1
+        try:
+            return super().compose_node(parent, index)
+        finally:
+            self._depth -= 1
 
     def construct_mapping(self, node: yaml.MappingNode, deep: bool = False) -> dict[Any, Any]:
         seen: set[str] = set()
         for key, _ in node.value:
             problem = None
-            if key.tag != "tag:yaml.org,2002:str":
+            if not isinstance(key, yaml.ScalarNode):
+                problem = "a key must be text"
+            elif key.tag != "tag:yaml.org,2002:str":
                 problem = f"a key must be text, not {key.value!r}: put it in quotes"
             elif key.value in seen:
                 problem = f"the key {key.value!r} is there twice"
@@ -37,12 +51,28 @@ class _StrictLoader(yaml.SafeLoader):
             seen.add(key.value)
         return super().construct_mapping(node, deep)
 
+    def construct_scalar(self, node: yaml.ScalarNode | yaml.MappingNode) -> str:
+        """Refuses what Python could read but not write again: half characters, endless numbers."""
+        text = super().construct_scalar(node)
+        problem = None
+        if any("\ud800" <= character <= "\udfff" for character in text):
+            problem = "holds half of a character"
+        elif node.tag == "tag:yaml.org,2002:int" and len(text) > _LONGEST_NUMBER:
+            problem = "the number is too long"
+        if problem:
+            raise yaml.MarkedYAMLError(problem=problem, problem_mark=node.start_mark)
+        return text
+
 
 def read_text(file: Path) -> str:
     try:
+        if file.stat().st_size > _LARGEST_FILE:
+            raise DocumentError(f"is larger than {_LARGEST_FILE} bytes")
         text = file.read_bytes().decode("utf-8")
     except UnicodeDecodeError as error:
         raise DocumentError("not UTF-8 text") from error
+    except OSError as error:
+        raise DocumentError(f"cannot be read: {error.strerror}") from error
     return text.replace("\r\n", "\n").replace("\r", "\n")
 
 
@@ -70,7 +100,7 @@ def _parse(text: str, first_line: int, empty: dict[str, Any] | None = None) -> d
     except yaml.MarkedYAMLError as error:
         line = f"line {error.problem_mark.line + first_line}: " if error.problem_mark else ""
         raise DocumentError(f"{line}{error.problem}") from error
-    except (yaml.YAMLError, ValueError, RecursionError) as error:
+    except (yaml.YAMLError, ValueError) as error:
         raise DocumentError(f"not valid YAML: {error}") from error
     if document is None and empty is not None:
         return empty

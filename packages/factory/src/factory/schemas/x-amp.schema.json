@@ -60,7 +60,8 @@
         "agent": {
           "description": "The name of the AMP agent definition this worker runs as.",
           "type": "string",
-          "pattern": "^[a-z0-9][a-z0-9-]*$"
+          "pattern": "^[a-z0-9][a-z0-9-]*$",
+          "not": { "pattern": "\\s" }
         }
       }
     },
@@ -105,14 +106,14 @@
       }
     },
     "paths": {
-      "description": "Glob patterns from the root of a target repository; ** stands for any number of directories.",
+      "description": "Glob patterns from the root of a target repository: * and ** only, and not everything.",
       "type": "array",
       "minItems": 1,
       "uniqueItems": true,
       "items": {
         "type": "string",
         "pattern": "\\S",
-        "not": { "pattern": "^/|\\\\|(^|/)\\.\\.?(/|$)|/$" }
+        "not": { "pattern": "^/|[\\\\!?\\[\\]{}\\x00-\\x1f]|(^|/)\\.\\.?(/|$)|/$|^[*/]*$" }
       }
     }
   }

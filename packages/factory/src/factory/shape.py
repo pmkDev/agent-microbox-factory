@@ -5,12 +5,14 @@ published schema, and does x-amp follow the factory's own?
 """
 
 from collections.abc import Iterator
-from typing import Any, cast
+from typing import Any
 
 from factory.schema import violations
 from factory.subset import (
     EXTENSION,
     Place,
+    items,
+    mapping,
     unsupported_in_automation,
     unsupported_in_factory,
     unsupported_in_worker,
@@ -26,8 +28,8 @@ def wrong_in_factory(factory: dict[str, Any]) -> Iterator[tuple[Place, str]]:
         yield from _extension(factory, "factory")
     if "blueprint" not in factory:
         yield ("blueprint",), "is missing"
-    for name, stage in _mapping(_mapping(factory.get("blueprint")).get("stages")).items():
-        for place, reason in _extension(_mapping(stage), "stage"):
+    for name, stage in mapping(mapping(factory.get("blueprint")).get("stages")).items():
+        for place, reason in _extension(mapping(stage), "stage"):
             yield ("blueprint", "stages", name, *place), reason
 
 
@@ -40,11 +42,8 @@ def wrong_in_worker(worker: dict[str, Any]) -> Iterator[tuple[Place, str]]:
 def wrong_in_automation(automation: dict[str, Any]) -> Iterator[tuple[Place, str]]:
     yield from unsupported_in_automation(automation)
     yield from violations(automation, "automation.schema.json")
-    triggers = automation.get("triggers")
-    for number, trigger in enumerate(
-        cast("list[Any]", triggers) if isinstance(triggers, list) else []
-    ):
-        if "filter" in _mapping(trigger):
+    for number, trigger in items(automation.get("triggers")):
+        if "filter" in mapping(trigger):
             for place, reason in violations(trigger["filter"], f"{_OWN}/filter"):
                 yield ("triggers", number, "filter", *place), reason
 
@@ -59,7 +58,3 @@ def _extension(document: dict[str, Any], definition: str) -> Iterator[tuple[Plac
         return
     for place, reason in violations(document[EXTENSION], f"{_OWN}/{definition}"):
         yield (EXTENSION, *place), reason
-
-
-def _mapping(part: Any) -> dict[str, Any]:
-    return cast("dict[str, Any]", part) if isinstance(part, dict) else {}

@@ -32,6 +32,8 @@ def published() -> dict[str, bytes]:
         git("checkout", "--quiet", "FETCH_HEAD")
         root = Path(checkout)
         files = [root / "LICENSE", *root.glob("schemas/*.json")]
+        if links := [file.name for file in files if file.is_symlink()]:
+            sys.exit(f"symbolic links at {COMMIT}: {', '.join(links)}")
         return {file.name: file.read_bytes() for file in files}
 
 

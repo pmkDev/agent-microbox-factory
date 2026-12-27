@@ -1,6 +1,6 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "description": "Renovate for the factory. Every update waits 3 days, except a fix for a known vulnerability (AGENTS.md, Pins). Nothing automerges.",
+  "description": "Renovate for the factory. Every update waits 3 days, except a fix for a known vulnerability and the commit of the Open Factory Spec (AGENTS.md, Pins). Nothing automerges.",
   "extends": ["config:recommended", "helpers:pinGitHubActionDigests"],
   "labels": ["dependencies"],
   "minimumReleaseAge": "3 days",

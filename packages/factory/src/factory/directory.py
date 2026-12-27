@@ -3,7 +3,6 @@
 Nothing here starts anything, writes a file or reaches a network.
 """
 
-import os
 import re
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
@@ -12,11 +11,11 @@ from typing import Any
 
 from factory.documents import DocumentError, read_markdown, read_text, read_yaml
 from factory.problem import Problem, RefusedError
-from factory.rules import Parts, Text, wrong_between
+from factory.rules import FACTORY_FILE, README_FILE, Parts, Text, wrong_between
 from factory.shape import wrong_in_automation, wrong_in_factory, wrong_in_skill, wrong_in_worker
-from factory.subset import DIRECTORIES, EXTENSION, Place
+from factory.subset import DIRECTORIES, EXTENSION, SHARED, Place
 
-_FACTORY = "factory.yaml"
+_DEEPEST_DIRECTORY = 10
 _SKILL = re.compile(r"(?:workers/[^/]+/)?skills/[^/]+/SKILL\.md")
 
 
@@ -102,8 +101,8 @@ def _read(root: Path, problems: list[Problem]) -> Parts:
         wrong_in_automation,
     )
     skills = read_all([file for file in files if _SKILL.fullmatch(file)], wrong_in_skill)
-    factory = read(_FACTORY, read_yaml, wrong_in_factory)
-    known = {_FACTORY, *workers, *automations, *skills}
+    factory = read(FACTORY_FILE, read_yaml, wrong_in_factory)
+    known = {FACTORY_FILE, README_FILE, *workers, *automations, *skills}
     return Parts(
         factory=factory or {},
         workers={file.split("/")[1]: text for file, text in workers.items()},
@@ -118,12 +117,22 @@ def _files(root: Path, problems: list[Problem]) -> list[str]:
     found: list[str] = []
 
     def walk(directory: Path) -> None:
-        for path in sorted(Path(entry) for entry in os.scandir(directory)):
+        try:
+            entries = sorted(directory.iterdir())
+        except OSError as error:
+            name = directory.relative_to(root).as_posix()
+            problems.append(Problem(f"{name}/", "", f"cannot be read: {error.strerror}"))
+            return
+        for path in entries:
             name = path.relative_to(root).as_posix()
             if path.is_symlink():
                 problems.append(Problem(name, "", "symbolic links are not followed"))
             elif name in DIRECTORIES:
                 problems.append(Problem(f"{name}/", "", f"not supported: {DIRECTORIES[name]}"))
+            elif re.fullmatch(r"(workers|automations)/@[^/]*", name):
+                problems.append(Problem(f"{name}/", "", f"not supported: {SHARED}"))
+            elif path.is_dir() and name.count("/") + 1 == _DEEPEST_DIRECTORY:
+                problems.append(Problem(f"{name}/", "", "is nested too deeply"))
             elif path.is_dir():
                 walk(path)
             elif path.is_file():

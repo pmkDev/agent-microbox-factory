@@ -5,9 +5,11 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any, cast
 
 import factory
 import pytest
+from factory.cli import main
 
 EXAMPLES = Path(__file__).parent / "examples"
 
@@ -334,7 +336,7 @@ def test_a_path_that_is_no_directory_is_refused(bugfix: Path) -> None:
         (FACTORY, b"name: [\n", "line 2: "),
         (FACTORY, b"day: 2026-13-45\n", "not valid YAML: month must be in 1..12"),
         (FACTORY, b"a: 1\n---\nb: 2\n", "line 2: "),
-        (FACTORY, b"[" * 5000, "not valid YAML: "),
+        (FACTORY, b"[" * 5000, "nested too deeply"),
         (FACTORY, b"- a\n", "must be a YAML mapping"),
         (FACTORY, b"", "must be a YAML mapping"),
         (FACTORY, b"name: \xff\n", "not UTF-8 text"),
@@ -553,58 +555,256 @@ def test_a_factory_without_a_blueprint_is_refused(bugfix: Path) -> None:
     assert refusal(bugfix) == ["factory.yaml: blueprint: is missing"]
 
 
-SUPPORTED = {
-    "factory.yaml": {
-        "schemaVersion", "name", "description", "codeForges", "repositories", "workerDefaults",
-        "blueprint",
-    },
-    "workerDefaults": {"model"},
-    "blueprint": {"worker", "start", "stages", "params", "staffing", "workers", "gateOverrides"},
-    "blueprintStage": {
-        "displayName", "description", "worker", "inputs", "outputs", "prompt", "to",
-        "params", "staffing", "workers", "gateOverrides",
-    },
-    "worker": {"description", "workerRole", "model", "params"},
-    "automation": {"displayName", "enabled", "worker", "triggers"},
-}  # fmt: skip
+# Every kind of mapping in the published schemas that a factory can use: the file, a line to put a
+# further key before, how the command names the place, and the keys that are supported there.
+MAPPINGS: dict[str, tuple[str, str, str, set[str]]] = {
+    "factory": (
+        FACTORY,
+        "schemaVersion:",
+        "",
+        {"schemaVersion", "name", "description", "codeForges", "repositories", "workerDefaults"}
+        | {"blueprint"},
+    ),
+    "factory/properties/repositories/items": (
+        FACTORY,
+        "    name: shop",
+        "repositories.0.",
+        {"owner", "name", "codeForge"},
+    ),
+    "factory/$defs/workerDefaults": (FACTORY, "  model: claude", "workerDefaults.", {"model"}),
+    "factory/$defs/blueprint": (
+        FACTORY,
+        "  start:\n    to: reproduce",
+        "blueprint.",
+        {"worker", "start", "stages"},
+    ),
+    "factory/$defs/blueprintStart": (FACTORY, "    to: reproduce", "blueprint.start.", {"to"}),
+    "factory/$defs/blueprintEdges/oneOf/1/items": (
+        FACTORY,
+        "          when: A finding",
+        "blueprint.stages.review.to.0.",
+        {"stage", "when"},
+    ),
+    "factory/$defs/blueprintStage": (
+        FACTORY,
+        "      prompt: Fix the bug.",
+        "blueprint.stages.fix.",
+        {"displayName", "description", "worker", "inputs", "outputs", "prompt", "to"},
+    ),
+    "factory/$defs/blueprintStage/properties/prompt/oneOf/1": (
+        FACTORY,
+        "        file: stages/",
+        "blueprint.stages.reproduce.prompt.",
+        {"file"},
+    ),
+    "worker": (WORKER, "workerRole:", "", {"description", "workerRole", "model"}),
+    "automation": (AUTOMATION, "triggers:", "", {"displayName", "enabled", "worker", "triggers"}),
+    "automation/$defs/trigger": (
+        AUTOMATION,
+        "    event:",
+        "triggers.0.",
+        {"provider", "event", "filter"},
+    ),
+}
+# Mappings inside a part that is refused as a whole.
+REFUSED_AS_A_WHOLE = {
+    "factory/properties/integrations/items",
+    "factory/properties/scorerDefaults",
+    "factory/$defs/cloudProviders",
+    "factory/$defs/cloudProviders/properties/gcp",
+    "factory/$defs/cloudProviders/properties/aws",
+    "factory/$defs/blueprintImportGateOverrides/additionalProperties/additionalProperties",
+    "factory/$defs/blueprintGate",
+    "automation/$defs/inlineSchedule",
+}
 
 
-def published_keys() -> list[tuple[str, str]]:
-    """Every key that the copied schemas of the Open Factory Spec allow, by the part it is in."""
+def published_mappings() -> dict[str, list[str]]:
+    """The keys of every mapping in the copied schemas of the three documents, at any depth."""
+    found: dict[str, list[str]] = {}
+
+    def walk(part: Any, place: str) -> None:
+        if isinstance(part, dict):
+            fields = cast("dict[str, Any]", part)
+            if "additionalProperties" in fields and "properties" in fields:
+                found[place] = list(fields["properties"])
+            for key, value in fields.items():
+                walk(value, f"{place}/{key}")
+        elif isinstance(part, list):
+            for number, item in enumerate(cast("list[Any]", part)):
+                walk(item, f"{place}/{number}")
+
     schemas = Path(factory.__file__).parent / "schemas/open-factory-spec"
-    documents = {
-        name: json.loads((schemas / f"{name}.schema.json").read_text())
-        for name in ("factory", "worker", "automation")
-    }
-    parts = {
-        "factory.yaml": documents["factory"],
-        "worker": documents["worker"],
-        "automation": documents["automation"],
-        **{
-            name: documents["factory"]["$defs"][name]
-            for name in ("workerDefaults", "blueprint", "blueprintStage")
-        },
-    }
-    return [(part, key) for part, schema in parts.items() for key in schema["properties"]]
+    for name in ("factory", "worker", "automation"):
+        walk(json.loads((schemas / f"{name}.schema.json").read_text()), name)
+    return found
+
+
+def test_every_published_mapping_is_known() -> None:
+    """A newer Open Factory Spec cannot bring in a place that nobody decided on."""
+    assert published_mappings().keys() == MAPPINGS.keys() | REFUSED_AS_A_WHOLE
 
 
 @pytest.mark.parametrize(
-    ("part", "key"), [(part, key) for part, key in published_keys() if key not in SUPPORTED[part]]
+    ("mapping", "key"),
+    [
+        (mapping, key)
+        for mapping, (_, _, _, supported) in MAPPINGS.items()
+        for key in published_mappings()[mapping]
+        if key not in supported
+    ],
 )
-def test_every_published_key_is_supported_or_refused(bugfix: Path, part: str, key: str) -> None:
+def test_every_published_key_is_supported_or_refused(bugfix: Path, mapping: str, key: str) -> None:
     """A newer Open Factory Spec cannot bring in a key that is accepted and then ignored."""
-    file, at, indent, place = {
-        "factory.yaml": (FACTORY, "schemaVersion:", "", ""),
-        "workerDefaults": (FACTORY, "  model: claude", "  ", "workerDefaults."),
-        "blueprint": (FACTORY, "  start:\n    to: reproduce", "  ", "blueprint."),
-        "blueprintStage": (
-            FACTORY,
-            "      prompt: Fix the bug.",
-            "      ",
-            "blueprint.stages.fix.",
-        ),
-        "worker": (WORKER, "workerRole:", "", ""),
-        "automation": (AUTOMATION, "triggers:", "", ""),
-    }[part]
+    file, at, place, _ = MAPPINGS[mapping]
+    indent = " " * (len(at) - len(at.lstrip()))
     edit(bugfix / file, at, f"{indent}{key}: null\n{at}")
     assert any(r.startswith(f"{file}: {place}{key}: not supported: ") for r in refusal(bugfix))
+
+
+# --- Input that is made to do harm -------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("content", "reason"),
+    [
+        ("!!str [a]: 1\n", "line 1: a key must be text"),
+        ('name: "\\ud800"\n', "line 1: holds half of a character"),
+        (f"name: 0x{'f' * 6000}\n", "line 1: the number is too long"),
+        (f"name: {'[' * 60}{']' * 60}\n", "nested too deeply"),
+        ("#" * (1024 * 1024 + 1), "is larger than 1048576 bytes"),
+    ],
+)
+def test_a_document_made_to_crash_the_command_is_refused(
+    bugfix: Path, content: str, reason: str
+) -> None:
+    (bugfix / FACTORY).write_text(content)
+    assert f"{FACTORY}: {reason}" in refusal(bugfix)
+
+
+def test_a_large_file_that_nothing_uses_is_not_read(bugfix: Path) -> None:
+    with (bugfix / "stages/large.md").open("wb") as file:
+        file.truncate(1 << 40)
+    assert refusal(bugfix) == ["stages/large.md: nothing in the factory uses this file"]
+
+
+def test_directories_that_never_end_are_refused(bugfix: Path) -> None:
+    (bugfix / "/".join(["stages", *"d" * 200])).mkdir(parents=True)
+    assert refusal(bugfix) == [f"{'/'.join(['stages', *'d' * 9])}/: is nested too deeply"]
+
+
+def test_what_cannot_be_read_is_refused(
+    bugfix: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """In this process, because file modes do not stop a test that runs as root."""
+
+    def refuse(self: Path, *_: object) -> None:
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(Path, "read_bytes", refuse)
+    assert main(["check", str(bugfix)]) == 1
+    assert f"  {FACTORY}: cannot be read: Permission denied" in capsys.readouterr().err
+    monkeypatch.setattr(Path, "iterdir", refuse)
+    assert main(["check", str(bugfix)]) == 1
+    assert "  ./: cannot be read: Permission denied" in capsys.readouterr().err
+
+
+def test_text_from_a_directory_is_no_command_for_a_github_runner(bugfix: Path) -> None:
+    (bugfix / "::error title=x::injected").write_text("")
+    edit(bugfix / FACTORY, "name: Example", "name: '##[add-mask]acme'\nmore: Example")
+    output = check(bugfix).stderr
+    assert "injected" not in output  # the files do not get that far
+    edit(bugfix / FACTORY, "\nmore: Example bugfix factory", "")
+    assert refusal(bugfix) == [
+        r"\x3a\x3aerror title=x::injected: nothing in the factory uses this file"
+    ]
+    (bugfix / "::error title=x::injected").unlink()
+    assert r"name: #\x23[add-mask]acme" in check(bugfix).stdout
+    odd = bugfix.rename(bugfix.parent / "a\n::error::b")
+    assert check(odd).stdout.splitlines()[0].endswith(r"a\n::error::b: accepted")
+
+
+# --- What would be accepted and then ignored ---------------------------------------------------
+
+
+SHARED = "not supported: a factory is one directory, without shared components"
+
+
+@pytest.mark.parametrize(
+    ("file", "old", "new", "reasons"),
+    [
+        (
+            FACTORY,
+            "model: claude-opus-5-6",
+            "model: router:shared/cheap",
+            [f"{FACTORY}: workerDefaults.model: {SHARED}"],
+        ),
+        (
+            WORKER,
+            "model: claude-sonnet-5-6",
+            "model: router:shared/cheap",
+            [f"{WORKER}: model: {SHARED}"],
+        ),
+        (
+            FACTORY,
+            "    fix:\n      worker: implementer",
+            "    fix:\n      worker: shared/implementer",
+            [f"{FACTORY}: blueprint.stages.fix.worker: {SHARED}"],
+        ),
+        (
+            FACTORY,
+            "to: review\n      x-amp:\n        proof: fixed\n    review",
+            "to: end\n      x-amp:\n        proof: fixed\n    review",
+            [
+                f"{FACTORY}: blueprint.stages.review: cannot be reached from start",
+                f"{FACTORY}: blueprint.stages.rework: cannot be reached from start",
+            ],
+        ),
+        (
+            FACTORY,
+            "proof: reproduced",
+            "proof: none",
+            [
+                f"{FACTORY}: blueprint.stages.{stage}.x-amp.proof: "
+                "'fixed' needs a stage with the proof 'reproduced' on every way to it"
+                for stage in ("fix", "rework")
+            ],
+        ),
+    ],
+)
+def test_what_would_be_ignored_is_refused(
+    bugfix: Path, file: str, old: str, new: str, reasons: list[str]
+) -> None:
+    edit(bugfix / file, old, new)
+    assert refusal(bugfix) == reasons
+
+
+def test_a_worker_that_no_stage_uses_is_refused(bugfix: Path) -> None:
+    shutil.copytree(bugfix / "workers/implementer", bugfix / "workers/idle")
+    assert refusal(bugfix) == ["workers/idle/worker.md: no stage uses this worker"]
+
+
+def test_a_shared_component_put_in_place_is_refused_by_name(bugfix: Path) -> None:
+    (bugfix / "workers/implementer").rename(bugfix / "workers/@shared")
+    assert refusal(bugfix) == [f"workers/@shared/: {SHARED}"]
+
+
+@pytest.mark.parametrize("pattern", ["!deploy/**", "deploy/?", "**", "**/*", "a\\nb"])
+def test_a_path_that_would_not_protect_is_refused(bugfix: Path, pattern: str) -> None:
+    edit(bugfix / FACTORY, "deploy/**", pattern)
+    (reason,) = refusal(bugfix)
+    assert reason.startswith(f"{FACTORY}: x-amp.protectedPaths.0: ")
+
+
+def test_an_agent_name_is_one_word(bugfix: Path) -> None:
+    edit(bugfix / WORKER, "agent: claude-implementer", 'agent: "claude-implementer\\n"')
+    (reason,) = refusal(bugfix)
+    assert reason.startswith(f"{WORKER}: x-amp.agent: ")
+
+
+@pytest.mark.parametrize("file", ["workers/foreman/worker.md", AUTOMATION])
+def test_the_foreman_and_the_automations_count_for_the_task(bugfix: Path, file: str) -> None:
+    with (bugfix / file).open("a") as prompt:
+        prompt.write("a" * 64 * 1024)
+    reasons = refusal(bugfix)
+    assert reasons[0].startswith("workers/foreman/worker.md: its prompt, its skills and")

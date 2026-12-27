@@ -6,12 +6,13 @@ from pathlib import PurePosixPath
 from typing import Any
 
 from factory.problem import Problem
+from factory.subset import EXTENSION
 
-_FACTORY = "factory.yaml"
+FACTORY_FILE = "factory.yaml"
 # AMP refuses a longer task (its run interface, "Starting a run").
 _LONGEST_TASK = 64 * 1024
 # For people. The only file that may be there without a meaning for the factory.
-_README = "README.md"
+README_FILE = "README.md"
 
 
 @dataclass(frozen=True)
@@ -31,7 +32,7 @@ class Parts:
     workers: Mapping[str, Text]
     automations: Mapping[str, Text]
     skills: Mapping[str, Text]
-    # Every other file, with None for what is no text.
+    # Every other file but the README, with None for what is no text.
     others: Mapping[str, str | None]
 
 
@@ -54,17 +55,21 @@ def _workers(parts: Parts) -> Iterator[Problem]:
     for worker in parts.workers.values():
         if not (worker.head.get("model") or default):
             yield Problem(worker.file, "model", "is missing, here and in workerDefaults")
+    staffed = {stage["worker"] for stage in parts.factory["blueprint"]["stages"].values()}
+    for name, worker in parts.workers.items():
+        if len(foremen) == 1 and name not in {*staffed, *foremen}:
+            yield Problem(worker.file, "", "no stage uses this worker")
 
 
 def _blueprint(parts: Parts) -> Iterator[Problem]:
     blueprint = parts.factory["blueprint"]
     stages: dict[str, dict[str, Any]] = blueprint["stages"]
 
-    yield from _must_be_foreman(parts, _FACTORY, "blueprint.worker", blueprint["worker"])
+    yield from _must_be_foreman(parts, FACTORY_FILE, "blueprint.worker", blueprint["worker"])
     for name, stage in stages.items():
         if stage["worker"] not in parts.workers:
             reason = f"there is no worker {stage['worker']!r}"
-            yield Problem(_FACTORY, f"blueprint.stages.{name}.worker", reason)
+            yield Problem(FACTORY_FILE, f"blueprint.stages.{name}.worker", reason)
 
     ways = {"start": _targets(blueprint["start"]["to"])}
     ways |= {name: _targets(stage["to"]) for name, stage in stages.items()}
@@ -74,16 +79,16 @@ def _blueprint(parts: Parts) -> Iterator[Problem]:
         for part, target in targets.items():
             if target not in stages and (target != "end" or origin == "start"):
                 lost = True
-                yield Problem(_FACTORY, f"{place}.{part}", f"there is no stage {target!r}")
-    if not lost and "end" not in _reachable(ways):
-        yield Problem(_FACTORY, "blueprint", "end cannot be reached from start")
+                yield Problem(FACTORY_FILE, f"{place}.{part}", f"there is no stage {target!r}")
+    if not lost:
+        yield from _order(ways, {name: stage[EXTENSION]["proof"] for name, stage in stages.items()})
 
-    proven = [name for name, stage in stages.items() if stage["x-amp"]["proof"] != "none"]
-    if proven and "testPaths" not in parts.factory.get("x-amp", {}):
+    proven = [name for name, stage in stages.items() if stage[EXTENSION]["proof"] != "none"]
+    if proven and "testPaths" not in parts.factory.get(EXTENSION, {}):
         *others, last = proven
         who = f"stages {', '.join(others)} and {last} need" if others else f"stage {last} needs"
         reason = f"is missing, and the {who} it for {'their' if others else 'its'} proof"
-        yield Problem(_FACTORY, "x-amp.testPaths", reason)
+        yield Problem(FACTORY_FILE, f"{EXTENSION}.testPaths", reason)
 
 
 def _targets(to: str | list[dict[str, str]]) -> dict[str, str]:
@@ -93,11 +98,29 @@ def _targets(to: str | list[dict[str, str]]) -> dict[str, str]:
     return {f"to.{number}.stage": edge["stage"] for number, edge in enumerate(to)}
 
 
-def _reachable(ways: Mapping[str, Mapping[str, str]]) -> set[str]:
+def _order(ways: Mapping[str, Mapping[str, str]], proofs: Mapping[str, str]) -> Iterator[Problem]:
+    reached = _reachable(ways)
+    if "end" not in reached:
+        yield Problem(FACTORY_FILE, "blueprint", "end cannot be reached from start")
+        return
+    reproduced = {name for name, proof in proofs.items() if proof == "reproduced"}
+    unproven = _reachable(ways, without=reproduced)
+    for name, proof in proofs.items():
+        if name not in reached:
+            reason = "cannot be reached from start"
+            yield Problem(FACTORY_FILE, f"blueprint.stages.{name}", reason)
+        elif proof == "fixed" and name in unproven:
+            reason = "'fixed' needs a stage with the proof 'reproduced' on every way to it"
+            yield Problem(FACTORY_FILE, f"blueprint.stages.{name}.{EXTENSION}.proof", reason)
+
+
+def _reachable(
+    ways: Mapping[str, Mapping[str, str]], without: frozenset[str] | set[str] = frozenset()
+) -> set[str]:
     reached, open_ends = set[str](), ["start"]
     while open_ends:
         name = open_ends.pop()
-        if name not in reached:
+        if name not in reached and name not in without:
             reached.add(name)
             open_ends += ways.get(name, {}).values()
     return reached
@@ -109,12 +132,12 @@ def _prompts(parts: Parts) -> Iterator[Problem]:
     for stage, file in used.items():
         if parts.others.get(file) is None:
             place = f"blueprint.stages.{stage}.prompt.file"
-            yield Problem(_FACTORY, place, f"there is no text file {file!r}")
+            yield Problem(FACTORY_FILE, place, f"there is no text file {file!r}")
     for file, text in sorted(parts.others.items()):
         if file in used.values():
             if text is not None and not text.strip():
                 yield Problem(file, "", "is empty")
-        elif file != _README:
+        else:
             yield Problem(file, "", "nothing in the factory uses this file")
 
 
@@ -155,29 +178,37 @@ def _skills(parts: Parts) -> Iterator[Problem]:
 
 
 def _task_lengths(parts: Parts) -> Iterator[Problem]:
-    """The controller puts a worker's prompt, its stage's and its skills into the task."""
+    """What the controller puts into a task from these files, at its longest."""
     shared = {_skill_name(s): s for s in parts.skills.values() if s.file.startswith("skills/")}
     prompt_files = _prompt_files(parts)
+    prompts: dict[str, list[str]] = {name: [""] for name in parts.workers}
+    for name, stage in parts.factory["blueprint"]["stages"].items():
+        file = prompt_files.get(name)
+        prompt = (parts.others.get(file) or "") if file else stage["prompt"]
+        prompts.setdefault(stage["worker"], []).append(prompt)
+    start = max((_size(automation.body) for automation in parts.automations.values()), default=0)
     for name, worker in parts.workers.items():
         own = {
             _skill_name(s): s
             for s in parts.skills.values()
             if s.file.startswith(f"workers/{name}/")
         }
-        always = worker.body + "".join(skill.body for skill in (shared | own).values())
-        for stage, content in parts.factory["blueprint"]["stages"].items():
-            if content["worker"] != name:
-                continue
-            file = prompt_files.get(stage)
-            prompt = (parts.others.get(file) or "") if file else content["prompt"]
-            length = len((always + prompt).encode())
-            if length >= _LONGEST_TASK:
-                reason = (
-                    f"its prompt, its skills and the stage {stage!r} take {length} "
-                    f"of the {_LONGEST_TASK} bytes that AMP takes as a task"
-                )
-                yield Problem(worker.file, "", reason)
-                break
+        length = (
+            _size(worker.body)
+            + sum(_size(skill.body) for skill in (shared | own).values())
+            + max(map(_size, prompts[name]))
+            + start
+        )
+        if length >= _LONGEST_TASK:
+            reason = (
+                "its prompt, its skills and the longest prompts of its stages and of the "
+                f"automations take {length} of the {_LONGEST_TASK} bytes that AMP takes as a task"
+            )
+            yield Problem(worker.file, "", reason)
+
+
+def _size(text: str) -> int:
+    return len(text.encode())
 
 
 def _skill_name(skill: Text) -> str:

@@ -54,16 +54,16 @@ CI (`.github/workflows/ci.yml`) runs all but the last on every pull request and 
 
 ## Pins
 
-Everything is pinned: `uv.lock`, exact versions in every `pyproject.toml`, uv itself, GitHub Actions by full commit SHA with the version as a comment, the runner image, and the commit of the Open Factory Spec. Renovate (`renovate.json`) proposes updates after a minimum release age of 3 days; its vulnerability alerts wait for none. A plain-text pin in a workflow sits on the line below a comment that tells Renovate where to look:
+Everything is pinned: `uv.lock`, exact versions in every `pyproject.toml`, uv itself, GitHub Actions by full commit SHA with the version as a comment, the runner image, and the commit of the Open Factory Spec. Renovate (`renovate.json`) proposes updates after a minimum release age of 3 days; its vulnerability alerts wait for none, and neither does a new commit of the Open Factory Spec, because a branch has no release date to wait for (a person reads every one). A plain-text pin in a workflow sits on the line below a comment that tells Renovate where to look:
 
 ```yaml
 # renovate: datasource=pypi depName=uv
 UV_VERSION: "0.13.15"
 ```
 
-When you add or raise a pin, pick a release at least 3 days old, also for what `uv lock` brings in along with it. The one exception is a pin that fixes a known vulnerability: its commit and PR name the advisories.
+When you add or raise a pin, pick a release at least 3 days old, also for what `uv lock` brings in along with it. The exceptions are the commit of the Open Factory Spec and a pin that fixes a known vulnerability: its commit and PR name the advisories.
 
-The commit of the Open Factory Spec is in `scripts/ofs_schemas.py`. After raising it, run the script with `update`, read what changed in the schemas and in the spec's text, and adapt `factory/subset.py` and [docs/factory-format.md](docs/factory-format.md): a new optional part would otherwise be accepted and ignored.
+The commit of the Open Factory Spec is in `scripts/ofs_schemas.py`. After raising it, run the script with `update`, read what changed in the schemas and in the spec's text, and adapt `factory/subset.py` and [docs/factory-format.md](docs/factory-format.md): a new optional part must be supported or refused by name. A test fails for every new key in `factory.yaml`, a worker or an automation, but not for a new meaning of an old one.
 
 ## Agent skills
 
