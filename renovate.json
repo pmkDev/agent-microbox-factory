@@ -1,0 +1,49 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "Renovate for the factory. Every update waits 3 days, except a fix for a known vulnerability and the commit of the Open Factory Spec (AGENTS.md, Pins). Nothing automerges.",
+  "extends": ["config:recommended", "helpers:pinGitHubActionDigests"],
+  "labels": ["dependencies"],
+  "minimumReleaseAge": "3 days",
+  "internalChecksFilter": "strict",
+  "automerge": false,
+  "vulnerabilityAlerts": {
+    "description": "A fix for a known vulnerability waits for no minimum release age (AGENTS.md, Pins).",
+    "minimumReleaseAge": null
+  },
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Plain-text pins in workflows. The line above a pin is `# renovate: datasource=<datasource> depName=<name>`; the pin is `NAME: \"value\"`.",
+      "managerFilePatterns": ["/^\\.github/workflows/[^/]+\\.ya?ml$/"],
+      "matchStrings": [
+        "#\\s*renovate:\\s*datasource=(?<datasource>\\S+)\\s+depName=(?<depName>\\S+)\\s*\\n[^\\n]*?:\\s*\"(?<currentValue>[^\"\\s]+)\""
+      ]
+    },
+    {
+      "customType": "regex",
+      "description": "The commit of the Open Factory Spec whose schemas are copied. CI is red on such a pull request until the copy is updated too (scripts/ofs_schemas.py).",
+      "managerFilePatterns": ["/^scripts/ofs_schemas\\.py$/"],
+      "matchStrings": [
+        "#\\s*renovate:\\s*datasource=(?<datasource>git-refs)\\s+depName=(?<depName>\\S+)\\s+branch=(?<currentValue>\\S+)\\s*\\n[^\\n]*?=\\s*\"(?<currentDigest>[0-9a-f]{40})\""
+      ]
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "A commit of a branch has no release date Renovate could wait for. A person reads each of these updates.",
+      "matchDatasources": ["git-refs"],
+      "minimumReleaseAge": null
+    },
+    {
+      "description": "uv moves as one: the workflow's pin and the build backend.",
+      "matchPackageNames": ["uv", "uv_build", "uv-build"],
+      "groupName": "uv"
+    },
+    {
+      "description": "Type stubs come almost daily: once a month is enough.",
+      "matchPackageNames": ["/^types-/"],
+      "groupName": "type stubs",
+      "schedule": ["* 0-6 1 * *"]
+    }
+  ]
+}
