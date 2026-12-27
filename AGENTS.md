@@ -50,7 +50,8 @@ uv run --locked python scripts/ofs_schemas.py check   # the copied schemas are t
 uv run --locked factory check <directory>     # is this a factory that can be used?
 uv run --locked factory trial factories/review trials/review   # which planted bugs does it find? Needs AMP; costs money with a real model
 
-# T2: files named t2_*.py, which pytest runs only when they are named
+# T2: files named t2_*.py, which pytest runs only when they are named.
+# Name one file per call: two would run side by side and share Docker.
 docker build --file packages/factory/Dockerfile --tag factory .
 FACTORY_IMAGE=factory uv run --locked pytest packages/factory/tests/t2_container.py   # needs Docker
 FACTORY_IMAGE=factory uv run --locked pytest packages/factory/tests/t2_amp.py         # needs AMP too, with the mock model
