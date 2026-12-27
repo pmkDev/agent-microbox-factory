@@ -10,16 +10,14 @@ from typing import Any
 from factory.service import RefusedRequestError, Service, ServiceError
 
 LONGEST_TASK = 64 * 1024
+# The code of a refusal while AMP starts nothing.
+KILLED = "platform_killed"
 # It holds the task of every run since AMP's last start.
 _LARGEST_LIST = 200 * 1024 * 1024
 
 
 class UnansweredStartError(ServiceError):
     """The run may have started all the same. Look for it before paying for another."""
-
-    def __init__(self, repository_id: str, cause: ServiceError) -> None:
-        super().__init__(str(cause))
-        self.repository_id = repository_id
 
 
 @dataclass(frozen=True)
@@ -30,31 +28,55 @@ class Run:
     has_patch: bool
 
 
+@dataclass(frozen=True)
+class Upstream:
+    # What answers the model calls, or None when AMP cannot tell.
+    name: str | None
+    # A switch away from real Claude is not complete, so it may still answer.
+    is_switching: bool
+
+
 class Amp:
     def __init__(self, url: str) -> None:
         self._service = Service("AMP", url, through_proxy=False)
 
-    def start(self, agent: str, commit: str, bundle: Path, task: str) -> str:
-        """Hands the commit over and starts a run on it. The run's id."""
+    def hand_over(self, bundle: Path) -> str:
+        """The id under which AMP keeps this commit for one run."""
         announced = self._ask(
             "POST", "/v1/repositories", body={"size_bytes": bundle.stat().st_size}
         )
         repository = announced["repository_id"]
         self._ask("PUT", f"/v1/repositories/{repository}", file=bundle)
+        return repository
+
+    def start(self, agent: str, commit: str, repository_id: str, task: str) -> str:
+        """Starts a run on the commit that was handed over. The run's id."""
         request = {
             "agent": agent,
-            "repository_id": repository,
+            "repository_id": repository_id,
             "base_commit": commit,
             "task": task,
         }
         try:
             return self._ask("POST", "/v1/runs", body=request)["run_id"]
         except RefusedRequestError as error:
-            if error.status < 500:
+            if error.status < 500 or error.code == KILLED:
                 raise
-            raise UnansweredStartError(repository, error) from error
+            raise UnansweredStartError(str(error)) from error
         except ServiceError as error:
-            raise UnansweredStartError(repository, error) from error
+            raise UnansweredStartError(str(error)) from error
+
+    def stop(self, run_id: str) -> None:
+        """Ends this run, unless it is over."""
+        try:
+            self._ask("POST", f"/v1/runs/{run_id}/stop")
+        except RefusedRequestError as error:
+            if error.code not in ("run_ended", "unknown_run"):
+                raise
+
+    def upstream(self) -> Upstream:
+        answer = self._ask("GET", "/v1/upstream")
+        return Upstream(answer["name"], answer["leaving"] is not None)
 
     def run_on(self, repository_id: str) -> str | None:
         """The run that got this handed-over repository, or None when there is none."""
@@ -76,10 +98,11 @@ class Amp:
         patch = self._service.ask("GET", f"/v1/runs/{run_id}/outputs/patch")
         return patch.decode(errors="replace")
 
-    def models(self, run_id: str) -> list[str] | None:
-        """The models that answered in this run, or None when AMP does not know."""
+    def models(self, run_id: str) -> tuple[list[str] | None, str | None]:
+        """The models that answered in this run by their names, and the upstream that answered for
+        them, as in `upstream()`. Each is None when AMP does not know."""
         state = self._ask("GET", f"/v1/runs/{run_id}/outputs/factory_state")["state"]
-        return state["models"]["value"]
+        return state["models"]["value"], state["model_upstream"]["value"]
 
     def _ask(self, method: str, path: str, **options: Any) -> Any:
         return self._service.ask_json(method, path, **options)

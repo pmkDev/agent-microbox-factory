@@ -80,7 +80,7 @@ The Open Factory Spec leaves events and filters to the runtime. This one knows, 
 | `labels: {all: [<label>, …]}` | Every one of these labels is set. |
 | `repos: [<owner>/<name>, …]` | Only these repositories of `factory.yaml`. Without it, all of them. |
 
-A trigger says which events a factory looks at. Whether work may start is not in these files: the controller also checks who set a label ([spec](spec/review-and-bugfix-factory.md#github)).
+A trigger says which events a factory looks at. Whether work may start is not in these files: the controller also checks who set a label ([docs/controller.md](controller.md#release)).
 
 ## `x-amp`
 
@@ -101,14 +101,14 @@ x-amp:
 
 | Key | Default | Meaning |
 |---|---|---|
-| `limits.workItemsAtOnce` | 3 | Work items in work at the same time. |
+| `limits.workItemsAtOnce` | 3 | Work items that have a run at the same time. |
 | `limits.workItemsPerDay` | 10 | Work items started per UTC day. |
 | `limits.runsPerWorkItem` | 10 | Runs for one work item, retries included, the baseline not. |
 | `limits.reworkRounds` | 2 | Rounds of rework after a review. |
 | `testPaths` | none; required when a stage has a proof other than `none` | Where the target repositories keep their tests. |
 | `protectedPaths` | none | Files no patch may touch, in addition to those that are always protected: `.github/`, `.amp.toml`, `.microbox.toml`, lockfiles and dependency manifests. |
 
-The operator's limits hold over these. Paths are glob patterns from the root of the target repository: `*` stands for anything within one name, and `**`, which only stands alone between slashes, for any number of directories; `tests/**` is everything in `tests`. Other special characters, such as `!` or `?`, are refused, and so is a pattern for every file, such as `**` or `**/*`.
+The operator's limits hold over these ([docs/controller.md](controller.md#limits)). Paths are glob patterns from the root of the target repository: `*` stands for anything within one name, and `**`, which only stands alone between slashes, for any number of directories; `tests/**` is everything in `tests`. Other special characters, such as `!` or `?`, are refused, and so is a pattern for every file, such as `**` or `**/*`.
 
 ### At a stage
 
@@ -142,5 +142,5 @@ A run of AMP is a shell command. For `scripted`, AMP's definition without a mode
 
 - one stage, with the proof `none` and `to: end`, without `inputs` and `outputs`;
 - one worker, the foreman, who works on that stage;
-- triggers with the event `pull_request_labeled`;
-- no `x-amp` at the top of `factory.yaml`: limits and paths are not kept yet.
+- triggers with the events `pull_request_labeled` and `issue_labeled`; the patch of a run on an issue is not used yet;
+- of `x-amp` at the top of `factory.yaml` only `limits`, without `reworkRounds`; paths are not kept yet.

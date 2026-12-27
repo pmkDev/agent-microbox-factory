@@ -35,13 +35,32 @@ class Request:
 
 
 @dataclass
-class Pull:
+class Item:
+    """What an issue and a pull request have in common."""
+
     number: int
     title: str
+    labels: list[str] = field(default_factory=list[str], kw_only=True)
+    state: str = field(default="open", kw_only=True)
+    text: str = field(default="The author's own reasoning.", kw_only=True)
+    # GraphQL's nodes for who set a label and when, and the times of the other changes.
+    labelled: list[dict[str, Any]] = field(default_factory=list[dict[str, Any]], kw_only=True)
+    # A new title, or another base of a pull request.
+    changed_at: str | None = field(default=None, kw_only=True)
+    edited_at: str | None = field(default=None, kw_only=True)
+    updated_at: str = field(default="", kw_only=True)
+    comments: list[dict[str, Any]] = field(default_factory=list[dict[str, Any]], kw_only=True)
+
+    def said(self) -> list[str]:
+        """What the App commented."""
+        return [c["body"] for c in self.comments if c["user"]["login"] == BOT]
+
+
+@dataclass
+class Pull(Item):
     head: str
     base: str
-    labels: list[str]
-    state: str = "open"
+    from_fork: bool = False
     reviews: list[dict[str, Any]] = field(default_factory=list[dict[str, Any]])
 
 
@@ -71,6 +90,11 @@ class FakeGitHub:
         self.tokens: dict[str, datetime] = {}
         self.rights: dict[str, dict[str, str]] = {}
         self.pulls: dict[int, Pull] = {}
+        self.issues: dict[int, Item] = {}
+        self.repository_labels: list[dict[str, str]] = [{"name": "Bug"}]
+        # What GitHub answers for the right of an account. Everybody may read a public repository.
+        self.permissions = {"maintainer": "admin", "colleague": "write", "helper": "read"}
+        self._clock = datetime.now(UTC).replace(microsecond=0) - timedelta(minutes=30)
         self.token_lifetime = timedelta(hours=1)
         # A test puts in here what a request gets instead of an answer: a status, or None.
         self.trouble: Callable[[Request], int | None] = lambda _: None
@@ -111,17 +135,70 @@ class FakeGitHub:
     # --- What a test does on GitHub ---------------------------------------------------------
 
     def open_pull(
-        self, files: dict[str, str], *labels: str, title: str = "Raise the price"
+        self,
+        files: dict[str, str],
+        *labels: str,
+        title: str = "Raise the price",
+        from_fork: bool = False,
     ) -> Pull:
-        number = len(self.pulls) + 1
+        """Opened with these labels, which the maintainer set."""
+        number = len(self.pulls) + len(self.issues) + 1
         head = self._commit(f"pull-{number}", files)
-        self.pulls[number] = Pull(number, title, head, self.main, list(labels))
         self._push(head, f"refs/pull/{number}/head")
-        return self.pulls[number]
+        pull = Pull(number, title, head, self.main, from_fork, updated_at=self.now())
+        for name in labels:
+            self.label(pull, name)
+        self.pulls[number] = pull
+        return pull
+
+    def open_issue(self, *labels: str, title: str = "Wrong price", text: str = "It is 1.") -> Item:
+        number = len(self.pulls) + len(self.issues) + 1
+        issue = Item(number, title, text=text, updated_at=self.now())
+        for name in labels:
+            self.label(issue, name)
+        self.issues[number] = issue
+        return issue
 
     def push(self, pull: Pull, files: dict[str, str]) -> None:
-        pull.head = self._commit(f"pull-{pull.number}", files)
-        self._push(pull.head, f"refs/pull/{pull.number}/head")
+        head = self._commit(f"pull-{pull.number}", files)
+        self._push(head, f"refs/pull/{pull.number}/head")
+        pull.head, pull.updated_at = head, self.now()
+
+    def label(self, item: Item, name: str, by: str = "maintainer", kind: str = "User") -> None:
+        now = self.now()
+        event = {
+            "id": f"LE_{item.number}_{len(item.labelled)}",
+            "createdAt": now,
+            "actor": {"__typename": kind, "login": by},
+            "label": {"name": name},
+        }
+        item.labelled.append(event)
+        item.updated_at = now
+        item.labels.append(name)
+
+    def unlabel(self, item: Item, name: str) -> None:
+        item.updated_at = self.now()
+        item.labels.remove(name)
+
+    def comment(self, item: Item, text: str, by: str, kind: str = "User") -> None:
+        item.updated_at = self.now()
+        item.comments.append({"body": text, "user": {"login": by, "type": kind}})
+
+    def edit(self, item: Item, *, title: str | None = None, text: str | None = None) -> None:
+        item.updated_at = self.now()
+        if title is not None:
+            item.title, item.changed_at = title, item.updated_at
+        if text is not None:
+            item.text, item.edited_at = text, item.updated_at
+
+    def retarget(self, pull: Pull, base: str) -> None:
+        pull.updated_at = pull.changed_at = self.now()
+        pull.base = base
+
+    def now(self) -> str:
+        """GitHub's clock. It shows whole seconds, and here it goes on by one for each change."""
+        self._clock += timedelta(seconds=1)
+        return self._clock.strftime("%Y-%m-%dT%H:%M:%SZ")
 
     def reviews(self) -> list[dict[str, Any]]:
         return [review for pull in self.pulls.values() for review in pull.reviews]
@@ -156,13 +233,39 @@ class FakeGitHub:
 
         if self.tokens.get(credential, datetime.min.replace(tzinfo=UTC)) < datetime.now(UTC):
             return 401, {"message": "Bad credentials"}
-        if "pull_requests" not in self.rights[credential]:
+        rights = self.rights[credential]
+        if route == "GET /repos/acme/shop/commits/HEAD" and "contents" in rights:
+            return 200, {"sha": self.main}
+        if match := re.fullmatch(r"GET /repos/acme/shop/collaborators/([\w-]+)/permission", route):
+            if match[1] == "nobody":
+                return 404, {"message": "nobody is not a user"}
+            return 200, {"permission": self.permissions.get(match[1], "read")}
+        if route == "POST /graphql":
+            return self._graphql(json.loads(request.body), rights)
+        if match := re.fullmatch(r"(GET|POST) /repos/acme/shop/issues/(\d+)/comments", route):
+            number = int(match[2])
+            item = self.pulls.get(number) or self.issues[number]
+            if ("pull_requests" if number in self.pulls else "issues") not in rights:
+                return 403, {"message": "Resource not accessible by integration"}
+            if match[1] == "GET":
+                return 200, _page(item.comments, url.query)
+            self.comment(item, json.loads(request.body)["body"], BOT, "Bot")
+            return 201, item.comments[-1]
+        if "issues" in rights:
+            if route == "GET /repos/acme/shop/issues":
+                open_ones = [i for i in [*self.pulls.values(), *self.issues.values()]]
+                shown = [self._issue(i) for i in open_ones if i.state == "open"]
+                return 200, _page(shown, url.query)
+            if route == "GET /repos/acme/shop/labels":
+                return 200, _page(self.repository_labels, url.query)
+            if route == "POST /repos/acme/shop/labels":
+                self.repository_labels.append(json.loads(request.body))
+                return 201, self.repository_labels[-1]
+        if "pull_requests" not in rights:
             return 403, {"message": "Resource not accessible by integration"}
         if route == "GET /repos/acme/shop/pulls":
-            query = parse_qs(url.query)
-            size, page = int(query["per_page"][0]), int(query["page"][0])
-            shown = [pull for pull in self.pulls.values() if pull.state == query["state"][0]]
-            return 200, [self._pull(p) for p in shown[(page - 1) * size : page * size]]
+            shown = [self._pull(pull) for pull in self.pulls.values() if pull.state == "open"]
+            return 200, _page(shown, url.query)
         if match := re.fullmatch(r"(GET|POST) /repos/acme/shop/pulls/(\d+)(/reviews)?", route):
             pull = self.pulls[int(match[2])]
             if match[1] == "GET" and not match[3]:
@@ -170,9 +273,7 @@ class FakeGitHub:
                     return 200, git(self._work, "diff", f"{pull.base}...{pull.head}")
                 return 200, self._pull(pull)
             if match[1] == "GET":
-                size = int(parse_qs(url.query)["per_page"][0])
-                page = int(parse_qs(url.query)["page"][0])
-                return 200, pull.reviews[(page - 1) * size : page * size]
+                return 200, _page(pull.reviews, url.query)
             if match[3]:
                 return self._review(pull, json.loads(request.body))
         return 404, {"message": "Not Found"}
@@ -188,7 +289,11 @@ class FakeGitHub:
 
     def _token(self, wanted: dict[str, Any]) -> tuple[int, Any]:
         assert wanted["repositories"] == ["shop"]
-        assert wanted["permissions"] in ({"contents": "read"}, {"pull_requests": "write"})
+        assert wanted["permissions"] in (
+            {"contents": "read"},
+            {"pull_requests": "write"},
+            {"issues": "write"},
+        )
         # What GitHub's tokens look like since October 2026.
         token = f"ghs_{APP_ID}_eyJkdW1teSI6.eyJkdW1teSI6.dummy-secret-{len(self.tokens):04}"
         self.rights[token] = wanted["permissions"]
@@ -196,13 +301,46 @@ class FakeGitHub:
         expires = self.tokens[token].strftime("%Y-%m-%dT%H:%M:%SZ")
         return 201, {"token": token, "expires_at": expires}
 
+    def _graphql(self, asked: dict[str, Any], rights: dict[str, str]) -> tuple[int, Any]:
+        """The one item that is asked for. It does not check the query's fields: GitHub would."""
+        assert asked["query"].startswith("query")
+        given = asked["variables"]
+        assert (given["owner"], given["name"]) == ("acme", "shop")
+        is_pull = "pullRequest(" in asked["query"]
+        item = (self.pulls if is_pull else self.issues).get(given["number"])
+        if ("pull_requests" if is_pull else "issues") not in rights or item is None:
+            return 200, {"data": None, "errors": [{"message": "Could not resolve"}]}
+        node: dict[str, Any] = {
+            "title": item.title,
+            "body": item.text,
+            "state": item.state.upper(),
+            "updatedAt": item.updated_at,
+            "labels": {"nodes": [{"name": name} for name in item.labels]},
+            "labelled": {"nodes": item.labelled[-100:]},
+            "changed": {"nodes": [{"createdAt": item.changed_at}] if item.changed_at else []},
+        }
+        if isinstance(item, Pull):
+            node |= {
+                "headRefOid": item.head,
+                "baseRefName": item.base,
+                "isCrossRepository": item.from_fork,
+            }
+        else:
+            node["lastEditedAt"] = item.edited_at
+        return 200, {"data": {"repository": {"item": node}}}
+
+    def _issue(self, item: Item) -> dict[str, Any]:
+        """GitHub lists pull requests among the issues, and says so."""
+        mark: dict[str, Any] = {"pull_request": {}} if isinstance(item, Pull) else {}
+        return {"number": item.number, "labels": [{"name": n} for n in item.labels], **mark}
+
     def _pull(self, pull: Pull) -> dict[str, Any]:
         return {
             "number": pull.number,
             "title": pull.title,
-            "body": "The author's own reasoning.",
+            "body": pull.text,
             "head": {"sha": pull.head},
-            "base": {"sha": pull.base},
+            "base": {"sha": pull.base, "ref": pull.base},
             "labels": [{"name": name} for name in pull.labels],
         }
 
@@ -255,7 +393,11 @@ class FakeGitHub:
                 pass
 
             def _serve(self) -> None:
-                body = self.rfile.read(int(self.headers.get("content-length", 0)))
+                length = int(self.headers.get("content-length", 0))
+                body = self.rfile.read(length)
+                if len(body) < length:  # the controller was ended while it was sending
+                    self.close_connection = True
+                    return
                 headers = {name.lower(): value for name, value in self.headers.items()}
                 request = Request(self.command, self.path, headers, body)
                 github.requests.append(request)
@@ -266,7 +408,8 @@ class FakeGitHub:
                     self._send(trouble, where, said)
                 elif self.path.startswith("/api/"):
                     status, answer = github._answer(request)
-                    if status == 200 and self.command == "POST" and github.lose_answer_to_review:
+                    posts_review = self.command == "POST" and self.path.endswith("/reviews")
+                    if posts_review and status == 200 and github.lose_answer_to_review:
                         github.lose_answer_to_review = False
                         self.close_connection = True
                         return
@@ -288,6 +431,12 @@ class FakeGitHub:
                 self.wfile.write(body)
 
         return Handler
+
+
+def _page[T](rows: list[T], query: str) -> list[T]:
+    asked = parse_qs(query)
+    size, page = int(asked["per_page"][0]), int(asked["page"][0])
+    return rows[(page - 1) * size : page * size]
 
 
 def basic(token: str) -> str:

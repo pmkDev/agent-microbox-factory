@@ -21,6 +21,11 @@ def github(tmp_path: Path) -> Iterator[FakeGitHub]:
     for request in fake.requests:
         if request.path.startswith("/api/") and request.method != "GET":
             assert request.method == "POST"
+            if request.path == "/api/graphql":
+                assert json.loads(request.body)["query"].startswith("query")
+                continue
+            if re.fullmatch(r"/api/repos/acme/shop/(issues/\d+/comments|labels)", request.path):
+                continue
             if re.fullmatch(r"/api/repos/acme/shop/pulls/\d+/reviews", request.path):
                 assert json.loads(request.body)["event"] == "COMMENT"
             else:
@@ -44,18 +49,29 @@ def key_file(github: FakeGitHub, tmp_path: Path) -> Path:
 
 
 @pytest.fixture
+def state_dir(tmp_path: Path) -> Path:
+    folder = tmp_path / "state"
+    folder.mkdir()
+    return folder
+
+
+@pytest.fixture
 def start(
-    github: FakeGitHub, amp: FakeAmp, key_file: Path, tmp_path: Path
+    github: FakeGitHub, amp: FakeAmp, key_file: Path, state_dir: Path, tmp_path: Path
 ) -> Callable[..., ControllerProgram]:
     """Starts the controller between the two fakes, with the review example."""
 
     def start(
-        directory: Path = EXAMPLES / "review", *options: str, **environment: str
+        directory: Path | tuple[Path, ...] = EXAMPLES / "review",
+        *options: str,
+        **environment: str,
     ) -> ControllerProgram:
-        command = [sys.executable, "-m", "factory.cli", "run", str(directory)]
+        directories = directory if isinstance(directory, tuple) else (directory,)
+        command = [sys.executable, "-m", "factory.cli", "run", *map(str, directories)]
         command += ["--app-id", APP_ID, "--key-file", str(key_file), "--poll-seconds", "0.1"]
         command += ["--github-api-url", f"{github.url}/api", "--github-url", github.url]
         command += ["--amp-url", amp.url, *options]
+        command += ["--state-dir", str(state_dir)]
         scratch = tmp_path / "scratch"
         scratch.mkdir(exist_ok=True)
         environment = {"TMPDIR": str(scratch), **environment}
