@@ -5,7 +5,9 @@ What the page looks like in a browser, and that its container has no network, is
 """
 
 import http.client
+import os
 import re
+import signal
 import socket
 import subprocess
 import sys
@@ -190,3 +192,37 @@ def test_browsers_that_say_nothing_keep_nobody_out(port: int) -> None:
     assert ask(port, "/")[0] == 200
     for one in silent:
         one.close()
+
+
+# Python drops an exception that is raised in a destructor. Here the signal arrives in one, on the
+# main thread, just before the program starts to answer.
+SIGNAL_IN_A_DESTRUCTOR = """
+import signal, socket
+listen = socket.socket.listen
+class Dropped:
+    def __del__(self):
+        signal.raise_signal(signal.{name})
+def signal_and_listen(self, *backlog):
+    Dropped()
+    listen(self, *backlog)
+socket.socket.listen = signal_and_listen
+"""
+
+
+@pytest.mark.parametrize("by", [signal.SIGTERM, signal.SIGINT])
+@pytest.mark.parametrize("program", ["page", "door"])
+def test_a_signal_ends_both_programs_wherever_it_arrives(
+    program: str, by: signal.Signals, tmp_path: Path
+) -> None:
+    (tmp_path / "sitecustomize.py").write_text(SIGNAL_IN_A_DESTRUCTOR.format(name=by.name))
+    options = {"page": ["--interface", str(tmp_path / "controller.sock")], "door": ["--port", "0"]}
+    command = [program, "--socket", str(tmp_path / "page.sock"), *options[program]]
+    running = subprocess.Popen(
+        [sys.executable, "-m", "factory_page", *command],
+        env={**os.environ, "PYTHONPATH": str(tmp_path)},
+    )
+    try:
+        assert running.wait(timeout=10) == 0
+    finally:
+        running.kill()
+        running.wait()
