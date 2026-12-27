@@ -194,27 +194,39 @@ def test_browsers_that_say_nothing_keep_nobody_out(port: int) -> None:
         one.close()
 
 
-# Python drops an exception that is raised in a destructor. Here the signal arrives in one, on the
-# main thread, just before the program starts to answer.
-SIGNAL_IN_A_DESTRUCTOR = """
-import signal, socket
+# Runs in the program, on its main thread, just before it starts to answer.
+ARRIVES = """
+import ctypes, os, signal, socket, threading
 listen = socket.socket.listen
+def end():
+    os.kill(os.getpid(), signal.{name})
 class Dropped:
     def __del__(self):
-        signal.raise_signal(signal.{name})
-def signal_and_listen(self, *backlog):
+        end()
+def in_a_destructor():
     Dropped()
+def while_the_main_thread_sleeps_on():
+    threading.Timer(0.2, end).start()
+    lock, take = ctypes.create_string_buffer(64), ctypes.CDLL(None).pthread_mutex_lock
+    take(lock)
+    take(lock)
+def signal_and_listen(self, *backlog):
+    {moment}()
     listen(self, *backlog)
 socket.socket.listen = signal_and_listen
 """
 
 
+# Python drops an exception that is raised in a destructor. And it runs a signal's handler on the
+# main thread only, which sleeps on when the signal arrives just before it begins to wait. The lock
+# stands for that: a signal does not wake who waits for it.
+@pytest.mark.parametrize("moment", ["in_a_destructor", "while_the_main_thread_sleeps_on"])
 @pytest.mark.parametrize("by", [signal.SIGTERM, signal.SIGINT])
 @pytest.mark.parametrize("program", ["page", "door"])
 def test_a_signal_ends_both_programs_wherever_it_arrives(
-    program: str, by: signal.Signals, tmp_path: Path
+    program: str, by: signal.Signals, moment: str, tmp_path: Path
 ) -> None:
-    (tmp_path / "sitecustomize.py").write_text(SIGNAL_IN_A_DESTRUCTOR.format(name=by.name))
+    (tmp_path / "sitecustomize.py").write_text(ARRIVES.format(name=by.name, moment=moment))
     options = {"page": ["--interface", str(tmp_path / "controller.sock")], "door": ["--port", "0"]}
     command = [program, "--socket", str(tmp_path / "page.sock"), *options[program]]
     running = subprocess.Popen(
