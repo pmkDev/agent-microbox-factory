@@ -6,6 +6,8 @@ through.
 """
 
 import signal
+from collections.abc import Generator
+from contextlib import contextmanager
 from types import FrameType
 
 _SIGNALS = (signal.SIGTERM, signal.SIGINT, signal.SIGALRM)
@@ -13,19 +15,24 @@ _SIGNALS = (signal.SIGTERM, signal.SIGINT, signal.SIGALRM)
 _AGAIN_SECONDS = 1.0
 
 
-def interrupt_on_signals() -> None:
-    for number in _SIGNALS:
-        signal.signal(number, _interrupt)
+@contextmanager
+def interrupted_by_signals() -> Generator[None]:
+    """What the `with` block does. Once it is interrupted, further signals are ignored."""
+    before = {number: signal.signal(number, _interrupt) for number in _SIGNALS}
+    try:
+        yield
+    except KeyboardInterrupt:
+        for number in _SIGNALS:
+            signal.signal(number, signal.SIG_IGN)
+        raise
+    stop_raising_again()
+    for number, handler in before.items():
+        signal.signal(number, handler or signal.SIG_DFL)
 
 
-def has_come_through() -> None:
-    """Does not raise it again. A new signal does."""
+def stop_raising_again() -> None:
+    """For what must not be cut off once the exception is there. A new signal still raises."""
     signal.setitimer(signal.ITIMER_REAL, 0)
-
-
-def ignore_signals() -> None:
-    for number in _SIGNALS:
-        signal.signal(number, signal.SIG_IGN)
 
 
 def _interrupt(_number: int, _frame: FrameType | None) -> None:

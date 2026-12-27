@@ -19,7 +19,7 @@ from factory.documents import DocumentError, read_text, read_yaml
 from factory.findings import Finding, read_findings
 from factory.github import LinkedIssue, Subject
 from factory.handover import bundle_commit, git
-from factory.interrupt import has_come_through
+from factory.interrupt import stop_raising_again
 from factory.judge import wrong_model
 from factory.plan import RULES_FILES, Plan, Work
 from factory.problem import Problem, RefusedError
@@ -234,7 +234,7 @@ class Trial:
             run = self._await(run_id)
             ended = True
         except KeyboardInterrupt:
-            has_come_through()  # or it would cut off the stop
+            stop_raising_again()  # or it would cut off the stop
             raise
         finally:
             if not ended:

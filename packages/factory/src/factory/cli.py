@@ -12,7 +12,7 @@ from factory.controller import Controller, stop_runs
 from factory.directory import Factory, load_factory
 from factory.github import GitHub, KeyFileError
 from factory.interface import Interface
-from factory.interrupt import ignore_signals, interrupt_on_signals
+from factory.interrupt import interrupted_by_signals
 from factory.labels import create_missing_labels
 from factory.limits import Allowed, Limits
 from factory.monitoring import Links, Monitoring
@@ -271,10 +271,9 @@ def _run(options: argparse.Namespace) -> int:
         interface.serve(options.interface)
         _say(f"the page can read at {options.interface}")
     try:
-        interrupt_on_signals()
-        controller.work(options.poll_seconds)
+        with interrupted_by_signals():
+            controller.work(options.poll_seconds)
     except KeyboardInterrupt:
-        ignore_signals()
         _say("stopped")
     return 0
 
@@ -314,14 +313,13 @@ def _trial(options: argparse.Namespace) -> int:
     trial.check_model()
     verdicts: list[Verdict] = []
     try:
-        interrupt_on_signals()
-        for case in cases:
-            verdict = trial.review(case, _say)
-            verdicts.append(verdict)
-            for line in verdict.lines():
-                print(_one_line(line), flush=True)
+        with interrupted_by_signals():
+            for case in cases:
+                verdict = trial.review(case, _say)
+                verdicts.append(verdict)
+                for line in verdict.lines():
+                    print(_one_line(line), flush=True)
     except KeyboardInterrupt:
-        ignore_signals()
         _say("stopped")
     print()
     for line in summary(verdicts):
