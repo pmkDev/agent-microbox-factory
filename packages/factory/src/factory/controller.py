@@ -17,11 +17,12 @@ from typing import NoReturn
 from factory.amp import KILLED, Amp, Run, UnansweredStartError
 from factory.answer import NoAnswerError
 from factory.findings import as_text, holds_credential, read_findings, shown
-from factory.github import GitHub, Listed, Subject, TooLargeError
+from factory.github import GitHub, LinkedIssue, Listed, Subject, TooLargeError
 from factory.handover import bundle_commit
+from factory.judge import wrong_model
 from factory.labels import IN_PROGRESS, RELEASED, STATES
 from factory.limits import Allowed
-from factory.plan import SCRIPTED, Plan, Trigger
+from factory.plan import RULES_FILES, SCRIPTED, Plan, Trigger
 from factory.proof import (
     BASELINE_TASK,
     Outcome,
@@ -31,7 +32,7 @@ from factory.proof import (
     judge_reproduction,
 )
 from factory.record import Outputs, Records
-from factory.release import NoRelease, release_of
+from factory.release import NoRelease, release_of, release_of_draft
 from factory.service import AnswerTooLargeError, RefusedRequestError, ServiceError
 from factory.state import BASELINE, Assignment, Attempt, Baseline, State, WorkItem, now, today
 
@@ -178,18 +179,26 @@ class Controller:
 
     def _consider(self, plan: Plan, trigger: Trigger, listed: Listed) -> _Candidate | None:
         subject = self._github.subject(listed)
-        known = dict(self._state.released_commits)
-        release = release_of(
-            subject,
-            trigger.labels,
-            lambda login: self._may_write(listed, login),
-            self._state.released_commits,
-        )
-        if self._state.released_commits != known:
-            self._state.save()
+        if trigger.labels:
+            known = dict(self._state.released_commits)
+            release = release_of(
+                subject,
+                trigger.labels,
+                lambda login: self._may_write(listed, login),
+                self._state.released_commits,
+            )
+            if self._state.released_commits != known:
+                self._state.save()
+        else:
+            release = release_of_draft(subject)
+            if self._is_reviewed(plan.name, listed, subject.commit):
+                return None  # somebody asked for it with a label, which is gone
         if release is None:
             return None
         if isinstance(release, NoRelease):
+            draft = plan.draft_trigger_for(listed)
+            if draft is not None:  # which needs no label, so a wrong one takes nothing away
+                return self._consider(plan, draft, listed)
             if self._is_begun(plan.name, listed, release.id, subject.commit):
                 return None
             text = f"{release.reason} {_RELEASE_AGAIN}"
@@ -224,6 +233,15 @@ class Controller:
             (item.factory, item.repository, item.number, item.release)
             == (factory, listed.repository, listed.number, release)
             and (item.kind == "issue" or item.commit == commit)
+            and (item.done or item.in_work)
+            for item in self._state.items.values()
+        )
+
+    def _is_reviewed(self, factory: str, listed: Listed, commit: str) -> bool:
+        """Whether this commit has a review of this factory, or one in work, by any release."""
+        return any(
+            (item.factory, item.kind, item.repository, item.number, item.commit)
+            == (factory, listed.kind, listed.repository, listed.number, commit)
             and (item.done or item.in_work)
             for item in self._state.items.values()
         )
@@ -302,8 +320,12 @@ class Controller:
         if task is None:
             return  # it has another commit or base; the next look finds that
         if not task:
-            what = "patch" if item.kind == "pull" else "issue"
-            self._without_run(item, f"the {what} is too large for one task")
+            what = (
+                "the patch, with its issues and the repository's rules, is"
+                if item.kind == "pull"
+                else "the issue is"
+            )
+            self._without_run(item, f"{what} too large for one task")
             return
         if item.kind == "pull":
             self._start(item, plan.stage, plan.worker, plan.agent, task)
@@ -365,13 +387,45 @@ class Controller:
         prompt = candidate.trigger.prompt
         if item.kind == "pull":
             patch = self._github.patch(subject)
-            return None if patch is None else plan.review_task(subject, prompt, patch) or ""
+            if patch is None:
+                return None
+            issues = self._issues(candidate)
+            if issues is None:
+                return None
+            rules = self._rules(subject)
+            return plan.review_task(subject, prompt, patch, issues, rules) or ""
         comments = [
             comment.text
             for comment in self._github.comments(item.kind, item.repository, item.number)
             if comment.by is not None and self._may_write(candidate.listed, comment.by)
         ]
         return plan.issue_task(subject, item.commit, prompt, comments) or ""
+
+    def _issues(self, candidate: _Candidate) -> list[LinkedIssue] | None:
+        """What the pull request solves, as it was released: whoever may not write to the
+        repository cannot change it afterwards."""
+        issues = self._github.linked_issues(candidate.subject)
+        if issues is None:
+            return None
+        gone = "Left out: somebody without write access opened or changed it after the release."
+
+        def is_changed(issue: LinkedIssue) -> bool:
+            return any(
+                at >= candidate.item.released_at
+                and (by is None or not self._may_write(candidate.listed, by))
+                for at, by in issue.changes
+            )
+
+        return [LinkedIssue(i.number, "", gone) if is_changed(i) else i for i in issues]
+
+    def _rules(self, pull: Subject) -> str:
+        """The rules of the repository from the branch that the pull request goes to. Its author
+        may have changed them in the pull request."""
+        for name in RULES_FILES:
+            text = self._github.file(pull.repository, name, pull.base)
+            if text is not None:
+                return text
+        return ""
 
     def _go_on(self, item: WorkItem, assignment: Assignment) -> None:
         """The next run for an issue in work: the checks alone, then the assignment itself."""
@@ -621,14 +675,9 @@ class Controller:
         """Which model answered, for people; or why nothing that it left in this run is used."""
         if run.status != "succeeded":
             return _nothing(item, f"The run ended as `{_word(run.status)}`.", run.error)
-        named = item.model
         models, upstream = outputs.models, outputs.model_upstream
-        if upstream == "mock" and not self._allowed.mock_model:
-            return _nothing(item, "The mock model answered.", "AMP was switched to it meanwhile")
-        others = [model for model in models or [] if not _is(model, named)]
-        if others:
-            reason = f"{', '.join(others)} answered instead of {named}"
-            return _nothing(item, "Another model answered than the factory names.", reason)
+        if wrong := wrong_model(models, upstream, item.model, mock_model=self._allowed.mock_model):
+            return _nothing(item, *wrong)
         if models is None:
             answered = "AMP does not know which model answered."
         else:
@@ -724,11 +773,6 @@ def stop_runs(state: State, amp: Amp, say: Callable[[str], None]) -> bool:
 def _mark(key: str) -> str:
     """The first line of what the factory says about this. GitHub does not show it."""
     return f"<!-- agent-microbox-factory {hashlib.sha256(key.encode()).hexdigest()} -->"
-
-
-def _is(answered: str, named: str) -> bool:
-    """An answer may carry the model's name with the date of its release."""
-    return re.fullmatch(rf"{re.escape(named)}(-\d{{8}})?", answered) is not None
 
 
 def _word(text: str) -> str:

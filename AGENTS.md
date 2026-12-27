@@ -48,6 +48,7 @@ uv run --locked pyright                       # types (strict)
 uv run --locked pytest                        # tests
 uv run --locked python scripts/ofs_schemas.py check   # the copied schemas are the pinned commit's (needs github.com)
 uv run --locked factory check <directory>     # is this a factory that can be used?
+uv run --locked factory trial factories/review trials/review   # which planted bugs does it find? Needs AMP; costs money with a real model
 
 # T2: files named t2_*.py, which pytest runs only when they are named
 docker build --file packages/factory/Dockerfile --tag factory .
@@ -55,7 +56,7 @@ FACTORY_IMAGE=factory uv run --locked pytest packages/factory/tests/t2_container
 FACTORY_IMAGE=factory uv run --locked pytest packages/factory/tests/t2_amp.py         # needs AMP too, with the mock model
 ```
 
-CI runs all but `factory check` on every pull request and on every push to `main`: `.github/workflows/ci.yml` what needs nothing, `.github/workflows/t2.yml` the T2 tests, with an AMP in full mode that it installs on a runner with KVM.
+CI runs all but `factory check` and `factory trial` on every pull request and on every push to `main`: `.github/workflows/ci.yml` what needs nothing, `.github/workflows/t2.yml` the T2 tests, with an AMP in full mode that it installs on a runner with KVM.
 
 ## Pins
 

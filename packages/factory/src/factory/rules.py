@@ -170,6 +170,9 @@ def _automations(parts: Parts) -> Iterator[Problem]:
             if trigger["event"].endswith("_labeled") and "labels" not in only:
                 reason = "is missing: without it any label would start work"
                 yield Problem(file, f"{place}.labels", reason)
+            if trigger["event"] == "pull_request_opened" and "labels" in only:
+                reason = "is not looked at: this starts work on the factory's own drafts only"
+                yield Problem(file, f"{place}.labels", reason)
 
 
 def _skills(parts: Parts) -> Iterator[Problem]:

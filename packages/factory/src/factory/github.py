@@ -18,8 +18,13 @@ from factory.service import AnswerTooLargeError, RefusedRequestError, Service, S
 _PAGE = 100
 _RENEW_BEFORE_SECONDS = 300
 # The least that each use needs, whatever more the App was installed with.
-_FETCH = "contents", "read"
-_RIGHTS = {"pull": ("pull_requests", "write"), "issue": ("issues", "write")}
+type _Right = tuple[tuple[str, str], ...]
+_FETCH: _Right = (("contents", "read"),)
+_RIGHTS: dict[str, _Right] = {
+    "pull": (("pull_requests", "write"),),
+    "issue": (("issues", "write"),),
+}
+_LINKED: _Right = (("issues", "read"), ("pull_requests", "read"))
 _LISTS = {"pull": "pulls", "issue": "issues"}
 
 _QUERY = """query($owner: String!, $name: String!, $number: Int!) {
@@ -43,7 +48,8 @@ _QUERIES = {
     "pull": _QUERY
     % {
         "item": "pullRequest",
-        "fields": "headRefOid baseRefName isCrossRepository",
+        "fields": "id createdAt lastEditedAt headRefOid headRefName baseRefName "
+        "isCrossRepository isDraft author { __typename login }",
         "changes": "RENAMED_TITLE_EVENT, BASE_REF_CHANGED_EVENT",
         "when_changed": "... on RenamedTitleEvent { createdAt } "
         "... on BaseRefChangedEvent { createdAt }",
@@ -56,6 +62,29 @@ _QUERIES = {
         "when_changed": "... on RenamedTitleEvent { createdAt }",
     },
 }
+
+_LINKED_ISSUES = """query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) {
+    item: pullRequest(number: $number) {
+      body
+      closingIssuesReferences(first: 5) {
+        nodes {
+          number title body createdAt author { __typename login }
+          lastEditedAt editor { __typename login }
+          repository { nameWithOwner }
+          renamed: timelineItems(last: 1, itemTypes: [RENAMED_TITLE_EVENT]) {
+            nodes { ... on RenamedTitleEvent { createdAt actor { __typename login } } }
+          }
+        }
+      }
+    }
+  }
+}"""
+# The branches that the factory opens its pull requests from.
+OWN_BRANCHES = "factory/"
+# What GraphQL calls an error about something that the token has no right to.
+_HIDDEN = ("FORBIDDEN", "NOT_FOUND")
+_RENOVATE = "renovate[bot]"
 
 
 class KeyFileError(Exception):
@@ -75,6 +104,9 @@ class Listed:
     repository: str
     number: int
     labels: frozenset[str]
+    # A draft of this App (`_is_own_draft`).
+    is_own_draft: bool = False
+    by_renovate: bool = False
 
     def __str__(self) -> str:
         return f"{self.repository}#{self.number}"
@@ -92,6 +124,14 @@ class Labelled:
 
 
 @dataclass(frozen=True)
+class OwnDraft:
+    id: str
+    # The App's account, such as `example-factory[bot]`.
+    by: str
+    at: str
+
+
+@dataclass(frozen=True)
 class Subject:
     """An issue or a pull request as it was at one moment. Times are GitHub's, in whole seconds."""
 
@@ -104,13 +144,28 @@ class Subject:
     # The last 100, in their order.
     labelled: tuple[Labelled, ...]
     updated_at: str
-    # When the text or title of an issue, or the title or base of a pull request, last changed.
+    state: str = "OPEN"
+    # When its text, its title or the base of a pull request last changed.
     edited_at: str | None = None
     # A pull request's newest commit, the branch it goes to, and whether it comes from another
     # repository.
     commit: str = ""
     base: str = ""
     from_fork: bool = False
+    # Set for a draft of this App (`_is_own_draft`).
+    own_draft: OwnDraft | None = None
+
+
+@dataclass(frozen=True)
+class LinkedIssue:
+    """What a pull request says it solves."""
+
+    number: int
+    title: str
+    text: str
+    # When it was opened, and its text and title last changed. Each with the person who did it, or
+    # None for an app.
+    changes: tuple[tuple[str, str | None], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -162,7 +217,7 @@ class GitHub:
         self._app_id = app_id
         self._key = key
         self._name: str | None = None
-        self._tokens: dict[tuple[str, tuple[str, str]], tuple[str, float]] = {}
+        self._tokens: dict[tuple[str, _Right], tuple[str, float]] = {}
         try:
             self._proof_of_identity()
         except (ValueError, TypeError, jwt.PyJWTError):
@@ -171,12 +226,15 @@ class GitHub:
 
     def open_items(self, kind: str, repository: str) -> list[Listed]:
         path = f"/repos/{repository}/{_LISTS[kind]}?state=open&"
+        own = self._account()
         return [
             Listed(
                 kind=kind,
                 repository=repository,
                 number=item["number"],
                 labels=frozenset(label["name"].lower() for label in item["labels"]),
+                is_own_draft=kind == "pull" and _is_own_draft_in_list(item, own),
+                by_renovate=kind == "pull" and _app(item["user"], "type") == _RENOVATE,
             )
             for item in self._pages(repository, path, _RIGHTS[kind])
             # GitHub lists the pull requests among the issues as well.
@@ -190,12 +248,18 @@ class GitHub:
             "variables": {"owner": owner, "name": name, "number": item.number},
         }
         headers = _headers(self._token(item.repository, _RIGHTS[item.kind]))
-        answer = self._graphql.ask_json("POST", "/graphql", body=body, headers=headers)
-        if answer.get("errors"):
-            raise ServiceError(f"GitHub answered: {answer['errors'][0].get('message')}")
-        node = answer["data"]["repository"]["item"]
+        node = self._query(body, headers)["repository"]["item"]
         changed = [event["createdAt"] for event in node["changed"]["nodes"]]
         edited = [node["lastEditedAt"]] if node.get("lastEditedAt") else []
+        own, own_draft = self._account(), None
+        if item.kind == "pull" and _is_own_draft(
+            is_draft=node["isDraft"],
+            from_fork=node["isCrossRepository"],
+            branch=node["headRefName"],
+            # GraphQL leaves out the ending that REST has.
+            by_app=_app(node["author"], "__typename") == own.removesuffix("[bot]"),
+        ):
+            own_draft = OwnDraft(node["id"], own, node["createdAt"])
         return Subject(
             kind=item.kind,
             repository=item.repository,
@@ -218,11 +282,50 @@ class GitHub:
                 for event in node["labelled"]["nodes"]
             ),
             updated_at=node["updatedAt"],
+            state=node["state"],
             edited_at=max(edited + changed, default=None),
             commit=node.get("headRefOid", ""),
             base=node.get("baseRefName", ""),
             from_fork=node.get("isCrossRepository", False),
+            own_draft=own_draft,
         )
+
+    def linked_issues(self, pull: Subject) -> list[LinkedIssue] | None:
+        """The issues of the same repository that the pull request closes when it is merged. None
+        when its text, which names them, is another one by now."""
+        owner, name = pull.repository.split("/")
+        body = {
+            "query": _LINKED_ISSUES,
+            "variables": {"owner": owner, "name": name, "number": pull.number},
+        }
+        headers = _headers(self._token(pull.repository, _LINKED))
+        try:
+            node = self._query(body, headers, partly=True)["repository"]["item"]
+            text = node["body"]
+            issues = [
+                LinkedIssue(issue["number"], issue["title"], issue["body"], _changes(issue))
+                for issue in node["closingIssuesReferences"]["nodes"]
+                # GitHub leaves an issue empty that the token has no right to.
+                if issue and issue["repository"]["nameWithOwner"].lower() == pull.repository.lower()
+            ]
+        except (KeyError, TypeError) as error:  # one of them is missing or null
+            raise ServiceError(
+                "GitHub does not say which issues the pull request closes"
+            ) from error
+        return issues if text == pull.text else None
+
+    def file(self, repository: str, name: str, branch: str) -> str | None:
+        """This file on this branch, or None when there is none."""
+        path = f"/repos/{repository}/contents/{name}?ref={quote(branch, safe='')}"
+        accept = {"Accept": "application/vnd.github.raw+json"}
+        try:
+            return self._ask(repository, "GET", path, _FETCH, headers=accept).decode(
+                errors="replace"
+            )
+        except RefusedRequestError as error:
+            if error.status == 404:
+                return None
+            raise
 
     def may_write(self, item: Listed, login: str) -> bool:
         """Whether this account has the right to write to the repository of this item."""
@@ -323,6 +426,24 @@ class GitHub:
         label = {"name": name, "color": color, "description": description}
         self._ask(repository, "POST", f"/repos/{repository}/labels", _RIGHTS["issue"], body=label)
 
+    def _query(
+        self, body: dict[str, Any], headers: Mapping[str, str], *, partly: bool = False
+    ) -> Any:
+        """The data. With `partly`, also when GitHub hides a linked issue from this App."""
+        answer = self._graphql.ask_json("POST", "/graphql", body=body, headers=headers)
+        errors: list[dict[str, Any]] = answer.get("errors") or []
+        for error in errors:
+            if not (partly and _is_hidden_issue(error)):
+                raise ServiceError(f"GitHub answered: {error.get('message')}")
+        return answer["data"]
+
+    def _account(self) -> str:
+        """The login of this App's account, as REST has it."""
+        if self._name is None:
+            app = self._service.ask_json("GET", "/app", headers=self._as_app())
+            self._name = f"{app['slug']}[bot]"
+        return self._name
+
     def labels_of(self, repository: str, number: int) -> set[str]:
         """The labels of this issue, in lower case."""
         path = f"/repos/{repository}/issues/{number}/labels?"
@@ -344,17 +465,14 @@ class GitHub:
         return self._is_by_app(said) and (said["body"] or "").startswith(mark)
 
     def _is_by_app(self, said: dict[str, Any]) -> bool:
-        if self._name is None:
-            app = self._service.ask_json("GET", "/app", headers=self._as_app())
-            self._name = f"{app['slug']}[bot]"
-        return said["user"] is not None and said["user"]["login"] == self._name
+        return said["user"] is not None and said["user"]["login"] == self._account()
 
     def fetch_token(self, repository: str) -> str:
         """A token that can read the files of this repository and nothing else."""
         return self._token(repository, _FETCH)
 
-    def _token(self, repository: str, right: tuple[str, str]) -> str:
-        """A token with one right in one repository, valid for five minutes at least."""
+    def _token(self, repository: str, right: _Right) -> str:
+        """A token with these rights in one repository, valid for five minutes at least."""
         token, expires = self._tokens.get((repository, right), ("", 0.0))
         if expires - time.time() > _RENEW_BEFORE_SECONDS:
             return token
@@ -364,16 +482,14 @@ class GitHub:
         answer = self._service.ask_json(
             "POST",
             f"/app/installations/{installation['id']}/access_tokens",
-            body={"repositories": [repository.split("/")[1]], "permissions": dict([right])},
+            body={"repositories": [repository.split("/")[1]], "permissions": dict(right)},
             headers=self._as_app(),
         )
         expires = datetime.fromisoformat(answer["expires_at"]).timestamp()
         self._tokens[repository, right] = (answer["token"], expires)
         return answer["token"]
 
-    def _pages(
-        self, repository: str, path: str, right: tuple[str, str]
-    ) -> Iterator[dict[str, Any]]:
+    def _pages(self, repository: str, path: str, right: _Right) -> Iterator[dict[str, Any]]:
         number = 1
         while True:
             page = self._ask_json(repository, "GET", f"{path}per_page={_PAGE}&page={number}", right)
@@ -382,7 +498,7 @@ class GitHub:
                 return
             number += 1
 
-    def _ask_json(self, repository: str, method: str, path: str, right: tuple[str, str]) -> Any:
+    def _ask_json(self, repository: str, method: str, path: str, right: _Right) -> Any:
         headers = _headers(self._token(repository, right))
         return self._service.ask_json(method, path, headers=headers)
 
@@ -391,7 +507,7 @@ class GitHub:
         repository: str,
         method: str,
         path: str,
-        right: tuple[str, str],
+        right: _Right,
         *,
         body: Any = None,
         headers: Mapping[str, str] | None = None,
@@ -419,6 +535,45 @@ def _headers(token: str) -> dict[str, str]:
 
 def _person(account: dict[str, Any] | None, kind: str) -> str | None:
     return account["login"] if account and account[kind] == "User" else None
+
+
+def _app(account: dict[str, Any] | None, kind: str) -> str | None:
+    return account["login"] if account and account[kind] == "Bot" else None
+
+
+def _is_hidden_issue(error: dict[str, Any]) -> bool:
+    """A whole linked issue is hidden. A hidden part of one could be that a stranger edited it."""
+    path: list[str | int] = error.get("path") or []
+    return error.get("type") in _HIDDEN and path[-3:-1] == ["closingIssuesReferences", "nodes"]
+
+
+def _is_own_draft(*, is_draft: bool, from_fork: bool, branch: str, by_app: bool) -> bool:
+    """A draft that this App opened from a branch of its own in the repository itself.
+
+    Nobody else can open one: GitHub names the author, and tells an app from a person.
+    """
+    return is_draft and by_app and not from_fork and branch.startswith(OWN_BRANCHES)
+
+
+def _is_own_draft_in_list(pull: dict[str, Any], own: str) -> bool:
+    head, base = pull["head"], pull["base"]
+    return _is_own_draft(
+        is_draft=pull["draft"],
+        # Without a repository, the one it came from is gone.
+        from_fork=head["repo"] is None or head["repo"]["full_name"] != base["repo"]["full_name"],
+        branch=head["ref"],
+        by_app=_app(pull["user"], "type") == own,
+    )
+
+
+def _changes(issue: dict[str, Any]) -> tuple[tuple[str, str | None], ...]:
+    changes = [
+        (e["createdAt"], _person(e["actor"], "__typename")) for e in issue["renamed"]["nodes"]
+    ]
+    changes.append((issue["createdAt"], _person(issue["author"], "__typename")))
+    if issue["lastEditedAt"]:
+        changes.append((issue["lastEditedAt"], _person(issue["editor"], "__typename")))
+    return tuple(changes)
 
 
 def _account(account: dict[str, Any] | None) -> Account:

@@ -21,6 +21,7 @@ from factory.record import Records, export
 from factory.rules import FACTORY_FILE
 from factory.service import ServiceError
 from factory.state import State, StateError, StopMark
+from factory.trial import Trial, TrialError, Verdict, read_cases, summary
 
 # In the state directory.
 _RECORDS = "records"
@@ -84,6 +85,23 @@ def main(arguments: list[str] | None = None) -> int:
     _with_github(labels)
     labels.set_defaults(do=_labels)
 
+    trial = commands.add_parser(
+        "trial",
+        help="have a review factory review pull requests with planted bugs, and say what it found",
+        description="Starts one run in AMP for each case, one after the other. With a real model "
+        "each costs money. Exits with 0 when every case has a result, whatever was found.",
+        formatter_class=formatter,
+    )
+    trial.add_argument("directory", type=Path, help="the factory directory")
+    trial.add_argument("cases", type=Path, help="the trial set, such as trials/review")
+    trial.add_argument("--case", action="append", default=[], help="only this one; repeatable")
+    _with_amp(trial)
+    trial.add_argument(
+        "--poll-seconds", type=_seconds, default=5.0, help="the time between two looks at a run"
+    )
+    _with_mock_model(trial)
+    trial.set_defaults(do=_trial)
+
     options = parser.parse_args(arguments)
     try:
         return options.do(options)
@@ -91,7 +109,7 @@ def main(arguments: list[str] | None = None) -> int:
         print(_one_line(f"{refused.directory}: refused"), file=sys.stderr)
         for problem in refused.problems:
             print(f"  {_one_line(str(problem))}", file=sys.stderr)
-    except (StateError, KeyFileError, ServiceError) as error:
+    except (StateError, KeyFileError, ServiceError, TrialError) as error:
         _say(str(error))
     return 1
 
@@ -152,7 +170,11 @@ def _describe_run(run: argparse.ArgumentParser) -> None:
         ("--max-amp-runs", Allowed.amp_runs, "runs in AMP at once, over all factories"),
     ):
         run.add_argument(option, type=_count, default=default, help=what)
-    run.add_argument(
+    _with_mock_model(run)
+
+
+def _with_mock_model(command: argparse.ArgumentParser) -> None:
+    command.add_argument(
         "--allow-mock-model", action="store_true", help="work also while AMP has the mock model"
     )
 
@@ -265,6 +287,29 @@ def _labels(options: argparse.Namespace) -> int:
     github = _github(options)
     _each(options.directory, lambda directory: create_missing_labels(directory, github, _say))
     return 0
+
+
+def _trial(options: argparse.Namespace) -> int:
+    (plan,) = _each([options.directory], load_plan)
+    (cases,) = _each([options.cases], lambda folder: read_cases(folder, options.case))
+    amp = Amp(options.amp_url)
+    trial = Trial(plan, amp, mock_model=options.allow_mock_model, poll_seconds=options.poll_seconds)
+    trial.check_model()
+    signal.signal(signal.SIGTERM, signal.default_int_handler)
+    verdicts: list[Verdict] = []
+    try:
+        for case in cases:
+            verdict = trial.review(case, _say)
+            verdicts.append(verdict)
+            for line in verdict.lines():
+                print(_one_line(line), flush=True)
+    except KeyboardInterrupt:
+        _say("stopped")
+    print()
+    for line in summary(verdicts):
+        print(line)
+    is_complete = len(verdicts) == len(cases) and not any(v.failure for v in verdicts)
+    return 0 if is_complete else 1
 
 
 def _each[T](directories: list[Path], use: Callable[[Path], T]) -> list[T]:

@@ -23,7 +23,9 @@ class Bundle:
     commit: str
 
 
-def bundle_commit(url: str, token: str, commit: str, folder: Path, *, configs: bool) -> Bundle:
+def bundle_commit(
+    url: str, token: str | None, commit: str, folder: Path, *, configs: bool
+) -> Bundle:
     """The commit without its history, in a file in `folder`.
 
     Without `configs`, a commit that has files that configure a run in AMP is replaced by one with
@@ -33,28 +35,28 @@ def bundle_commit(url: str, token: str, commit: str, folder: Path, *, configs: b
     that neither the arguments nor the bundle hold it.
     """
     bundle = folder / "start.bundle"
-    _git(folder, "init", "--quiet", "--bare", "repository")
+    git(folder, "init", "--quiet", "--bare", "repository")
     repository = folder / "repository"
-    _git(repository, "fetch", "--quiet", "--no-tags", "--depth=1", url, commit, token=token)
+    git(repository, "fetch", "--quiet", "--no-tags", "--depth=1", url, commit, token=token)
     if not configs:
         commit = _without_configs(repository, commit)
-    _git(repository, "update-ref", _REF, commit)
-    _git(repository, "bundle", "create", "--quiet", str(bundle), _REF)
+    git(repository, "update-ref", _REF, commit)
+    git(repository, "bundle", "create", "--quiet", str(bundle), _REF)
     return Bundle(bundle, commit)
 
 
 def _without_configs(repository: Path, commit: str) -> str:
     # Each entry ends with a tab, its name and a zero byte.
-    entries = _git(repository, "ls-tree", "-z", commit).split(b"\0")
+    entries = git(repository, "ls-tree", "-z", commit).split(b"\0")
     kept = [entry for entry in entries if entry.partition(b"\t")[2] not in _CONFIGS]
     if kept == entries:
         return commit
-    tree = _git(repository, "mktree", "-z", stdin=b"\0".join(kept)).decode().strip()
+    tree = git(repository, "mktree", "-z", stdin=b"\0".join(kept)).decode().strip()
     message = f"The files of {commit} without what configures a run in AMP"
-    return _git(repository, "commit-tree", tree, "-m", message).decode().strip()
+    return git(repository, "commit-tree", tree, "-m", message).decode().strip()
 
 
-def _git(
+def git(
     folder: Path, *arguments: str, token: str | None = None, stdin: bytes | None = None
 ) -> bytes:
     # Without the operator's settings for git: one of them could write the token to a trace.
