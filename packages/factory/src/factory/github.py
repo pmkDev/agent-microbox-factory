@@ -15,7 +15,7 @@ from urllib.parse import quote
 
 import jwt
 
-from factory.draft import File, Step
+from factory.draft import CommitFiles, File
 from factory.service import AnswerTooLargeError, RefusedRequestError, Service, ServiceError
 
 _PAGE = 100
@@ -471,46 +471,54 @@ class GitHub:
         path = f"/repos/{repository}/git/commits/{commit}"
         return commit, self._ask_json(repository, "GET", path, _FETCH)["tree"]["sha"]
 
-    def commit(self, repository: str, parent: str, files: str, message: str, step: Step) -> str:
-        """A new commit on `parent`, whose files have the id `files`. No branch has it yet.
+    def commit(
+        self, repository: str, parent: str, before: str, message: str, files: CommitFiles
+    ) -> str:
+        """A new commit on `parent`, whose files have the id `before`. No branch has it yet.
 
         It names no author: only then does GitHub sign it."""
-        changes = [self._entry(repository, file) for file in step.files]
-        tree = {"base_tree": files, "tree": changes}
-        made = self._post(repository, "git/trees", _COMMIT, tree)["sha"]
-        if made != step.tree:
+        changes = [self._entry(repository, file) for file in files.files]
+        tree = {"base_tree": before, "tree": changes}
+        made = self._ask_json(
+            repository, "POST", f"/repos/{repository}/git/trees", _COMMIT, body=tree
+        )["sha"]
+        if made != files.tree:
             raise OtherFilesError("GitHub made other files of the patches than those proven")
         commit = {"message": message, "tree": made, "parents": [parent]}
-        return self._post(repository, "git/commits", _COMMIT, commit)["sha"]
+        return self._ask_json(
+            repository, "POST", f"/repos/{repository}/git/commits", _COMMIT, body=commit
+        )["sha"]
 
     def _entry(self, repository: str, file: File) -> dict[str, Any]:
         sha = None
         if file.content is not None:
             blob = {"content": base64.b64encode(file.content).decode(), "encoding": "base64"}
-            sha = self._post(repository, "git/blobs", _COMMIT, blob)["sha"]
+            sha = self._ask_json(
+                repository, "POST", f"/repos/{repository}/git/blobs", _COMMIT, body=blob
+            )["sha"]
         return {"path": file.path, "mode": file.mode, "type": "blob", "sha": sha}
 
     def create_branch(self, repository: str, name: str, commit: str) -> None:
         branch = {"ref": f"refs/heads/{name}", "sha": commit}
-        self._post(repository, "git/refs", _COMMIT, branch)
+        self._ask_json(repository, "POST", f"/repos/{repository}/git/refs", _COMMIT, body=branch)
 
-    def own_pull(self, repository: str, branch: str) -> int | None:
-        """The pull request that this App opened from this branch, open or not."""
+    def own_pull(self, repository: str, branch: str) -> tuple[int, str] | None:
+        """The pull request that this App opened from this branch, open or not, and its newest
+        commit."""
         head = quote(f"{repository.split('/')[0]}:{branch}", safe="")
         path = f"/repos/{repository}/pulls?state=all&head={head}&"
         pulls = self._pages(repository, path, _RIGHTS["pull"])
-        return next((pull["number"] for pull in pulls if self._is_by_app(pull)), None)
+        return next(
+            ((pull["number"], pull["head"]["sha"]) for pull in pulls if self._is_by_app(pull)), None
+        )
 
     def open_draft(self, repository: str, branch: str, title: str, text: str) -> int:
         """Of this branch into the default one. Its number."""
         base = self._ask_json(repository, "GET", f"/repos/{repository}", _FETCH)["default_branch"]
         pull = {"title": title, "head": branch, "base": base, "body": text, "draft": True}
-        return self._post(repository, "pulls", _OPEN, pull)["number"]
-
-    def _post(self, repository: str, what: str, right: _Right, body: Any) -> Any:
-        headers = _headers(self._token(repository, right))
-        path = f"/repos/{repository}/{what}"
-        return self._service.ask_json("POST", path, body=body, headers=headers)
+        return self._ask_json(repository, "POST", f"/repos/{repository}/pulls", _OPEN, body=pull)[
+            "number"
+        ]
 
     # --------------------------------------------------------------------------------------------
 
@@ -586,9 +594,11 @@ class GitHub:
                 return
             number += 1
 
-    def _ask_json(self, repository: str, method: str, path: str, right: _Right) -> Any:
+    def _ask_json(
+        self, repository: str, method: str, path: str, right: _Right, *, body: Any = None
+    ) -> Any:
         headers = _headers(self._token(repository, right))
-        return self._service.ask_json(method, path, headers=headers)
+        return self._service.ask_json(method, path, body=body, headers=headers)
 
     def _ask(
         self,

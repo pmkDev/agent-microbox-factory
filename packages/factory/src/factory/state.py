@@ -59,6 +59,10 @@ class StageWork:
     proof: str
     ways: list[Way]
 
+    @property
+    def is_fix(self) -> bool:
+        return self.proof == "fixed"
+
 
 @dataclass(frozen=True)
 class Foreman:
@@ -93,8 +97,8 @@ class ProvenPatch:
 
     run_id: str
     patch: str
-    # The name of the test in it.
-    test: str = ""
+    # Of the test in it.
+    test_name: str = ""
 
 
 @dataclass
@@ -120,8 +124,6 @@ class Assignment:
     # Whether the foreman is to choose what comes next, and why its last proposal was refused.
     is_asked: bool = False
     refusal: str = ""
-    # The title of the issue alone.
-    title: str = ""
     # The test that fails because of the bug, and then the fix on top of it.
     test: ProvenPatch | None = None
     fix: ProvenPatch | None = None
@@ -129,13 +131,13 @@ class Assignment:
     def patch_before(self, stage: str) -> str:
         """What a run at this stage finds changed in its files. The foreman gets the test to read,
         a fix is built on it, and another test is written without it."""
-        if self.test is None or (stage != FOREMAN and self.stages[stage].proof != "fixed"):
+        if self.test is None or (stage != FOREMAN and not self.stages[stage].is_fix):
             return ""
         return self.test.patch
 
     def prove(self, proven: ProvenPatch) -> None:
         """The run at the stage in work has proven what it had to."""
-        if self.stages[self.stage].proof == "fixed":
+        if self.stages[self.stage].is_fix:
             self.fix = proven
         else:
             self.test = proven

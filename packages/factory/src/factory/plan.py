@@ -180,7 +180,6 @@ class Plan:
             ),
             test_paths=list(self.test_paths),
             protected_paths=list(self.protected_paths),
-            title=issue.title,
         )
         tasks = [stage_task(assignment, name) for name in assignment.stages]
         return None if None in tasks else assignment
@@ -238,8 +237,8 @@ def stage_task(assignment: Assignment, stage: str, note: str = "") -> str | None
         there += " but the test"
         files = sorted(path for c in read_patch(assignment.test.patch) for path in c.paths)
         before = (
-            f"The new test is called {assignment.test.test!r}, a name that an agent gave it. What "
-            f"belongs to it is in: {', '.join(map(repr, files))}."
+            f"The new test is called {assignment.test.test_name!r}, a name that an agent gave it. "
+            f"What belongs to it is in: {', '.join(map(repr, files))}."
         )
     wanted = (
         "This is not the first run for this issue. The files in your folder are as they were "

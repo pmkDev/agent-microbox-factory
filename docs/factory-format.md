@@ -108,7 +108,7 @@ x-amp:
 | `testPaths` | none; required when a stage has a proof other than `none` | Where the target repositories keep their tests. |
 | `protectedPaths` | none | Files no patch may touch, in addition to those that are always protected: `.github/`, `.amp.toml`, `.microbox.toml`, `.gitmodules`, lockfiles and dependency manifests. |
 
-**Lockfiles and dependency manifests** are these, in every directory: those of npm, Yarn, pnpm, Bun and Deno, of uv, Poetry, PDM, Pipenv and setuptools, `requirements*.txt` and `requirements*.in`, and those of Cargo, Go, Bundler, Composer, Maven, Gradle, NuGet, Mix, Pub and Swift. The file names are in [`proof.py`](../packages/factory/src/factory/proof.py). For another package manager, name its files in `protectedPaths`.
+**Lockfiles and dependency manifests** are these, in every directory: those of npm, Yarn, pnpm, Bun and Deno, of uv, Poetry, PDM, Pipenv and setuptools, `requirements*.txt` and `requirements*.in`, the same in `requirements/`, `constraints*.txt`, and those of Cargo with `.cargo/config.toml`, Nix flakes, Go, Bundler, Composer, Maven, Gradle, NuGet, Mix, Pub and Swift. The file names are in [`proof.py`](../packages/factory/src/factory/proof.py). For another package manager, name its files in `protectedPaths`.
 
 The operator's limits hold over these ([docs/controller.md](controller.md#limits)). Paths are glob patterns from the root of the target repository: `*` stands for anything within one name, and `**`, which only stands alone between slashes, for any number of directories; `tests/**` is everything in `tests`. Other special characters, such as `!` or `?`, are refused, and so is a pattern for every file, such as `**` or `**/*`.
 

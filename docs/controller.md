@@ -80,9 +80,9 @@ That a test fails for the reported reason stays a judgement: read it. The contro
 A stage with the proof `fixed` comes after one with `reproduced`. Its worker starts from the same commit plus the test that was proven, and changes the code. AMP runs every check again with its patch. The controller judges:
 
 - The fix touches no test path. That holds for the new test and for every other one.
-- It touches no [protected file](factory-format.md#in-factoryyaml): none of the factory's own list, no lockfile, no file that names dependencies, no submodule.
+- It touches no [protected file](factory-format.md#in-factoryyaml): none of the factory's own list, no lockfile, no file that names dependencies.
 - Every check has `passed`.
-- It changes something, and nothing in `.factory/` but the worker's answer. It adds nothing that looks like a credential.
+- It changes something, and nothing in `.factory/` but the worker's answer. It adds no submodule and nothing that looks like a credential.
 
 A fix that touches a test or a protected file goes to a person at once. After any other failure [the foreman](#the-foreman) chooses. The new attempt starts from the test again, not from the failed fix.
 
@@ -98,7 +98,7 @@ A fix that touches a test or a protected file goes to a person at once. After an
 - **The commits hold what was proven.** The controller works out the id of all files after each commit from the patches of the runs. If GitHub comes to another one, there is no draft.
 - **GitHub makes and signs the commits.** Nothing is pushed with git, and no branch that is there is changed.
 - **A review factory takes it from there** by itself, if it has an automation for [the factory's own drafts](#release).
-- **No draft without the proof.** There is also none when somebody without write access changed the issue after its release, because the review would go by the new text, and none when GitHub refuses it. Then the comment on the issue says why, and in which runs AMP has the patches.
+- **No draft without the proof.** There is also none when somebody without write access changed the issue after its release, because the review would go by the new text, none when a commit has more than 100 files or 20 MiB or adds a credential in a file that is no text, and none when GitHub refuses it. Then the comment on the issue says why, and in which runs AMP has the patches.
 
 **What the proof does not show:** a fix can change how the tests are run, for example in a `pytest.ini` outside the test paths, so that the new test no longer runs. Name such files in `protectedPaths`, and look for them when you read the draft.
 
@@ -132,7 +132,7 @@ flowchart TD
 - **Its runs count** for the [limit of a work item](#limits). It is asked, also for the second time, only when two runs are left: its own and the one it can choose. Otherwise the work ends.
 - **It is not asked** where there is one way on, after a run of its own (nobody judges their own work, so a factory with one worker has no choice to make), when a patch touches a protected file or a fix a test, when another model or the mock model answered, and when the operator stopped the run. The work ends then.
 
-**When the work ends, people get** the last result, or the last proven one if a later stage proved nothing more, and the comment names its run. Below a test without a proven fix they get the last fix that was tried, if both fit into one comment.
+**When the work ends, people get** the last result, or the last proven one if a later stage proved nothing more, and the comment names its run. Below a test without a proven fix they get the last fix that was tried. When the two are long, or that one holds something that looks like a credential, they get only why it failed.
 
 What an issue tells the foreman to do changes at most which of these steps it proposes and what it writes into the task. Its reasons are in the [evidence record](evidence-record.md).
 

@@ -37,6 +37,8 @@ _ALWAYS_PROTECTED = (
             *("bun.lock", "bun.lockb", "deno.json", "deno.jsonc", "deno.lock"),
             *("pyproject.toml", "uv.lock", "poetry.lock", "pdm.lock", "Pipfile", "Pipfile.lock"),
             *("setup.py", "setup.cfg", "requirements*.txt", "requirements*.in"),
+            *("requirements/*.txt", "requirements/*.in", "constraints*.txt"),
+            *("flake.nix", "flake.lock", ".cargo/config.toml", ".cargo/config"),
             *("Cargo.toml", "Cargo.lock", "go.mod", "go.sum", "go.work", "go.work.sum"),
             *("Gemfile", "Gemfile.lock", "*.gemspec", "composer.json", "composer.lock"),
             *("pom.xml", "build.gradle", "build.gradle.kts", "gradle.lockfile"),
@@ -86,7 +88,7 @@ class Outcome:
     # What the run changed, when that is proven: its patch without the agent's answer, and the name
     # of the test in it. A byte that is not UTF-8 is there as Python's `surrogateescape` has it.
     patch: str = ""
-    test: str = ""
+    test_name: str = ""
     # The work ends with a proven fix, for which a draft can be opened.
     is_fixed: bool = False
     # Nothing that another run could change: a person has to take over.
@@ -202,7 +204,7 @@ def judge_reproduction(
         "\n\n".join([proven, tried, shown, results]),
         proof=Proof(True),
         patch=_joined(changes),
-        test=test,
+        test_name=test,
     )
 
 
@@ -243,8 +245,8 @@ def judge_fix(
         return _not_fixed("Not every check passes with the fix.", results, said, shown)
     # Without the patch: whoever reads this has it next to it, in the pull request.
     fixed = (
-        "The bug is fixed: every check passes, the new test's among them, and the fix touches "
-        "no test and no protected file. Whether it is a good fix is for people to judge."
+        "The bug is fixed: every check passes, also what failed with the test alone, and the fix "
+        "touches no test and no protected file. Whether it is a good fix is for people to judge."
     )
     text = "\n\n".join([fixed, said, _shown_checks(checks, [], outputs)])
     return Outcome(text, proof=Proof(True), patch=_joined(changes))

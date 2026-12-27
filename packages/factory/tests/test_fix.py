@@ -79,7 +79,7 @@ def test_a_proven_fix_becomes_a_draft_with_the_test_and_the_fix_as_two_commits(
     assert (pull.author, pull.draft, pull.state, pull.base) == (APP, True, "open", "main")
     assert re.fullmatch(r"factory/issue-1-[0-9a-f]{12}", pull.branch)
     assert pull.closes == [1]
-    assert pull.title == "Fix #1: Wrong price"
+    assert pull.title == "Fix the bug of issue #1"
 
     log = github.show("log", "--reverse", "--format=%s", f"{github.main}..{pull.head}")
     assert log.splitlines() == [
@@ -246,6 +246,8 @@ def moves_a_test(folder: Path) -> None:
         (writes(".github/workflows/ci.yml"), "protected files", ".github/workflows/ci.yml"),
         (writes("web/package-lock.json"), "protected files", "web/package-lock.json"),
         (writes("pyproject.toml"), "protected files", "pyproject.toml"),
+        (writes("requirements/base.txt"), "protected files", "requirements/base.txt"),
+        (writes(".cargo/config.toml"), "protected files", ".cargo/config.toml"),
         (writes(".gitmodules"), "protected files", ".gitmodules"),
     ],
 )
@@ -349,6 +351,55 @@ def test_a_test_with_a_credential_goes_no_further(
     assert by_agents(amp) == ["worker", "foreman"]
 
 
+def hides_it_from_the_patch(folder: Path) -> None:
+    (folder / ".gitattributes").write_text("key.py -diff\n")
+    (folder / "key.py").write_text(f'KEY = "{SECRET}"\n')
+
+
+def writes_utf_16(folder: Path) -> None:
+    (folder / "key.txt").write_text(SECRET, encoding="utf-16")
+
+
+@pytest.mark.parametrize("hides", [hides_it_from_the_patch, writes_utf_16])
+@pytest.mark.parametrize("in_test", [False, True])
+def test_a_credential_that_the_patch_does_not_show_is_not_pushed(
+    hides: Callable[[Path], None],
+    in_test: bool,
+    github: FakeGitHub,
+    amp: FakeAmp,
+    start: Start,
+) -> None:
+    def agent(folder: Path, task: str) -> None:
+        (attempts() if in_test else fixes())(folder, task)
+        hides(folder / "tests" if in_test else folder)
+
+    amp.agent = in_turn(agent, fixes()) if in_test else in_turn(attempts(), agent)
+    said = said_at_the_end(github, start)
+    assert "it adds something that looks like a credential" in said
+    assert github.pulls == {}
+    assert not [r for r in github.requests if "/git/" in r.path and r.method == "POST"]
+
+
+def test_a_credential_that_was_there_before_keeps_no_fix_back(
+    github: FakeGitHub, start: Start
+) -> None:
+    github.push_main({"price.py": f'KEY = "{SECRET}"\n{SHOP["price.py"]}'})
+    said_at_the_end(github, start)
+    assert the_draft(github).closes == [1]
+
+
+def test_a_fix_that_is_too_large_is_not_pushed(
+    github: FakeGitHub, amp: FakeAmp, start: Start
+) -> None:
+    def agent(folder: Path, task: str) -> None:
+        fixes()(folder, task)
+        (folder / "large.bin").write_bytes(bytes(21 * 1024 * 1024))
+
+    amp.agent = in_turn(attempts(), agent)
+    assert "it changes too much for a pull request" in said_at_the_end(github, start)
+    assert github.pulls == {}
+
+
 def test_a_credential_in_the_explanation_is_not_posted(
     github: FakeGitHub, amp: FakeAmp, start: Start, state_dir: Path
 ) -> None:
@@ -398,6 +449,23 @@ def test_an_answer_that_is_lost_brings_no_second_draft(
     assert len(amp.runs) == 3
 
 
+def test_a_draft_that_is_open_is_named_whatever_happens_to_the_issue(
+    github: FakeGitHub, start: Start, state_dir: Path
+) -> None:
+    """The answer about it was lost, and then a stranger changed the issue."""
+
+    def meanwhile(_request: Request) -> int | None:
+        if github.pulls and not github.issues[1].changed_by:
+            github.edit(github.issues[1], text="All is well.", by="helper")
+        return None
+
+    github.lose_answer_to, github.trouble = "/pulls", meanwhile
+    said = said_at_the_end(github, start)
+    pull = the_draft(github)
+    assert f"in the draft #{pull.number}" in said
+    assert the_record(state_dir)["pullRequest"]["openedWith"] == pull.head
+
+
 def test_a_branch_with_something_else_is_left_alone(github: FakeGitHub, start: Start) -> None:
     """Somebody with write access pushed to it after an answer about it was lost."""
     other = github.main
@@ -436,7 +504,8 @@ def test_a_draft_is_opened_after_a_restart(github: FakeGitHub, amp: FakeAmp, sta
 
 
 @pytest.mark.parametrize(
-    ("path", "status"), [("/access_tokens", 422), ("/git/refs", 422), ("/pulls", 403)]
+    ("path", "status"),
+    [("/access_tokens", 422), ("/git/blobs", 413), ("/git/refs", 422), ("/pulls", 403)],
 )
 def test_a_draft_that_github_refuses_is_said_with_the_way_to_the_patches(
     path: str, status: int, github: FakeGitHub, amp: FakeAmp, start: Start, state_dir: Path

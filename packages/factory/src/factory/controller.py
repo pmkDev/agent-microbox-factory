@@ -16,7 +16,7 @@ from typing import NoReturn
 
 from factory.amp import KILLED, Amp, Run, UnansweredStartError
 from factory.answer import NoAnswerError
-from factory.draft import steps
+from factory.draft import commits_of, text_of
 from factory.findings import as_text, holds_credential, read_findings, shown, without_credentials
 from factory.foreman import END, RefusedStepError, Step, read_step
 from factory.github import (
@@ -62,8 +62,6 @@ from factory.state import (
 # GitHub takes 65,536 characters.
 _LONGEST_REVIEW = 60_000
 _LONGEST_REASON = 1000
-# GitHub takes 256 characters.
-_LONGEST_TITLE = 200
 _NO_RUNS_LEFT = "The factory allows no more runs for this issue."
 # The foreman's own, and the one that it chooses.
 _RUNS_OF_A_CHOICE = 2
@@ -73,9 +71,9 @@ _CHECKS = Work(BASELINE, None, SCRIPTED, None, BASELINE_TASK)
 _NAP_SECONDS = 1.0
 # An issue that was deleted, or moved to another repository.
 _GONE = (301, 307, 308, 404, 410)
-# What GitHub does not do, however often it is asked: for a draft, for example, a right that the App
-# lacks (422), or a branch that a rule forbids.
-_REFUSED = (*_GONE, 403, 422)
+# After these GitHub may do later what it refuses now. With any other, for example because the App
+# lacks a right (422) or a file is too large (413), it is final.
+_LATER = (401, 408, 409, 425, 429)
 # How often GitHub is asked whether a closed pull request was opened again and merged.
 _ASK_AGAIN_SECONDS = 24 * 60 * 60
 
@@ -706,7 +704,7 @@ class Controller:
             printed = self._amp.check_outputs(run_id) if run.checks else {}
         except AnswerTooLargeError:
             return _nothing(item, "What the checks printed is too large to be read.", "")
-        is_fix = assignment.stages[assignment.stage].proof == "fixed"
+        is_fix = assignment.stages[assignment.stage].is_fix
         judge = judge_fix if is_fix else judge_reproduction
         outcome = judge(
             outputs.patch or b"",
@@ -745,7 +743,7 @@ class Controller:
             )
         )
         if proven:
-            assignment.prove(ProvenPatch(run_id, outcome.patch, outcome.test))
+            assignment.prove(ProvenPatch(run_id, outcome.patch, outcome.test_name))
         ways = assignment.allowed_ways
         if proven and len(ways) == 1 and ways[0].stage != END:
             assignment.go_to(ways[0].stage)
@@ -884,12 +882,9 @@ class Controller:
         # This answer tells when the issue is gone.
         self._github.labels_of(item.repository, item.number)
         try:
-            number, commit = self._open_draft(item, assignment, test, fix)
+            number, commit = self._open_draft(item, test, fix)
         except (_NoDraftError, UnusablePatchError, OtherFilesError, RefusedRequestError) as error:
-            is_limit = "rate limit" in str(error).lower()
-            if isinstance(error, RefusedRequestError) and (
-                error.status not in _REFUSED or is_limit
-            ):
+            if isinstance(error, RefusedRequestError) and _may_pass(error):
                 raise
             reason = f"The bug is fixed, but no pull request was opened: {error}."
             self._say(f"{item}: no draft: {error}")
@@ -913,12 +908,15 @@ class Controller:
         item.needs_draft = False
         self._keep(item)
 
-    def _open_draft(
-        self, item: WorkItem, assignment: Assignment, test: ProvenPatch, fix: ProvenPatch
-    ) -> tuple[int, str]:
+    def _open_draft(self, item: WorkItem, test: ProvenPatch, fix: ProvenPatch) -> tuple[int, str]:
         """The number of the draft and its newest commit. What an earlier try left on GitHub is
         used, so that there are never two."""
         where = item.repository
+        branch = f"{OWN_BRANCHES}issue-{item.number}-{_hash(item.key)[:12]}"
+        # First, because it is there whatever has happened since.
+        opened = self._github.own_pull(where, branch)
+        if opened is not None:
+            return opened
         listed = Listed(item.kind, where, item.number, frozenset())
         # Whoever reviews the draft judges it by the issue as it is then.
         if self._is_changed(self._github.issue(where, item.number), listed, item.released_at):
@@ -926,9 +924,8 @@ class Controller:
                 "Somebody without write access changed the issue after its release, and a review "
                 "would go by what it says now"
             )
-        branch = f"{OWN_BRANCHES}issue-{item.number}-{_hash(item.key)[:12]}"
         with tempfile.TemporaryDirectory(prefix="factory-") as scratch:
-            made = steps(
+            made = commits_of(
                 f"{self._github_url}/{where}.git",
                 self._github.fetch_token(where),
                 item.commit,
@@ -947,13 +944,13 @@ class Controller:
             commit, files = there
             if files != made.fix.tree:
                 raise _NoDraftError(f"There is a branch {branch} with something else")
-        number = self._github.own_pull(where, branch)
-        if number is None:
-            title = " ".join(without_credentials(assignment.title).split())[:_LONGEST_TITLE]
-            text = _proof(item, assignment, self._state.baseline(item), test, fix)
-            title = f"Fix #{item.number}: {title}".removesuffix(": ")
-            number = self._github.open_draft(where, branch, title, text)
-        return number, commit
+        baseline = self._state.baseline(item)
+        checked = baseline.run_id if baseline else None
+        text = text_of(item.number, item.commit, checked, test, fix, item.result or "")
+        # Not the issue's own title. Anybody may have written that, and with a squash it becomes a
+        # commit message on the default branch, where "closes #7" counts.
+        title = f"Fix the bug of issue #{item.number}"
+        return self._github.open_draft(where, branch, title, text), commit
 
     # --- Saying it on GitHub --------------------------------------------------------------------
 
@@ -1032,28 +1029,9 @@ def _hash(key: str) -> str:
     return hashlib.sha256(key.encode()).hexdigest()
 
 
-def _proof(
-    item: WorkItem,
-    assignment: Assignment,
-    baseline: Baseline | None,
-    test: ProvenPatch,
-    fix: ProvenPatch,
-) -> str:
-    """The text of a draft. GitHub closes the issue that its first line names with the merge."""
-    checked = f" (run `{baseline.run_id}`)" if baseline and baseline.run_id else ""
-    return (
-        f"Fixes #{item.number}\n\n"
-        "Agents wrote the test and the fix, each in a run of its own. A program judged the proof "
-        "by the results of the repository's checks.\n\n"
-        "**The proof**\n\n"
-        f"1. On {item.commit}, before anything was changed, every check passes{checked}.\n"
-        "2. With the first commit, which touches tests only, a check fails and names the new test "
-        f"(run `{test.run_id}`).\n"
-        f"3. With the second commit every check passes (run `{fix.run_id}`).\n\n"
-        f"The new test:\n\n{as_text(test.test)}\n\n{item.result}\n\n"
-        "Please judge whether the test fails for the reason that the issue reports. "
-        "The factory does not merge.\n"
-    )
+def _may_pass(error: RefusedRequestError) -> bool:
+    is_limit = error.status == 403 and "rate limit" in str(error).lower()
+    return error.status >= 500 or error.status in _LATER or is_limit
 
 
 def _word(text: str) -> str:
@@ -1081,7 +1059,7 @@ def _ended(assignment: Assignment, *more: str, aborted: str = "") -> Outcome:
     if result is not last:
         what = "That was proven at an earlier stage. The last run proved nothing more:"
         parts += [what, _quoted(f"{last.stage}: {last.aborted}")]
-        is_fix = assignment.stages[last.stage].proof == "fixed"
+        is_fix = assignment.stages[last.stage].is_fix
         fits = len(result.text) + len(last.text) < _LONGEST_REVIEW // 2
         if is_fix and last.judged and fits and not holds_credential(last.text):
             parts += [last.text]
