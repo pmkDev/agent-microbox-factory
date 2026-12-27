@@ -12,8 +12,6 @@ from dataclasses import dataclass
 _HEADER = "diff --git "
 # What begins the content of a file's section. What comes before it is about the file as a whole.
 _CONTENT = ("@@ ", "GIT binary patch")
-# How a header writes the mode of a submodule: another repository, of which a patch says nothing.
-_SUBMODULE = re.compile(r"(?:(?:new|deleted) file mode|old mode|new mode|index \S+) 160000")
 _RENAMES = ("rename from ", "rename to ", "copy from ", "copy to ")
 _QUOTED = r'"(?:[^"\\]|\\.)*"'
 _ESCAPED = re.compile(rb"\\([0-7]{3}|.)")
@@ -58,8 +56,6 @@ def _change(section: str) -> Change:
             added.append(line[1:])
         elif line.startswith((" ", "-")):
             old.append(line[1:])
-    if any(map(_SUBMODULE.fullmatch, header)):
-        raise UnreadablePatchError(f"there is a submodule in {header[0][:300]!r}")
     return Change(_paths(header), "\n".join(added), "\n".join(old), section)
 
 

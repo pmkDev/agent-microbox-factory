@@ -729,6 +729,12 @@ class Controller:
             patch = self._rewritten(item, assignment, outputs.patch) if outputs.patch else b""
         except UnusablePatchError as error:
             return _nothing(item, "The patch of the run cannot be used.", str(error))
+        except RefusedRequestError as error:
+            if error.status not in _GONE:
+                raise
+            # Without its repository there is nothing to judge, and nobody to wait for.
+            gone = _nothing(item, "The patch of the run cannot be judged.", str(error))
+            return replace(gone, is_final=True)
         is_fix = assignment.stages[assignment.stage].is_fix
         judge = judge_fix if is_fix else judge_reproduction
         outcome = judge(

@@ -14,6 +14,11 @@ _REF = "refs/amp/base"
 # At the root of a repository, these tell AMP what to install in the box, what to run there on the
 # agent's patch, and how large the box is (AMP's docs/repository-config.md).
 _CONFIGS = (b".amp.toml", b".microbox.toml")
+# The mode of a submodule: another repository, whose files nobody here has seen.
+_SUBMODULE = "160000"
+# Of the files that a patch changes, before and after it together. More cannot go into a pull
+# request, and as text it would fill the memory.
+_LARGEST = 20 * 1024 * 1024
 
 
 class RefusedByGitError(ServiceError):
@@ -22,6 +27,19 @@ class RefusedByGitError(ServiceError):
 
 class UnusablePatchError(Exception):
     """The patch of a run cannot be built upon. Says why, for people."""
+
+
+@dataclass(frozen=True)
+class FileChange:
+    """One file in the difference between two trees, as git has it."""
+
+    name: bytes
+    # As git writes it, for example 100755 for a program.
+    old_mode: str
+    new_mode: str
+    # The ids of its contents. None: there is no such file.
+    old: str | None
+    new: str | None
 
 
 @dataclass(frozen=True)
@@ -72,6 +90,7 @@ def rewritten(
     repository = fetched(url, token, commit, folder)
     start = tree_with(repository, commit, before) if before else commit
     tree = tree_with(repository, start, patch.decode(errors="surrogateescape"))
+    changes_between(repository, start, tree)
     how = ("-r", "-p", "--binary", "--find-renames", "--no-ext-diff", "--no-textconv")
     return git(repository, "diff-tree", *how, start, tree)
 
@@ -87,6 +106,23 @@ def tree_with(repository: Path, start: str, patch: str) -> str:
     except RefusedByGitError as error:
         raise UnusablePatchError(f"its patch does not fit: {error}") from error
     return git(repository, "write-tree").decode().strip()
+
+
+def changes_between(repository: Path, old: str, new: str) -> list[FileChange]:
+    """Raises `UnusablePatchError` when they are too large, or are about another repository."""
+    # For each file: `:<mode> <mode> <id> <id> <what happened>`, its name, each with a zero byte.
+    parts = git(repository, "diff-tree", "-r", "-z", "--no-renames", old, new).split(b"\0")
+    changes = list[FileChange]()
+    for facts, name in zip(parts[0:-1:2], parts[1::2], strict=True):
+        old_mode, new_mode, before, after, _ = facts.decode().removeprefix(":").split(" ")
+        if _SUBMODULE in (old_mode, new_mode):
+            raise UnusablePatchError("it changes a submodule")
+        ids = (blob if blob.strip("0") else None for blob in (before, after))
+        changes.append(FileChange(name, old_mode, new_mode, *ids))
+    blobs = [blob for change in changes for blob in (change.old, change.new) if blob]
+    if sum(int(git(repository, "cat-file", "-s", blob)) for blob in blobs) > _LARGEST:
+        raise UnusablePatchError("it changes too much for a pull request")
+    return changes
 
 
 def _commit(repository: Path, tree: str, message: str) -> str:

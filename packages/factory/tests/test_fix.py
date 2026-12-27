@@ -5,6 +5,7 @@ import json
 import re
 import shutil
 from collections.abc import Callable
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
@@ -381,6 +382,32 @@ def test_a_file_that_becomes_the_answer_is_not_overlooked(
     assert "The run did not say what came of it." in said
 
 
+def test_a_submodule_with_a_new_name_is_refused(
+    github: FakeGitHub, amp: FakeAmp, start: Start, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Of such a change git's patch does not say that it is about a submodule."""
+    github.show("update-index", "--add", "--cacheinfo", f"160000,{github.main},sub")
+    (Path(github.show("rev-parse", "--show-toplevel").strip()) / "sub").mkdir()
+    github.push_main({"notes.txt": "With a submodule\n"})
+    assert "160000" in github.show("ls-tree", github.main)
+    renamed = b"diff --git a/sub b/sub2\nsimilarity index 100%\nrename from sub\nrename to sub2\n"
+    forges(monkeypatch, lambda patch: patch + renamed if b"return 2" in patch else patch)
+    amp.agent = in_turn(attempts(), fixes(), proposes(GIVE_UP))
+    assert "it changes a submodule" in said_at_the_end(github, start)
+    assert github.pulls == {}
+
+
+def test_a_repository_that_goes_away_during_the_run_ends_the_work(
+    github: FakeGitHub, amp: FakeAmp, start: Start
+) -> None:
+    """The run would keep its place in AMP from others for as long as somebody asks."""
+    github.token_lifetime = timedelta(minutes=1)  # so that each request asks for a new one
+    github.trouble = lambda request: 404 if len(amp.by_agents()) == 2 else None
+    github.open_issue(*RELEASE)
+    with start(FACTORY) as controller:
+        controller.wait_until(lambda: "the result is given up" in controller.output())
+
+
 def test_a_patch_that_does_not_fit_proves_nothing(
     github: FakeGitHub, amp: FakeAmp, start: Start, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -426,7 +453,7 @@ def submodule(folder: Path, task: str) -> None:
         (fixes({"price.py": "def price() -> int:\n    return 3\n"}), "Not every check passes"),
         (fixes({}), "The run changed nothing."),
         (own_file, "The fix touches .factory/"),
-        (submodule, "there is a submodule"),
+        (submodule, "it changes a submodule"),
         (fixes({**FIXED, "key.py": f'KEY = "{SECRET}"\n'}), "looks like a credential"),
     ],
     ids=["a red check", "nothing", "a file of the factory", "a submodule", "a credential"],

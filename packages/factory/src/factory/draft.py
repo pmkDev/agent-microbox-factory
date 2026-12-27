@@ -11,14 +11,12 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from factory.findings import as_text, credentials_in
-from factory.handover import UnusablePatchError, fetched, git, tree_with
+from factory.handover import UnusablePatchError, changes_between, fetched, git, tree_with
 from factory.state import ProvenPatch
 
 # Of one commit. GitHub gets each file in a request of its own, and takes 80 a minute that write:
 # both commits together stay below that, so that a new try does not end where the last one did.
 _MOST_FILES = 30
-# Of the changed files, before and after the commit together.
-_LARGEST = 20 * 1024 * 1024
 
 
 @dataclass(frozen=True)
@@ -63,38 +61,27 @@ def commits_of(
 
 
 def _files(repository: Path, old: str, new: str) -> Iterator[File]:
-    # For each file: `:<mode> <mode> <id> <id> <what happened>`, its name, each with a zero byte.
-    parts = git(repository, "diff-tree", "-r", "-z", "--no-renames", old, new).split(b"\0")
-    changes = [
-        (*facts.decode().removeprefix(":").split(" "), name)
-        for facts, name in zip(parts[0:-1:2], parts[1::2], strict=True)
-    ]
-    blobs = [blob for _, _, before, after, _, _ in changes for blob in (before, after)]
-    sizes = [_size(repository, blob) for blob in blobs if blob.strip("0")]
-    if len(changes) > _MOST_FILES or sum(sizes) > _LARGEST:
+    changes = changes_between(repository, old, new)
+    if len(changes) > _MOST_FILES:
         raise UnusablePatchError("it changes too much for a pull request")
     # A credential that the files had before is not the agent's.
-    known = {c for _, _, blob, _, _, _ in changes for c in _credentials(repository, blob)}
-    for old_mode, mode, _, blob, what, name in changes:
+    known = {c for change in changes for c in _credentials(repository, change.old)}
+    for change in changes:
         try:
-            path = name.decode()
+            path = change.name.decode()
         except UnicodeDecodeError as error:
             raise UnusablePatchError("the name of a file is not UTF-8") from error
-        if what == "D":
-            yield File(path, old_mode, None)
-        elif _credentials(repository, blob) - known:
+        if change.new is None:
+            yield File(path, change.old_mode, None)
+        elif _credentials(repository, change.new) - known:
             raise UnusablePatchError("it adds something that looks like a credential")
         else:
-            yield File(path, mode, git(repository, "cat-file", "blob", blob))
+            yield File(path, change.new_mode, git(repository, "cat-file", "blob", change.new))
 
 
-def _size(repository: Path, blob: str) -> int:
-    return int(git(repository, "cat-file", "-s", blob))
-
-
-def _credentials(repository: Path, blob: str) -> set[str]:
+def _credentials(repository: Path, blob: str | None) -> set[str]:
     """Those in this file. A patch shows them only where git takes the file for text."""
-    if not blob.strip("0"):
+    if blob is None:
         return set()
     text = git(repository, "cat-file", "blob", blob).decode(errors="replace")
     # Without its zero bytes, a text in UTF-16 can be read as well.
