@@ -38,7 +38,7 @@ _QUERY = """query($owner: String!, $name: String!, $number: Int!) {
   }
 }"""
 # In one request, so that text, commit and label belong to the same moment. Only GraphQL tells when
-# the text of an issue was edited, and that leaves out its title (tried in #3).
+# the text of an issue was edited, and that leaves out its title (docs/github-app.md).
 _QUERIES = {
     "pull": _QUERY
     % {
