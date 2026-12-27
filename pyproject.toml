@@ -21,7 +21,8 @@ select = ["E", "W", "F", "I", "B", "UP", "S", "N", "SIM", "PT", "RUF"]
 
 [tool.ruff.lint.per-file-ignores]
 # assert is how pytest checks; the tests start the command under test as a program.
-"**/tests/**" = ["S101", "S603"]
+# The names of the fakes' HTTP handlers (N815) are those of the standard library.
+"**/tests/**" = ["S101", "S603", "N815"]
 # The script runs git, with arguments of its own only.
 "scripts/**" = ["S603", "S607"]
 
@@ -35,3 +36,5 @@ venv = ".venv"
 [tool.pytest.ini_options]
 addopts = ["--strict-markers", "--import-mode=importlib"]
 testpaths = ["packages"]
+# The fakes that several test files share.
+pythonpath = ["packages/factory/tests"]
