@@ -4,6 +4,8 @@
 !uv.lock
 !.python-version
 !packages/factory/pyproject.toml
+# The lockfile names every package of the workspace, so uv looks for each.
+!packages/page/pyproject.toml
 !packages/factory/src/factory/**/*.py
 !packages/factory/src/factory/py.typed
 !packages/factory/src/factory/schemas/**/*.json

@@ -19,9 +19,16 @@ def image() -> str:
 
 
 def container(
-    factory: Path, key_file: Path, github: FakeGitHub, amp_url: str, log: Path, *options: str
+    factory: Path,
+    key_file: Path,
+    github: FakeGitHub,
+    amp_url: str,
+    log: Path,
+    *options: str,
+    page: Path | None = None,
 ) -> tuple[str, ControllerProgram]:
-    """The container's name, and the container, which starts with the `with` block."""
+    """The container's name, and the container, which starts with the `with` block. `page` is the
+    folder in which the page finds the controller's interface."""
     name = f"factory-test-{uuid.uuid4().hex[:12]}"
     state = log.with_name("container-state")
     state.mkdir()
@@ -31,6 +38,9 @@ def container(
     command += ["--volume", f"{key_file}:/run/factory/app-key.pem:ro"]
     command += ["--volume", f"{factory}:/run/factory/directory:ro"]
     command += ["--volume", f"{state}:/var/lib/factory"]
+    if page is not None:
+        command += ["--volume", f"{page}:/run/page"]
+        options = (*options, "--interface", "/run/page/controller.sock")
     command += [image(), "run", "/run/factory/directory", "--app-id", APP_ID]
     command += ["--key-file", "/run/factory/app-key.pem", "--poll-seconds", "0.5"]
     command += ["--github-api-url", f"{github.url}/api", "--github-url", github.url]

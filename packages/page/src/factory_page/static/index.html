@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Factory</title>
+<link rel="stylesheet" href="/page.css">
+</head>
+<body>
+<header>
+  <h1><a href="#">Factory</a></h1>
+  <p id="health" role="status">Asking the controller…</p>
+</header>
+<main id="overview">
+  <section aria-labelledby="factories-title">
+    <h2 id="factories-title">Factories</h2>
+    <div id="factories"></div>
+  </section>
+  <section aria-labelledby="items-title">
+    <h2 id="items-title">Work items</h2>
+    <p id="items-note" class="note"></p>
+    <div class="scroll"><table>
+      <thead><tr><th>Work item</th><th>State</th><th>Stage</th><th>Runs</th><th>Rework</th><th>Duration</th><th>What came of it</th></tr></thead>
+      <tbody id="items"></tbody>
+    </table></div>
+  </section>
+  <section aria-labelledby="runs-title">
+    <h2 id="runs-title">Runs</h2>
+    <p id="runs-note" class="note"></p>
+    <div class="scroll"><table>
+      <thead><tr><th>Run</th><th>Work item</th><th>Stage</th><th>Worker</th><th>Status</th><th>Started</th><th>Duration</th></tr></thead>
+      <tbody id="runs"></tbody>
+    </table></div>
+  </section>
+</main>
+<main id="run" hidden>
+  <p><a href="#">All work items</a></p>
+  <h2 id="run-title"></h2>
+  <p id="run-facts" class="note"></p>
+  <p id="run-error" class="reason"></p>
+  <ul id="run-checks"></ul>
+  <div class="bar">
+    <p id="log-state" role="status"></p>
+    <label><input type="checkbox" id="programs"> <span>Show programs (<span id="programs-count">0</span>)</span></label>
+    <label><input type="checkbox" id="follow" checked> Scroll along</label>
+  </div>
+  <ol id="log"></ol>
+</main>
+<noscript><p>This page needs JavaScript.</p></noscript>
+<script src="/page.js"></script>
+</body>
+</html>
