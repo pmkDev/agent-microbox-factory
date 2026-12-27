@@ -157,7 +157,7 @@ def judge_reproduction(
         return _unproven("The run did not say what came of it.", as_text(str(error)))
     except UnreadablePatchError as error:
         return _unproven("The patch of the run cannot be read.", as_text(str(error)))
-    changes = [change for change in everything if REPRODUCTION_FILE not in change.paths]
+    changes = [change for change in everything if change.paths != frozenset({REPRODUCTION_FILE})]
     test: str | None = answer["test"]
     tried = f"**What was tried**\n\n{as_text(answer['tried'])}"
     question = f"**The question**\n\n{as_text(answer['question'])}"

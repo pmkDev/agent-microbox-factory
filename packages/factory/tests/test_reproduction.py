@@ -477,7 +477,7 @@ def test_a_patch_whose_files_are_not_certain_is_refused(
         "diff --git a/tests/x.py b/.github/x.yml\nold mode 100644\nnew mode 100755\n"
     )
     said = said_about_an_issue(github, start, "ready-for-human")
-    assert "The patch of the run cannot be read." in said
+    assert "The patch of the run cannot be used." in said
 
 
 # A check that passes on the shop as it is, and what the new test makes it print when it fails.
@@ -790,7 +790,7 @@ def test_an_issue_that_goes_away_during_the_run_ends(
 
     def trouble(request: Request) -> int | None:
         nonlocal writes
-        if request.method == "GET" or not amp.by_agents():
+        if request.method == "GET" or not amp.by_agents() or "/shop.git/" in request.path:
             return None
         writes += 1
         return status

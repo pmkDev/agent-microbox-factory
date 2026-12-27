@@ -53,7 +53,7 @@ An issue with `bug` and `ready-for-agent` gets a test that provably fails becaus
 1. **The baseline:** the checks in the repository's `.amp.toml`, before anything is changed. AMP's agent `scripted` triggers them, so no model is asked. All have to pass. AMP cuts long output; should its answer still be over 10 MiB, the controller cannot read it and the work ends here, too. The result is kept for the commit and serves every issue there. When it stops the work, a later release lets them run again.
 2. **The reproduction:** the worker gets the issue's title, its text and the comments of people with write access, as they were when the work began. It writes one test and says what came of it in a [file](#the-reproduction-file). AMP runs the checks again, with its patch.
 
-The controller itself judges the proof. All of this has to hold:
+The controller itself judges the proof, by what its own git makes of the patch. All of this has to hold:
 
 - The patch touches [test paths](factory-format.md#in-factoryyaml) only, and no protected file among them.
 - At least one check has `failed`. None has a result other than `failed` or `passed`.
@@ -77,12 +77,11 @@ That a test fails for the reported reason stays a judgement: read it. The contro
 
 ## Fixing a bug
 
-A stage with the proof `fixed` comes after one with `reproduced`. Its worker starts from the same commit plus the test that was proven, and changes the code. AMP runs every check again with its patch. The controller judges:
+A stage with the proof `fixed` comes after one with `reproduced`. Its worker starts from the same commit plus the test that was proven, and changes the code. AMP runs every check again with its patch. The controller applies the patch with its own git and judges what that changes, not what the patch says about itself:
 
 - The fix touches no test path. That holds for the new test and for every other one.
 - It touches no [protected file](factory-format.md#in-factoryyaml): none of the factory's own list, no lockfile, no file that names dependencies.
 - Every check has `passed`.
-- Its patch names every file that git changes with it.
 - It changes something, and nothing in `.factory/` but the worker's answer. It adds no submodule and nothing that looks like a credential.
 
 A fix that touches a test or a protected file goes to a person at once. After any other failure [the foreman](#the-foreman) chooses. The new attempt starts from the test again, not from the failed fix.

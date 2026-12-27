@@ -290,6 +290,12 @@ def forges(monkeypatch: pytest.MonkeyPatch, change: Callable[[bytes], bytes]) ->
 
 
 OTHER_NAME = b"diff --git a/price.py b/price.py\n"
+ANSWER = {
+    "schemaVersion": 1,
+    "test": "test_price_is_two",
+    "tried": "Called price() and got 1.",
+    "question": "Why 2?",
+}
 WEAKER = b"""\
 --- a/tests/test_price.py
 +++ b/tests/test_price.py
@@ -318,21 +324,29 @@ def behind(name: str, hidden: bytes) -> Callable[[bytes], bytes]:
         behind("price.py", OTHER_NAME + WEAKER),
         behind("price.py", WEAKER),
         behind(".factory/fix.json", WEAKER),
+        # Git knows other words for a new name than those it writes.
+        behind(
+            "price.py",
+            b"diff --git a/price.py b/price.py\n"
+            b"rename old tests/test_price.py\nrename new gone.py\n",
+        ),
     ],
-    ids=["in the head", "behind the fix", "behind the answer"],
+    ids=["under another name", "behind the fix", "behind the answer", "as a new name"],
 )
-def test_a_patch_that_changes_other_files_than_it_names_is_refused(
+def test_a_patch_is_judged_by_what_git_makes_of_it(
     forged: Callable[[bytes], bytes],
     github: FakeGitHub,
     amp: FakeAmp,
     start: Start,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    amp.agent = in_turn(attempts(), fixes(), proposes(GIVE_UP))
+    """Whatever it says about itself. These are all applied by git without a word."""
+    amp.agent = in_turn(attempts(), fixes())
     forges(monkeypatch, lambda patch: forged(patch) if b"return 2" in patch else patch)
-    assert "there are other files in" in said_at_the_end(github, start)
+    said = said_at_the_end(github, start)
+    assert "The fix touches tests." in said
+    assert "tests/test_price.py" in said
     assert github.pulls == {}
-    assert not any("/git/" in r.path for r in github.requests if r.method == "POST")
 
 
 @pytest.mark.parametrize("name", ["tests/test_price.py", ".factory/reproduction.json"])
@@ -343,8 +357,37 @@ def test_a_test_that_hides_another_change_proves_nothing(
     forges(monkeypatch, behind(name, hidden + b"-    return 1\n+    return 7\n"))
     amp.agent = in_turn(attempts(), proposes(GIVE_UP))
     said = said_at_the_end(github, start)
-    assert "there are other files in" in said
+    assert "The patch touches files that are no tests." in said
     assert "The bug is reproduced" not in said
+
+
+def test_a_file_that_becomes_the_answer_is_not_overlooked(
+    github: FakeGitHub, amp: FakeAmp, start: Start, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Git shows a file that is gone and a new one like it as one with a new name."""
+    old = json.dumps({**ANSWER, "tried": "Something else, and something else again."}, indent=1)
+    github.push_main({**SHOP, "old.json": old})
+
+    def agent(folder: Path, _task: str) -> None:
+        (folder / "tests/test_price.py").write_text(FAILING)
+        (folder / "old.json").unlink()
+        (folder / ".factory").mkdir()
+        answer = json.dumps(ANSWER, indent=1)
+        (folder / ".factory/reproduction.json").write_text(answer)
+
+    amp.agent = in_turn(agent, proposes(GIVE_UP))
+    said = said_at_the_end(github, start)
+    assert "The bug is reproduced" not in said
+    assert "The run did not say what came of it." in said
+
+
+def test_a_patch_that_does_not_fit_proves_nothing(
+    github: FakeGitHub, amp: FakeAmp, start: Start, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    amp.agent = in_turn(attempts(), fixes(), proposes(GIVE_UP))
+    forges(monkeypatch, lambda patch: patch.replace(b"-    return 1", b"-    return 5"))
+    assert "The patch of the run cannot be used." in said_at_the_end(github, start)
+    assert github.pulls == {}
 
 
 def test_lines_that_look_like_the_head_of_a_file_are_content(
@@ -470,7 +513,7 @@ def test_a_credential_that_the_patch_does_not_show_is_not_pushed(
 
     amp.agent = in_turn(agent, fixes()) if in_test else in_turn(attempts(), agent)
     said = said_at_the_end(github, start)
-    assert "it adds something that looks like a credential" in said
+    assert "adds something that looks like a credential" in said
     assert github.pulls == {}
     assert not [r for r in github.requests if "/git/" in r.path and r.method == "POST"]
 

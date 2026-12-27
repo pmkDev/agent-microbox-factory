@@ -28,7 +28,7 @@ from factory.github import (
     Subject,
     TooLargeError,
 )
-from factory.handover import UnusablePatchError, bundle_commit
+from factory.handover import UnusablePatchError, bundle_commit, rewritten
 from factory.judge import wrong_model
 from factory.labels import IN_PROGRESS, NEEDS_INFO, READY_FOR_HUMAN, RELEASED, STATES
 from factory.limits import Allowed
@@ -704,10 +704,14 @@ class Controller:
             printed = self._amp.check_outputs(run_id) if run.checks else {}
         except AnswerTooLargeError:
             return _nothing(item, "What the checks printed is too large to be read.", "")
+        try:
+            patch = self._rewritten(item, assignment, outputs.patch) if outputs.patch else b""
+        except UnusablePatchError as error:
+            return _nothing(item, "The patch of the run cannot be used.", str(error))
         is_fix = assignment.stages[assignment.stage].is_fix
         judge = judge_fix if is_fix else judge_reproduction
         outcome = judge(
-            outputs.patch or b"",
+            patch,
             run.checks,
             printed,
             assignment.test_paths,
@@ -721,6 +725,19 @@ class Controller:
             text=f"{outcome.text}\n\n{answered}",
             proof=replace(outcome.proof, runs=runs) if outcome.proof else None,
         )
+
+    def _rewritten(self, item: WorkItem, assignment: Assignment, patch: bytes) -> bytes:
+        """The patch of the run at this stage as our own git writes it, so that what is judged is
+        what git makes of it."""
+        with tempfile.TemporaryDirectory(prefix="factory-") as scratch:
+            return rewritten(
+                f"{self._github_url}/{item.repository}.git",
+                self._github.fetch_token(item.repository),
+                item.commit,
+                Path(scratch),
+                patch,
+                before=assignment.patch_before(assignment.stage),
+            )
 
     # --- The way through the blueprint ----------------------------------------------------------
 

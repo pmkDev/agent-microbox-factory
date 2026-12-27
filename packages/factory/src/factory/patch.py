@@ -1,6 +1,8 @@
 """What a patch changes, read from the text that `git diff --binary` makes in a box.
 
-An agent made the files, so a patch that is not read with certainty is refused as a whole.
+An agent made the files, so a patch that is not read with certainty is refused as a whole. What is
+read here has to be written by the controller's own git (`handover.rewritten`): an agent that gets
+hold of its box can write one by hand that git applies in another way than it reads.
 """
 
 import re
@@ -10,13 +12,9 @@ from dataclasses import dataclass
 _HEADER = "diff --git "
 # What begins the content of a file's section. What comes before it is about the file as a whole.
 _CONTENT = ("@@ ", "GIT binary patch")
-_HUNK = re.compile(r"@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@")
 # How a header writes the mode of a submodule: another repository, of which a patch says nothing.
 _SUBMODULE = re.compile(r"(?:(?:new|deleted) file mode|old mode|new mode|index \S+) 160000")
-# The names that `git apply` goes by when they are there, whatever the first line says.
-_FILES = {"--- ": "a/", "+++ ": "b/"}
 _RENAMES = ("rename from ", "rename to ", "copy from ", "copy to ")
-_NONE = "/dev/null"
 _QUOTED = r'"(?:[^"\\]|\\.)*"'
 _ESCAPED = re.compile(rb"\\([0-7]{3}|.)")
 _ESCAPES = {b"a": 7, b"b": 8, b"t": 9, b"n": 10, b"v": 11, b"f": 12, b"r": 13}
@@ -49,47 +47,20 @@ def read_patch(patch: str) -> list[Change]:
 
 
 def _change(section: str) -> Change:
+    header, added, old = list[str](), list[str](), list[str]()
+    in_content = False
     # Not splitlines(): it also splits where git does not.
-    lines = section.split("\n")
-    start = next((n for n, line in enumerate(lines) if line.startswith(_CONTENT)), len(lines))
-    header, content = lines[:start], lines[start:]
+    for line in section.split("\n"):
+        if not in_content:
+            in_content = line.startswith(_CONTENT)
+            header.append(line)
+        elif line.startswith("+"):
+            added.append(line[1:])
+        elif line.startswith((" ", "-")):
+            old.append(line[1:])
     if any(map(_SUBMODULE.fullmatch, header)):
         raise UnreadablePatchError(f"there is a submodule in {header[0][:300]!r}")
-    paths = _paths(header)
-    if not _named_by_lines(header) <= paths or not _is_of_one_file(content):
-        raise UnreadablePatchError(f"there are other files in {header[0][:300]!r}")
-    added = [line[1:] for line in content if line.startswith("+")]
-    old = [line[1:] for line in content if line.startswith((" ", "-"))]
-    return Change(paths, "\n".join(added), "\n".join(old), section)
-
-
-def _is_of_one_file(content: list[str]) -> bool:
-    """Behind the last line of a hunk, git takes `--- ` for the beginning of another file. Only the
-    numbers of lines in a hunk's first line tell where that is."""
-    if content and content[0].startswith("GIT binary patch"):
-        # A line of such content begins with a letter for its length.
-        return all(re.match(r"[A-Za-z]|$", line) for line in content)
-    old = new = 0
-    for line in content:
-        if old > 0 or new > 0:
-            # Without a mark it is an empty line that lost its blank.
-            old -= line[:1] in ("", " ", "-")
-            new -= line[:1] in ("", " ", "+")
-        elif hunk := _HUNK.match(line):
-            old, new = (1 if number is None else int(number) for number in hunk.groups())
-        elif line and not line.startswith("\\"):
-            return False
-    return (old, new) == (0, 0)
-
-
-def _named_by_lines(header: list[str]) -> set[str]:
-    return {
-        _unquoted(name).removeprefix(prefix)
-        for line in header
-        for kind, prefix in _FILES.items()
-        # Git ends a name that has a blank with a tab.
-        if line.startswith(kind) and (name := line.removeprefix(kind).removesuffix("\t")) != _NONE
-    }
+    return Change(_paths(header), "\n".join(added), "\n".join(old), section)
 
 
 def _paths(header: list[str]) -> frozenset[str]:
@@ -115,9 +86,8 @@ def _paths(header: list[str]) -> frozenset[str]:
 
 def _unquoted(name: str) -> str:
     """Git writes a name with special characters as a string in C."""
-    raw = name.encode(errors="surrogateescape")
     if not re.fullmatch(_QUOTED, name):
-        return raw.decode(errors="replace")
+        return name
 
     def character(escape: re.Match[bytes]) -> bytes:
         code = escape[1]
@@ -125,7 +95,7 @@ def _unquoted(name: str) -> str:
             return bytes([int(code, 8) & 0xFF])
         return bytes([_ESCAPES[code]]) if code in _ESCAPES else code
 
-    return _ESCAPED.sub(character, raw[1:-1]).decode(errors="replace")
+    return _ESCAPED.sub(character, name[1:-1].encode()).decode(errors="replace")
 
 
 def matching(paths: Iterable[str], patterns: Iterable[str]) -> list[str]:

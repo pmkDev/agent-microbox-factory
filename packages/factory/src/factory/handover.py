@@ -6,7 +6,6 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
-from factory.patch import read_patch
 from factory.service import ServiceError
 
 _TIMEOUT = 600.0
@@ -65,12 +64,21 @@ def fetched(url: str, token: str | None, commit: str, folder: Path) -> Path:
     return repository
 
 
+def rewritten(
+    url: str, token: str, commit: str, folder: Path, patch: bytes, *, before: str
+) -> bytes:
+    """What this patch changes, in the words of the git that runs here. It is for the files of
+    `commit` with the patch `before`. Raises `UnusablePatchError`."""
+    repository = fetched(url, token, commit, folder)
+    start = tree_with(repository, commit, before) if before else commit
+    tree = tree_with(repository, start, patch.decode(errors="surrogateescape"))
+    how = ("-r", "-p", "--binary", "--find-renames", "--no-ext-diff", "--no-textconv")
+    return git(repository, "diff-tree", *how, start, tree)
+
+
 def tree_with(repository: Path, start: str, patch: str) -> str:
     """The id of the files of `start`, a commit or a tree, with this patch. It has every byte that
-    is not UTF-8 as Python's `surrogateescape` has it. Nothing is written but git's own files.
-
-    The patch was judged by the files that `read_patch` finds in it. An agent may have written it by
-    hand so that git finds others, so git has the last word. Raises `UnusablePatchError`."""
+    is not UTF-8 as Python's `surrogateescape` has it. Nothing is written but git's own files."""
     git(repository, "read-tree", start)
     try:
         # What a line ends with is the business of the target repository.
@@ -78,12 +86,7 @@ def tree_with(repository: Path, start: str, patch: str) -> str:
         git(repository, "apply", "--cached", "--whitespace=nowarn", "-", stdin=changes)
     except RefusedByGitError as error:
         raise UnusablePatchError(f"its patch does not fit: {error}") from error
-    tree = git(repository, "write-tree").decode().strip()
-    changed = git(repository, "diff-tree", "-r", "-z", "--no-renames", "--name-only", start, tree)
-    judged = {path for change in read_patch(patch) for path in change.paths}
-    if not {name.decode(errors="replace") for name in changed.split(b"\0") if name} <= judged:
-        raise UnusablePatchError("its patch changes files that it does not name")
-    return tree
+    return git(repository, "write-tree").decode().strip()
 
 
 def _commit(repository: Path, tree: str, message: str) -> str:
