@@ -1,11 +1,13 @@
 """`factory trial`: which planted bugs a review factory finds."""
 
 import json
+import os
 import shutil
+import signal
 import subprocess
 import sys
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +16,7 @@ from factory.cli import main
 from factory.service import Service, ServiceError
 from factory.trial import read_cases
 from fake_amp import FakeAmp
+from program import SIGNAL_IN_A_DESTRUCTOR
 
 ROOT = Path(__file__).parents[3]
 FACTORY = ROOT / "factories/review"
@@ -33,7 +36,9 @@ planted:
       - {file: shop.py, first: "import price", last: "import price"}
 """
 
+FOREVER = 1_000_000
 Trial = Callable[..., tuple[int, str, str]]
+Program = Callable[..., subprocess.Popen[str]]
 
 
 @pytest.fixture
@@ -166,18 +171,77 @@ def test_the_mock_model_reviews_only_when_that_is_allowed(amp: FakeAmp, trial: T
     assert trial("--allow-mock-model")[0] == 0
 
 
-def test_a_trial_that_is_interrupted_stops_its_run(cases: Path, amp: FakeAmp) -> None:
-    amp.still_running = 1_000_000
-    command = [sys.executable, "-m", "factory.cli", "trial", str(FACTORY), str(cases)]
-    process = subprocess.Popen([*command, "--amp-url", amp.url, "--poll-seconds", "0.01"])
+@pytest.fixture
+def program(cases: Path, amp: FakeAmp) -> Iterator[Program]:
+    """The trial as a program of its own, which a signal can reach."""
+    started: list[subprocess.Popen[str]] = []
+
+    def program(**environment: str) -> subprocess.Popen[str]:
+        command = [sys.executable, "-m", "factory.cli", "trial", str(FACTORY), str(cases)]
+        process = subprocess.Popen(
+            [*command, "--amp-url", amp.url, "--poll-seconds", "0.01"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            env={**os.environ, **environment},
+        )
+        started.append(process)
+        return process
+
+    yield program
+    for process in started:
+        process.kill()
+        process.communicate()
+
+
+def interrupt(process: subprocess.Popen[str], amp: FakeAmp) -> None:
+    """Once it asks for the status it knows the run."""
     end = time.monotonic() + 30
-    # Once it asks for the status it knows the run.
-    while not any(run.still_running < 1_000_000 for run in list(amp.runs.values())):
+    while not any(run.still_running < FOREVER for run in list(amp.runs.values())):
         assert time.monotonic() < end
         time.sleep(0.02)
     process.terminate()
+
+
+def test_a_trial_that_is_interrupted_stops_its_run(amp: FakeAmp, program: Program) -> None:
+    amp.still_running = FOREVER
+    process = program()
+    interrupt(process, amp)
     assert process.wait(timeout=30) == 1
     assert amp.stopped == list(amp.runs)
+
+
+@pytest.mark.parametrize("by", [signal.SIGTERM, signal.SIGINT])
+def test_a_signal_ends_a_trial_also_when_python_loses_it(
+    by: signal.Signals, cases: Path, amp: FakeAmp, program: Program, tmp_path: Path
+) -> None:
+    """While the second case is reviewed. The first one is still summed up."""
+    shutil.copytree(cases / "raise-price", cases / "second")
+    amp.still_running = 0
+
+    def agent(folder: Path, task: str) -> None:
+        finds(("price.py", 5, True))(folder, task)
+        amp.still_running = FOREVER if amp.runs else 0
+
+    amp.agent = agent
+    (tmp_path / "sitecustomize.py").write_text(SIGNAL_IN_A_DESTRUCTOR.format(name=by.name))
+    process = program(PYTHONPATH=str(tmp_path))
+    output, _ = process.communicate(timeout=20)
+    assert process.returncode == 1
+    assert amp.stopped == list(amp.runs)[1:]
+    assert "stopped\n" in output
+    assert "planted bugs found: 1 of 2\n" in output
+
+
+def test_a_trial_that_is_interrupted_waits_for_the_answer_that_its_run_may_go_on(
+    amp: FakeAmp, program: Program
+) -> None:
+    amp.still_running, amp.cannot_stop_after = FOREVER, 2.5
+    process = program()
+    interrupt(process, amp)
+    output, _ = process.communicate(timeout=30)
+    assert process.returncode == 1
+    assert f"run {next(iter(amp.runs))} may go on" in output
 
 
 @pytest.mark.parametrize(

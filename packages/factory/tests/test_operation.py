@@ -7,33 +7,13 @@ import pytest
 from factories import EXAMPLES, Start, leaves, looks_again, review_factory
 from fake_amp import FakeAmp
 from fake_github import APP_ID, FakeGitHub, Request
-from program import factory
+from program import SIGNAL_IN_A_DESTRUCTOR, factory
 
 FOREVER = 1_000_000
 CHANGE = {"price.py": "price = 2\n"}
 
 
 # --- Restart ----------------------------------------------------------------------------------
-
-
-# Python drops what is raised in a destructor. The standard library loses an exception elsewhere
-# too, for example while it prepares a request.
-# Here the signal is lost, and so is the first time that it is raised again.
-SIGNAL_IN_A_DESTRUCTOR = """
-import os, signal, time
-sleep, losses = time.sleep, []
-class Dropped:
-    def __del__(self):
-        if len(losses) == 1:
-            os.kill(os.getpid(), signal.{name})
-        sleep(5)
-def sleep_and_lose_two(seconds):
-    if len(losses) < 2:
-        losses.append(True)
-        Dropped()
-    sleep(seconds)
-time.sleep = sleep_and_lose_two
-"""
 
 
 @pytest.mark.parametrize("by", [signal.SIGTERM, signal.SIGINT])
