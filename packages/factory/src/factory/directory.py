@@ -4,6 +4,7 @@ Nothing here starts anything, writes a file or reaches a network.
 """
 
 import re
+import stat
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -59,8 +60,11 @@ def read_factory(root: Path) -> Parts:
     First each file on its own, and only when all of them are right, how they fit together.
     """
     try:
-        if not root.is_dir():
-            raise RefusedError([Problem("", "", "is not a directory")])
+        # Not `is_dir`: since Python 3.14 it says no, too, when it could not look.
+        if not stat.S_ISDIR(root.stat().st_mode):
+            raise NotADirectoryError
+    except (FileNotFoundError, NotADirectoryError) as error:
+        raise RefusedError([Problem("", "", "is not a directory")]) from error
     except OSError as error:
         raise RefusedError([Problem("", "", f"cannot be read: {error.strerror}")]) from error
     problems: list[Problem] = []
