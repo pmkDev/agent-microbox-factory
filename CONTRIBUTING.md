@@ -24,6 +24,7 @@ Contributions are welcome, from a typo to a feature. The factory is maintained b
 
   You need neither AMP nor a model for these. CI runs the tests that do.
 
+- **Sign your commits,** so that GitHub shows them as [Verified](https://docs.github.com/en/authentication/managing-commit-signature-verification/signing-commits): `main` requires it.
 - **Coding agents are fine.** You answer for every line all the same: say that you used one, and be able to explain the change yourself.
 - **No real secrets,** also not in tests. Use obvious dummies (`dummy-secret-0000`).
 
