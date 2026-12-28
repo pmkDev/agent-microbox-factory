@@ -74,6 +74,10 @@ class FakeAmp:
     patches_removed: bool = False
     # What happens when somebody asks for a run, before the answer.
     asked_for_run: Callable[[], None] = lambda: None
+    # What happens once a run is started, before the caller is told its id.
+    started_run: Callable[[], None] = lambda: None
+    # Each run that somebody asked to stop, whatever came of it.
+    asked_to_stop: list[str] = field(default_factory=list[str])
     # It does not stop a run, and takes this many seconds to say so.
     cannot_stop_after: float | None = None
     stopped: list[str] = field(default_factory=list[str])
@@ -130,6 +134,7 @@ class FakeAmp:
                 return 404, {"error": "no such run", "code": "unknown_run"}
             if run.still_running <= 0:
                 return 409, {"error": "it has ended", "code": "run_ended"}
+            self.asked_to_stop.append(match[1])
             if self.cannot_stop_after is not None:
                 time.sleep(self.cannot_stop_after)
                 return 500, {"error": "a fault in the service", "code": "service_error"}
@@ -195,6 +200,7 @@ class FakeAmp:
             self.upstream,
             self.usage,
         )
+        self.started_run()
         if self.faults_after_start:
             return self._fault()
         return 202, {"run_id": run_id, "status": "running"}
