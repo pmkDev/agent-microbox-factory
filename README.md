@@ -39,7 +39,7 @@ The factory works on GitHub as a private App of its operator, and rules on GitHu
 
 ## Contributing
 
-[AGENTS.md](AGENTS.md) has the rules and commands, [GLOSSARY.md](GLOSSARY.md) the terms, [docs/adr/](docs/adr/) the decisions.
+Contributions are welcome: [CONTRIBUTING.md](CONTRIBUTING.md) says how, and which parts need more care. [AGENTS.md](AGENTS.md) has the rules and commands, [GLOSSARY.md](GLOSSARY.md) the terms, [docs/adr/](docs/adr/) the decisions.
 
 ## License
 
