@@ -228,7 +228,7 @@ factories/
 
 - Python, one container image for the controller, started on the machine AMP runs on. It reaches AMP on the loopback address, as AMP's own CLI image does.
 - State lives on GitHub and in one local volume. After a restart the controller reads both and goes on.
-- A server later needs AMP on the same machine, and AMP's full mode needs KVM. The design assumes nothing about the maintainer's PC.
+- A server later needs AMP on the same machine, and AMP's full mode needs KVM. The design assumes nothing about the maintainer's PC. Before the App's key moves there, the risk to GitHub releases has to be decided again ([ADR-0004](../adr/0004-github-app-and-its-key.md#decision)).
 
 ### The page
 
