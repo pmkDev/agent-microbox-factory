@@ -304,6 +304,21 @@ def test_a_trial_that_is_interrupted_right_after_the_start_stops_its_run(
     assert amp.stopped == list(amp.runs)
 
 
+def test_a_trial_that_is_interrupted_before_amp_lists_the_run_says_that_one_may_go_on(
+    cases: Path, amp: FakeAmp, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def start(*_: str) -> str:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(Amp, "start", start)
+    trial = ReviewTrial(load_plan(FACTORY), Amp(amp.url), mock_model=False, poll_seconds=0.01)
+    said: list[str] = []
+    with pytest.raises(KeyboardInterrupt):
+        trial.review(read_cases(cases)[0], said.append)
+    assert len(said) == 1
+    assert said[0].startswith("raise-price: a run may go on: ")
+
+
 def test_a_trial_that_is_interrupted_again_while_it_stops_its_run_says_that_it_may_go_on(
     amp: FakeAmp, program: Program
 ) -> None:

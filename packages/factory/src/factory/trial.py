@@ -263,7 +263,7 @@ class Trial:
             self._stop(case, run_id, repository_id, say)
             raise
         except Exception:
-            if run_id is not None:  # else `_start` has said what there is to say
+            if run_id is not None:  # else AMP started none, or `_start` has said that it may have
                 self._stop(case, run_id, repository_id, say)
             raise
 
