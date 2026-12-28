@@ -19,7 +19,7 @@ _AGAIN_SECONDS = 1.0
 @contextmanager
 def interrupted_by_signals() -> Generator[None]:
     """What the `with` block does. Once it is interrupted, further signals are ignored."""
-    signals = [number for number in _SIGNALS if not _is_under_nohup(number)]
+    signals = [number for number in _SIGNALS if not _is_ignored_by_nohup(number)]
     before = {number: signal.signal(number, _interrupt) for number in signals}
     try:
         yield
@@ -37,13 +37,13 @@ def stop_raising_again() -> None:
     signal.setitimer(signal.ITIMER_REAL, 0)
 
 
-def _is_under_nohup(number: signal.Signals) -> bool:
+def _is_ignored_by_nohup(number: signal.Signals) -> bool:
     return number == signal.SIGHUP and signal.getsignal(number) == signal.SIG_IGN
 
 
-def _interrupt(number: int, _frame: FrameType | None) -> None:
-    if number == signal.SIGHUP:
-        # The shell and the kernel can both send it. It is one interruption, not two.
-        signal.signal(number, signal.SIG_IGN)
+def _interrupt(_number: int, _frame: FrameType | None) -> None:
+    # It can come twice, from the shell and the kernel, or after a Ctrl-C. Unlike a second Ctrl-C
+    # it does not ask to cut anything off.
+    signal.signal(signal.SIGHUP, signal.SIG_IGN)
     signal.setitimer(signal.ITIMER_REAL, _AGAIN_SECONDS)
     raise KeyboardInterrupt
