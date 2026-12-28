@@ -22,7 +22,7 @@ env:
 
 jobs:
   container:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -40,7 +40,7 @@ jobs:
         run: uv run --locked pytest -v packages/factory/tests/t2_container.py
 
   amp:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 45
     env:
       AMP_STATE_DIR: ${{ github.workspace }}/../amp-state
@@ -54,7 +54,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: pmkDev/agent-microbox-platform
-          ref: 1f65109a59a3a6512b3eaf010de741aa9c13c642
+          ref: de3182ff8c66bf80cd9ad66d30f7f429045463ba
           path: amp
           persist-credentials: false
 
