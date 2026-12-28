@@ -29,12 +29,12 @@ Contributions are welcome, from a typo to a feature. The factory is maintained b
 
 ## Parts that need more care
 
-A change to one of these needs an issue in which the maintainer has agreed to it, and a pull request of its own:
+A change to one of these needs an issue in which the maintainer has agreed to it, and is not mixed with unrelated changes:
 
 | Part | Why |
 |---|---|
 | `.github/`, the `Dockerfile`s, `scripts/` | They run with rights, in CI or on an operator's machine. |
-| Dependencies, lockfiles and other [pins](AGENTS.md#pins) | They bring in code that nobody reads in the diff. |
+| Dependencies, lockfiles, other [pins](AGENTS.md#pins) and `renovate.json` | They decide which foreign code comes in, and the diff does not show it. |
 | The controller | It alone has rights on GitHub, and it never merges. |
 | `factories/`, `AGENTS.md`, `CLAUDE.md` | Agents follow them. |
 
