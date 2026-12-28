@@ -10,7 +10,8 @@ from collections.abc import Generator
 from contextlib import contextmanager
 from types import FrameType
 
-_SIGNALS = (signal.SIGTERM, signal.SIGINT, signal.SIGALRM)
+# SIGHUP: the terminal was closed.
+_SIGNALS = (signal.SIGTERM, signal.SIGINT, signal.SIGHUP, signal.SIGALRM)
 # Cleaning up is rarely this slow. When it is, it can leave a scratch folder behind.
 _AGAIN_SECONDS = 1.0
 
@@ -18,7 +19,8 @@ _AGAIN_SECONDS = 1.0
 @contextmanager
 def interrupted_by_signals() -> Generator[None]:
     """What the `with` block does. Once it is interrupted, further signals are ignored."""
-    before = {number: signal.signal(number, _interrupt) for number in _SIGNALS}
+    signals = [number for number in _SIGNALS if not _is_under_nohup(number)]
+    before = {number: signal.signal(number, _interrupt) for number in signals}
     try:
         yield
     except KeyboardInterrupt:
@@ -35,6 +37,13 @@ def stop_raising_again() -> None:
     signal.setitimer(signal.ITIMER_REAL, 0)
 
 
-def _interrupt(_number: int, _frame: FrameType | None) -> None:
+def _is_under_nohup(number: signal.Signals) -> bool:
+    return number == signal.SIGHUP and signal.getsignal(number) == signal.SIG_IGN
+
+
+def _interrupt(number: int, _frame: FrameType | None) -> None:
+    if number == signal.SIGHUP:
+        # The shell and the kernel can both send it. It is one interruption, not two.
+        signal.signal(number, signal.SIG_IGN)
     signal.setitimer(signal.ITIMER_REAL, _AGAIN_SECONDS)
     raise KeyboardInterrupt

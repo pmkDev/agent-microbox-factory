@@ -271,6 +271,8 @@ It holds between two runs only: one that is going on can go beyond it, and its r
 
 **A restart** costs nothing. The controller writes each step into its state directory before it takes it, and goes on from there: a run that was going on is awaited, a result that was not posted is posted. That holds also for the work of a factory that is no longer named at the start. A run that AMP no longer knows counts as failed. Without the state directory it still repeats no review of the same release, but an issue that was in work keeps `in-progress` until somebody releases it again, and it forgets the runs that are going on and how many work items the day has had, and the evidence records are gone. It does not start with a state that it cannot read.
 
+**Ending the controller**, by Ctrl-C, SIGTERM or closing its terminal, stops no run in AMP: the next start goes on with it. Under `nohup` the controller stays when its terminal is closed.
+
 **Stopping everything** is one command. It ends every run of the factories in AMP, and nothing starts any more, also after a restart:
 
 ```sh
