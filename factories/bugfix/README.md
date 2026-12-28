@@ -10,6 +10,7 @@ flowchart LR
   A[reproduce: a test that fails] --> B[fix: every check passes]
   B --> C[draft pull request] --> D[review]
   D -->|must be fixed, at most twice| E[rework] --> D
+  D -->|only tests must be fixed| G[a person takes over]
   D -->|nothing must be fixed| F[ready for a person to merge]
 ```
 

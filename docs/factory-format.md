@@ -106,7 +106,7 @@ x-amp:
 | `limits.workItemsPerDay` | 10 | Work items started per UTC day. |
 | `limits.runsPerWorkItem` | 10 | Runs for one work item, retries and [the foreman's](controller.md#the-foreman) included, the baseline not. |
 | `limits.dollarsPerWorkItem` | no limit | What its runs may [cost](controller.md#cost), in US dollars, before no other one starts. More than 0. |
-| `limits.reworkRounds` | 2 | How often a [review](controller.md#rework-after-a-review) may send the fix back. 0 hands its first findings to a person. Only with a stage that has the proof `reviewed`. |
+| `limits.reworkRounds` | 2 | How often a [review](controller.md#rework-after-a-review) may send the fix back. 0 hands its first findings to a person, as every factory does with [findings in tests alone](controller.md#rework-after-a-review). Only with a stage that has the proof `reviewed`. |
 | `testPaths` | none; required when a stage has the proof `reproduced` or `fixed` | Where the target repositories keep their tests. |
 | `protectedPaths` | none | Files no patch may touch, in addition to those that are always protected: `.github/`, `.amp.toml`, `.microbox.toml`, `.gitmodules`, lockfiles and dependency manifests. |
 

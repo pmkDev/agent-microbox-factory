@@ -32,7 +32,7 @@ Rejected:
 - A repository without checks in its `.amp.toml` cannot use the bugfix factory.
 - Rust unit tests inside the source file they test are no test path. The reproducing test has to go into `tests/`.
 - What a box cannot run (KVM, a cluster, Docker) proves nothing here. CI still runs it on the pull request.
-- A fix that needs a changed test or a new dependency goes to a person.
+- A fix that needs a changed test or a new dependency goes to a person. So does a review whose findings that must be fixed are all in tests, without a rework (decided with ticket [#58](https://github.com/pmkDev/agent-microbox-factory/issues/58)).
 - The proof does not notice a fix that keeps the new test from running by a setting outside the test paths. A repository names such files as protected paths, and the reviewer reads the patch (noted with ticket [#10](https://github.com/pmkDev/agent-microbox-factory/issues/10)).
 - A review is a fact of the same kind for the blueprint (`x-amp.proof: reviewed`, added with ticket [#11](https://github.com/pmkDev/agent-microbox-factory/issues/11)): the controller reads the findings of its own App and goes by them, and no agent says whether they are met. Whether they are right stays a judgement.
 - The commits of the pull request are compared with the proven files by their tree ids, so it cannot hold anything else than what the checks saw, apart from the agents' answers in `.factory/`.

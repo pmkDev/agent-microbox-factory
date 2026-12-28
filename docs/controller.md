@@ -113,18 +113,19 @@ When the stage with the fix leads to one with the proof `reviewed`, the work goe
 flowchart TD
   D[Draft] --> W{Review of its newest commit}
   W -->|nothing must be fixed| R[The controller marks it as ready]
-  W -->|something must be fixed, rounds left| K[Rework: a run, all checks]
+  W -->|something outside of tests must be fixed, rounds left| K[Rework: a run, all checks]
   K -->|proven| C[One more commit] --> W
   K -->|not proven| F[Foreman, as after a failed fix]
-  W -->|no rounds left| P[ready-for-human, still a draft]
+  W -->|only tests must be fixed, or no rounds left| P[ready-for-human, still a draft]
   W -->|no review in time| P
 ```
 
 1. **The controller reads the review from GitHub.** The two factories know nothing of each other, so each also works alone. Only a review counts that this GitHub App wrote about the newest commit of the draft, and the last one of these. What a person or another app says there starts nothing.
 2. **The review decides, not an agent.** Without a finding that must be fixed the draft becomes ready. Optional findings stay on the pull request for people.
-3. **A rework is a new fix on top of the draft.** Its worker gets the files of the draft, the issue and the findings that must be fixed. It has to prove [the same as the fix](#fixing-a-bug): no test, no protected file, every check passes, judged by what the controller's own git makes of the patch.
-4. **It becomes one more commit on the same branch,** made and signed by GitHub, with a comment on the pull request that has its proof. Nothing is overwritten. Then the next review follows.
-5. **After two rounds** with something still to be fixed the issue gets `ready-for-human`, with the open findings, and the draft stays a draft. A factory can set another number (`reworkRounds`); 0 hands the first findings to a person.
+3. **A rework is a new fix on top of the draft.** Its worker gets the files of the draft, the issue and the findings that must be fixed, but not those in the test paths. It has to prove [the same as the fix](#fixing-a-bug): no test, no protected file, every check passes, judged by what the controller's own git makes of the patch.
+4. **A finding in a test goes to a person,** because no rework may change a test. When every finding that must be fixed is in the test paths, no rework starts: the issue gets `ready-for-human` at once, with the findings, and the draft stays a draft. When only some are, a rework gets the others, and its comment says that there were more. The file that a finding names decides.
+5. **A proven rework becomes one more commit on the same branch,** made and signed by GitHub, with a comment on the pull request that has its proof. Nothing is overwritten. Then the next review follows.
+6. **After two rounds** with something still to be fixed the issue gets `ready-for-human`, with the open findings, and the draft stays a draft. A factory can set another number (`reworkRounds`); 0 hands the first findings to a person.
 
 **The findings are information.** Their author, a model, read code and an issue that anybody may have written. The worker is told so, and whatever they ask for, a rework that touches a test or a protected file is not pushed.
 

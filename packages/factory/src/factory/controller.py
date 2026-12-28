@@ -1158,6 +1158,12 @@ class Controller:
             f"{item.draft_commit}. It has the same proof as the fix, by the run "
             f"`{rework.run_id}`."
         )
+        if in_tests := len(assignment.findings) - len(assignment.findings_for_rework):
+            are = "is in a test" if in_tests == 1 else "are in tests"
+            text += (
+                f" {_count(in_tests)} of that review {are}, which no rework may change: a person "
+                "has to look at that."
+            )
         result = assignment.shown.text if assignment.shown else ""
         if len(result) < _LONGEST_REVIEW and not holds_credential(result):
             text += f"\n\n{result}"
@@ -1256,10 +1262,16 @@ class Controller:
         return time.monotonic() - since > self._allowed.review_hours * 3600
 
     def _send_back(self, item: WorkItem, assignment: Assignment, findings: list[str]) -> None:
-        """What the review found goes to a worker, as often as the factory allows."""
+        """What the review found goes to a worker, as often as the factory allows. A person gets it
+        at once when all of it is in tests."""
         assignment.findings = findings
         allowed = self._limits_of(item).rework_rounds
         found = _count(len(findings))
+        if not assignment.findings_for_rework:
+            where = "in a test" if len(findings) == 1 else "all in tests"
+            what = f"The last review found {found}, {where}, and no rework may change a test."
+            self._finish(item, Outcome(what, aborted=what))
+            return
         if assignment.rework_rounds >= allowed:
             if allowed:
                 self._records.waits(item, "reworkRounds", allowed)
