@@ -14,7 +14,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import IO, Any
 
+from factory.findings import file_of
 from factory.foreman import Way, allowed_ways
+from factory.patch import matching
 
 _VERSION = 1
 
@@ -145,6 +147,11 @@ class Assignment:
     def proven_patches(self) -> list[ProvenPatch]:
         """In the order in which they build on each other."""
         return [*filter(None, [self.test, self.fix]), *self.reworks]
+
+    @property
+    def findings_for_rework(self) -> list[str]:
+        """Those that a rework can do something about: it may change no test."""
+        return [one for one in self.findings if not matching([file_of(one)], self.test_paths)]
 
     def patches_before(self, stage: str) -> list[str]:
         """What a run at this stage finds changed in its files. The foreman gets all that is proven
@@ -290,7 +297,7 @@ class StopMark:
 
     @property
     def is_set(self) -> bool:
-        return self._file.exists()
+        return is_there(self._file)
 
     def last_set_at(self) -> str | None:
         """When the operator last stopped everything, also when work can start again since."""
@@ -410,6 +417,18 @@ class State:
     def started_today(self, factory: str) -> int:
         day = today()
         return sum(item.factory == factory and item.day == day for item in self.items.values())
+
+
+def is_there(file: Path) -> bool:
+    """`Path.exists` says no, too, when it could not look (since Python 3.14). Then work would start
+    after a stop, and a record would begin again."""
+    try:
+        file.stat()
+    except FileNotFoundError:
+        return False
+    except OSError as error:
+        raise StateError(f"{file}: cannot be looked up: {error.strerror}") from error
+    return True
 
 
 def write_json(file: Path, document: Any) -> None:

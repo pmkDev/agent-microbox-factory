@@ -211,6 +211,17 @@ def test_stop_holds_also_when_amp_does_not_answer(
         controller.wait_until(lambda: amp.stopped)
 
 
+def test_a_stop_that_cannot_be_looked_up_starts_nothing(
+    github: FakeGitHub, amp: FakeAmp, start: Start, state_dir: Path
+) -> None:
+    (state_dir / "stopped").symlink_to("a" * 300)  # File name too long, for root too.
+    github.open_pull(CHANGE, "ready-for-review")
+    with start() as controller:
+        assert controller.process.wait(timeout=30) == 1
+    assert "stopped: cannot be looked up: File name too long" in controller.output()
+    assert amp.runs == {}
+
+
 @pytest.mark.parametrize("command", ["stop", "resume"])
 def test_a_state_that_is_not_there_is_said_to_be(command: str, tmp_path: Path) -> None:
     done = factory(command, "--state-dir", str(tmp_path / "nothing"))

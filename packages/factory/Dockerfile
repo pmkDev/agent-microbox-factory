@@ -6,9 +6,9 @@
 # How to start it, and with which mounts: docs/controller.md. The App's key is mounted when it
 # starts and is no part of the image: Dockerfile.dockerignore lets in only what is named there.
 
-FROM docker.io/astral/uv:0.13.15@sha256:9e1afff0fa28872489c48436636abdb8b81f1a7cb4ad2052e73cb28b834f0027 AS uv
+FROM docker.io/astral/uv:0.14.0@sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f AS uv
 
-FROM docker.io/library/python:3.13.18-slim-trixie@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f AS build
+FROM docker.io/library/python:3.15.3-slim-trixie@sha256:0f67aa500f18586fe4e9bb124c4431661e28e5254fddab76027fc8b8fc751b8a AS build
 COPY --from=uv /uv /usr/local/bin/uv
 # The locked dependencies, compiled now: nothing is written when it runs.
 ENV UV_COMPILE_BYTECODE=1 \
@@ -19,7 +19,7 @@ WORKDIR /source
 COPY . .
 RUN uv sync --locked --no-dev --no-editable --package agent-microbox-factory
 
-FROM docker.io/library/python:3.13.18-slim-trixie@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f
+FROM docker.io/library/python:3.15.3-slim-trixie@sha256:0f67aa500f18586fe4e9bb124c4431661e28e5254fddab76027fc8b8fc751b8a
 # git fetches the commit of a pull request. Debian's package, from the release of the pinned base.
 RUN apt-get update \
     && apt-get install --yes --no-install-recommends git \

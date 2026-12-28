@@ -40,6 +40,11 @@
       "groupName": "uv"
     },
     {
+      "description": "Python moves as one: .python-version and the images. The image's build finds no other Python than its own.",
+      "matchPackageNames": ["python", "docker.io/library/python"],
+      "groupName": "python"
+    },
+    {
       "description": "Type stubs come almost daily: once a month is enough.",
       "matchPackageNames": ["/^types-/"],
       "groupName": "type stubs",

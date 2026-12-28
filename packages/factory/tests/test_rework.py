@@ -39,6 +39,7 @@ FINDING = {
     "mustFix": True,
 }
 OPTIONAL = {**FINDING, "problem": "No comment.", "mustFix": False}
+IN_TEST = {**FINDING, "file": "tests/test_price.py", "problem": "The test proves nothing."}
 WRONG = {"price.py": "def price() -> int:\n    return 3\n"}
 
 
@@ -215,6 +216,62 @@ def test_after_the_last_round_a_person_gets_the_open_findings(
     assert "allows no more rework" in record["abortReason"]
     limits = [(hit["limit"], hit["allowed"]) for hit in record["limitsHit"]]
     assert limits == ([("reworkRounds", rounds)] if rounds else [])
+
+
+def test_findings_in_tests_alone_go_to_a_person_without_a_rework(
+    github: FakeGitHub, amp: FakeAmp, start: Start, factory: Path, review: Path, state_dir: Path
+) -> None:
+    """No rework may change a test, so a run could not help."""
+    also_there = {**IN_TEST, "file": "./tests/test_shop.py"}
+    amp.agent = in_turn(attempts(), fixes(), leaves(IN_TEST, also_there, OPTIONAL))
+    issue, said = work(github, start, (factory, review))
+    pull = the_draft(github)
+    assert pull.draft
+    assert issue.labels == ["bug", "ready-for-human"]
+    assert f"The draft #{pull.number} stays a draft" in said
+    assert "no rework may change a test" in said
+    assert "The test proves nothing." in said
+    assert "No comment." not in said
+    assert len(amp.tasks()) == 3
+    assert len(subjects(github, pull)) == 2
+    records = [json.loads(file.read_text()) for file in (state_dir / "records").glob("*.json")]
+    (record,) = (one for one in records if one["workItem"]["kind"] == "issue")
+    assert record["reworkRounds"] == 0
+    assert "no rework may change a test" in record["abortReason"]
+    assert record["limitsHit"] == []
+
+
+def test_a_rework_gets_only_the_findings_outside_of_tests(
+    github: FakeGitHub, amp: FakeAmp, start: Start, factory: Path, review: Path
+) -> None:
+    amp.agent = in_turn(
+        attempts(), fixes(), leaves(IN_TEST, FINDING), fixes(REWORKED), leaves(IN_TEST)
+    )
+    issue, said = work(github, start, (factory, review))
+    task = amp.tasks()[3]
+    assert "The price is written down twice." in task
+    assert "The test proves nothing." not in task
+    pull = the_draft(github)
+    (comment,) = pull.said()
+    assert "1 finding of that review is in a test" in comment
+
+    assert pull.draft
+    assert issue.labels == ["bug", "ready-for-human"]
+    assert "The test proves nothing." in said
+    assert "The price is written down twice." not in said
+    assert len(amp.tasks()) == 5
+
+
+def test_when_a_rework_fails_a_person_gets_the_findings_in_tests_as_well(
+    github: FakeGitHub, amp: FakeAmp, start: Start, factory: Path, review: Path
+) -> None:
+    amp.agent = in_turn(attempts(), fixes(), leaves(IN_TEST, FINDING), fixes({}), proposes(GIVE_UP))
+    _, said = work(github, start, (factory, review))
+    foreman = amp.tasks()[-1]
+    assert "The price is written down twice." in foreman
+    assert "The test proves nothing." not in foreman
+    for text in ("stays a draft", "The price is written down twice.", "The test proves nothing."):
+        assert text in said
 
 
 def touches(name: str) -> Agent:

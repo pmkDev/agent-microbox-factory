@@ -794,6 +794,32 @@ def test_a_record_that_cannot_be_read_is_not_passed_over(
     (records / "acme-shop-1.json").unlink()
 
 
+def test_records_that_cannot_be_looked_up_are_not_exported_as_none(
+    state_dir: Path, tmp_path: Path
+) -> None:
+    (state_dir / "records").symlink_to("a" * 300)  # File name too long, for root too.
+    done = factory("export", str(tmp_path / "audit"), "--state-dir", str(state_dir))
+    assert (done.returncode, "records: cannot be read" in done.stderr) == (1, True)
+
+
+def test_a_record_that_cannot_be_looked_up_is_not_begun_again(
+    github: FakeGitHub, amp: FakeAmp, start: Start, state_dir: Path
+) -> None:
+    amp.agent, amp.still_running = leaves(), 1_000_000
+    github.open_pull({"price.py": "price = 2\n"}, "ready-for-review")
+    with start() as controller:
+        controller.wait_until(lambda: "started run" in controller.output())
+        (record,) = (state_dir / "records").glob("*.json")
+        kept = record.rename(state_dir / "kept.json")
+        record.symlink_to("a" * 300)  # File name too long, for root too.
+        for run in amp.runs.values():
+            run.still_running = 0
+        assert controller.process.wait(timeout=30) == 1
+    assert f"{record.name}: cannot be looked up: File name too long" in controller.output()
+    assert record.is_symlink()
+    kept.replace(record)
+
+
 # --- Credentials ------------------------------------------------------------------------------
 
 

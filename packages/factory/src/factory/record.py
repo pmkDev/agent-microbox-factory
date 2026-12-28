@@ -31,6 +31,7 @@ from factory.state import (
     Attempt,
     StateError,
     WorkItem,
+    is_there,
     now,
     write_json,
 )
@@ -84,7 +85,7 @@ class Records:
     def released(self, item: WorkItem, subject: Subject, labels: Sequence[str]) -> None:
         """Somebody released it. Its title and text are those that its first run gets."""
         file = self._file(item)
-        if file.exists():
+        if is_there(file):
             known = _read(file)
             # What was cleaned when it was written looks different, and stays.
             if known["runs"] or known["workItem"]["title"] == without_credentials(subject.title):
@@ -98,7 +99,7 @@ class Records:
     def waits(self, item: WorkItem, limit: str, allowed: float) -> None:
         """A limit keeps it from starting. Written down once for each limit."""
         file = self._file(item)
-        if file.exists() and any(hit["limit"] == limit for hit in _read(file)["limitsHit"]):
+        if is_there(file) and any(hit["limit"] == limit for hit in _read(file)["limitsHit"]):
             return
         with self._change(item) as record:
             hit = {"limit": limit, "allowed": allowed, "at": now(), "actor": _CONTROLLER}
@@ -235,7 +236,7 @@ class Records:
 
     def said(self, item: WorkItem) -> None:
         """GitHub has the result. Without a record there is nothing left to tell about it."""
-        if not self._file(item).exists():
+        if not is_there(self._file(item)):
             return
         with self._change(item) as record:
             record["endedAt"] = record["endedAt"] or now()
@@ -254,7 +255,7 @@ class Records:
     def cost(self, item: WorkItem) -> Cost | None:
         """What its runs cost so far, or None before one of them has ended."""
         file = self._file(item)
-        return cost_of(_read(file)["runs"]) if file.exists() else None
+        return cost_of(_read(file)["runs"]) if is_there(file) else None
 
     # --- What becomes of its pull request -------------------------------------------------------
 
@@ -316,7 +317,7 @@ class Records:
 
     @contextmanager
     def _change_file(self, file: Path, item: WorkItem | None = None) -> Generator[Record]:
-        record = _new(item) if item is not None and not file.exists() else _read(file)
+        record = _new(item) if item is not None and not is_there(file) else _read(file)
         if item is not None and item.commit:
             # An issue gets its commit when its first run is started.
             record["workItem"]["commit"] = item.commit
@@ -355,7 +356,13 @@ def export(folder: Path, target: Path) -> int:
 
 
 def _files(folder: Path) -> list[Path]:
-    return sorted(folder.glob("*.json"))
+    # Not `glob`: it finds nothing, too, when it could not look.
+    try:
+        return sorted(file for file in folder.iterdir() if file.suffix == ".json")
+    except FileNotFoundError:
+        return []
+    except OSError as error:
+        raise StateError(f"{folder}: cannot be read: {error.strerror}") from error
 
 
 def _read(file: Path) -> Record:
