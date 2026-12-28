@@ -86,6 +86,11 @@ def must_fix_in(text: str) -> list[str] | None:
     return must_fix if found else None
 
 
+def file_of(finding: str) -> str:
+    """The file that a finding is about, from what `must_fix_in` gives of it."""
+    return finding.partition("\n")[0].rpartition(":")[0].removeprefix("./")
+
+
 def as_text(untrusted: str) -> str:
     """Foreign text that stays text: no link, mention, image or markup comes out of it.
 

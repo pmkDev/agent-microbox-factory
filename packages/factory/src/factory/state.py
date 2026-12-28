@@ -14,7 +14,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import IO, Any
 
+from factory.findings import file_of
 from factory.foreman import Way, allowed_ways
+from factory.patch import matching
 
 _VERSION = 1
 
@@ -145,6 +147,11 @@ class Assignment:
     def proven_patches(self) -> list[ProvenPatch]:
         """In the order in which they build on each other."""
         return [*filter(None, [self.test, self.fix]), *self.reworks]
+
+    @property
+    def findings_for_rework(self) -> list[str]:
+        """Those that a rework can do something about: it may change no test."""
+        return [one for one in self.findings if not matching([file_of(one)], self.test_paths)]
 
     def patches_before(self, stage: str) -> list[str]:
         """What a run at this stage finds changed in its files. The foreman gets all that is proven

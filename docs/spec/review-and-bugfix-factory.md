@@ -203,7 +203,7 @@ factories/
 ### Bugfix and review together
 
 - The two factories meet only on GitHub: the bugfix factory opens a draft, the review factory posts a review, the bugfix factory reads it. Each works without the other.
-- After at most two rounds of rework the pull request becomes ready, or the issue `ready-for-human` with the open findings. The draft then stays a draft.
+- After at most two rounds of rework the pull request becomes ready, or the issue `ready-for-human` with the open findings. The draft then stays a draft. No rework starts when all findings that must be fixed are in tests, which it may not change.
 - A review belongs to one commit. A new commit needs a new one.
 
 ### Models
