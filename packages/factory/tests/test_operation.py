@@ -16,7 +16,7 @@ CHANGE = {"price.py": "price = 2\n"}
 # --- Restart ----------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("by", [signal.SIGTERM, signal.SIGINT])
+@pytest.mark.parametrize("by", [signal.SIGTERM, signal.SIGINT, signal.SIGHUP])
 def test_a_signal_ends_the_controller_also_when_python_loses_it(
     by: signal.Signals, start: Start, tmp_path: Path
 ) -> None:
@@ -26,7 +26,7 @@ def test_a_signal_ends_the_controller_also_when_python_loses_it(
     assert controller.output().endswith("stopped\n")
 
 
-@pytest.mark.parametrize("by", [signal.SIGTERM, signal.SIGKILL])
+@pytest.mark.parametrize("by", [signal.SIGTERM, signal.SIGHUP, signal.SIGKILL])
 def test_a_run_goes_on_over_a_restart(
     by: signal.Signals, github: FakeGitHub, amp: FakeAmp, start: Start
 ) -> None:
