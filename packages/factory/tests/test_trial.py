@@ -6,14 +6,18 @@ import shutil
 import signal
 import subprocess
 import sys
+import threading
 import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
 import pytest
+from factory.amp import Amp
 from factory.cli import main
+from factory.plan import load_plan
 from factory.service import Service, ServiceError
+from factory.trial import Trial as ReviewTrial
 from factory.trial import read_cases
 from fake_amp import FakeAmp
 from program import SIGNAL_IN_A_DESTRUCTOR
@@ -242,6 +246,78 @@ def test_a_trial_that_is_interrupted_waits_for_the_answer_that_its_run_may_go_on
     output, _ = process.communicate(timeout=30)
     assert process.returncode == 1
     assert f"run {next(iter(amp.runs))} may go on" in output
+
+
+@pytest.fixture
+def starting(amp: FakeAmp) -> Iterator[threading.Event]:
+    """Set once AMP has started a run. It does not tell the caller the id before the test ends."""
+    started, over = threading.Event(), threading.Event()
+
+    def started_run() -> None:
+        started.set()
+        over.wait(60)
+
+    amp.started_run = started_run
+    yield started
+    over.set()
+
+
+def test_a_trial_that_is_interrupted_while_it_starts_a_run_stops_it(
+    amp: FakeAmp, program: Program, starting: threading.Event
+) -> None:
+    amp.still_running = FOREVER
+    process = program()
+    assert starting.wait(30)
+    process.terminate()
+    output, _ = process.communicate(timeout=30)
+    assert process.returncode == 1
+    assert len(amp.runs) == 1
+    assert amp.stopped == list(amp.runs)
+    assert "may go on" not in output
+
+
+def test_a_trial_that_is_interrupted_while_it_starts_a_run_says_when_it_cannot_find_it(
+    amp: FakeAmp, program: Program, starting: threading.Event
+) -> None:
+    amp.still_running, amp.faults_after_start = FOREVER, 1000
+    process = program()
+    assert starting.wait(30)
+    process.terminate()
+    output, _ = process.communicate(timeout=30)
+    assert process.returncode == 1
+    assert "raise-price: a run may go on: " in output
+
+
+def test_a_trial_that_is_interrupted_right_after_the_start_stops_its_run(
+    cases: Path, amp: FakeAmp
+) -> None:
+    amp.still_running = FOREVER
+    trial = ReviewTrial(load_plan(FACTORY), Amp(amp.url), mock_model=False, poll_seconds=0.01)
+
+    def say(line: str) -> None:
+        if "started run" in line:
+            raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        trial.review(read_cases(cases)[0], say)
+    assert len(amp.runs) == 1
+    assert amp.stopped == list(amp.runs)
+
+
+def test_a_trial_that_is_interrupted_again_while_it_stops_its_run_says_that_it_may_go_on(
+    amp: FakeAmp, program: Program
+) -> None:
+    amp.still_running, amp.cannot_stop_after = FOREVER, 5
+    process = program()
+    interrupt(process, amp)
+    end = time.monotonic() + 30
+    while not amp.asked_to_stop:
+        assert time.monotonic() < end
+        time.sleep(0.02)
+    process.terminate()
+    output, _ = process.communicate(timeout=30)
+    assert process.returncode == 1
+    assert f"run {next(iter(amp.runs))} may go on: this was interrupted" in output
 
 
 @pytest.mark.parametrize(
