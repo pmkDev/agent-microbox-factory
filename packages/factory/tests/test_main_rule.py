@@ -17,8 +17,11 @@ def _jobs_on_every_pull_request() -> set[str]:
         # YAML 1.1 reads the key `on` as true. No value means: no filter for paths or branches.
         triggers = workflow[True]
         if "pull_request" in triggers and triggers["pull_request"] is None:
+            # A matrix and a called workflow report under other names, such as `python (1)`.
             jobs |= {
-                job.get("name", key) for key, job in workflow["jobs"].items() if "if" not in job
+                job.get("name", key)
+                for key, job in workflow["jobs"].items()
+                if not {"if", "strategy", "uses"} & job.keys()
             }
     return jobs
 

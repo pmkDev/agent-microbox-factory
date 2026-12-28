@@ -33,7 +33,7 @@ You need about ten minutes and an account that owns the target repository.
 
    In WSL the downloads are in `/mnt/c/Users/<you>/Downloads`.
 
-6. Choose **Install App**, then **Only select repositories**, and pick the repositories the factory works on. Apply the three rules below there first. If people trust the releases of one of them, read [what no rule covers](#the-rule-for-tags) before you install.
+6. Choose **Install App**, then **Only select repositories**, and pick the repositories the factory works on. [Apply the rules](#apply-the-rules) there first. If people trust the releases of one of them, read [what no rule covers](#the-rule-for-tags) before you install.
 
 7. For the bugfix factory, open the settings of each of these repositories, **General**, **Pull Requests**, and look at **Allow merge commits** and **Allow squash merging**. The default commit message of those you allow must not be "Pull request title and description": the description of a draft holds an agent's words, and in a commit on the default branch some of them count, such as "closes #7" or "[skip ci]".
 
@@ -80,7 +80,9 @@ The three rules above say who may do something. [`main-rule.json`](main-rule.jso
 - **Green checks:** `python`, `container`, `amp` and `zizmor`, and no new finding of CodeQL that is an error or of high severity. `15368` is the id of GitHub Actions, so nobody else can report these checks.
 - **Verified signatures, squash merges only, every review thread resolved.** `main` cannot be deleted or force-pushed.
 
-A job that is renamed in the workflows has to be renamed here too: a required check that never reports blocks every merge. The factory needs this rule nowhere. agent-microbox and agent-microbox-platform have their own, with their own checks. To apply it here:
+A job that is renamed in the workflows has to be renamed here too: a required check that never reports blocks every merge. The factory needs this rule nowhere. agent-microbox and agent-microbox-platform have their own, with their own checks.
+
+Apply it once the workflow `code-scanning` is green on `main`: until then GitHub has no result of CodeQL to compare with and blocks every merge. A pull request opened before that workflow existed has to be updated from `main` first. To apply it here:
 
 ```sh
 gh api -X POST repos/pmkDev/agent-microbox-factory/rulesets --input docs/main-rule.json --jq '.name + ": " + .enforcement'
