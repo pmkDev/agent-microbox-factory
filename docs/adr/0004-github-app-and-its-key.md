@@ -1,6 +1,6 @@
 # ADR-0004: A private GitHub App, with its key as a mounted file
 
-- Status: accepted (maintainer decision, 2026-12-27; the risk to releases accepted on 2026-12-28)
+- Status: accepted (maintainer decision, 2026-12-27; the risk to GitHub releases accepted on 2026-12-28)
 - Date: 2026-12-27
 - Spec: [GitHub](../spec/review-and-bugfix-factory.md#github)
 
