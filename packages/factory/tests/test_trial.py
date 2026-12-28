@@ -317,7 +317,7 @@ def test_a_trial_that_is_interrupted_again_while_it_stops_its_run_says_that_it_m
     process.terminate()
     output, _ = process.communicate(timeout=30)
     assert process.returncode == 1
-    assert f"run {next(iter(amp.runs))} may go on: this was interrupted" in output
+    assert f"run {next(iter(amp.runs))} may go on: this was interrupted again" in output
 
 
 @pytest.mark.parametrize(
