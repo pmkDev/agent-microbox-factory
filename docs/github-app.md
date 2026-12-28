@@ -69,7 +69,9 @@ It covers all other branches instead of only `renovate/`, so a new kind of branc
 
 [`tag-rule.json`](tag-rule.json) lets only the maintainer's account create, move and delete tags. The App's right to contents includes tags, and in agent-microbox a version tag starts the workflow that publishes a new version.
 
-**Not covered by any rule:** the same right lets the App rewrite GitHub releases, their notes included. In agent-microbox the notes hold the image digest and the command that verifies it, so a changed note could lead people to a foreign image. Do not install the App there until [#45](https://github.com/pmkDev/agent-microbox-factory/issues/45) is decided.
+**Not covered by any rule:** the same right lets the App rewrite GitHub releases, their notes included. In agent-microbox the notes hold the image digest and the command that verifies it, so a changed note could lead people to a foreign image. This was not tried.
+
+The maintainer accepted this risk on 2026-12-28, for as long as the key is only on their own machine, so the App may be installed in agent-microbox. Before the key moves to a server, this has to be decided again: the reasons and the alternatives are in [ADR-0004](adr/0004-github-app-and-its-key.md#decision). If you run the factory for a repository whose releases people trust, decide it for yourself before you install the App there.
 
 ## Apply the rules
 
