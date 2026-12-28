@@ -127,7 +127,7 @@ def test_a_record_follows_a_pull_request_from_its_release_to_its_merge(
         ("tests", "failed", 1)
     ]
     assert run["usage"]["cost_usd"] == 0.12
-    assert run["factoryState"]["models"] == {"value": ["claude-opus-5-5"]}
+    assert run["factoryState"]["models"] == {"value": ["claude-opus-5-6"]}
 
     own, *others = record["reviews"]
     assert (own["actor"], own["commit"], own["verdict"]) == (CONTROLLER, pull.head, "commented")
@@ -190,7 +190,7 @@ def test_a_record_holds_the_text_of_an_issue_as_it_was_released(
     assert (baseline["stage"], baseline["worker"]) == ("baseline", None)
     assert (baseline["agent"], baseline["model"]) == ("scripted", None)
     assert (work["stage"], work["worker"]) == ("reproduce", "implementer")
-    assert (work["agent"], work["model"]) == ("claude-implementing", "claude-sonnet-5-5")
+    assert (work["agent"], work["model"]) == ("claude-implementing", "claude-sonnet-5-6")
     assert [check["result"] for check in work["checks"]] == ["passed", "failed"]
     assert work["patch"]["sha256"]
     assert record["attempts"] == 1

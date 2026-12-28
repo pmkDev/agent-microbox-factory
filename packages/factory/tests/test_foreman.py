@@ -298,7 +298,7 @@ def test_another_model_than_the_foremans_decides_nothing(
 
     amp.agent = in_turn(FOUND_NOTHING, other)
     said = said_at_the_end(github, start, "ready-for-human")
-    assert "claude-haiku-5-5 answered instead of claude-opus-5-5" in said
+    assert "claude-haiku-5-5 answered instead of claude-opus-5-6" in said
     assert by_agents(amp) == ["worker", "foreman"]
 
 
@@ -498,7 +498,7 @@ def test_the_record_keeps_every_attempt_and_why_the_work_ended(
     assert [other["decision"] for other in others] == ["stage", "give_up"]
     assert "gives up" in record["abortReason"]
     models = {run["worker"]: run["model"] for run in record["runs"] if run["worker"]}
-    assert models == {"implementer": "claude-sonnet-5-5", "foreman": "claude-opus-5-5"}
+    assert models == {"implementer": "claude-sonnet-5-6", "foreman": "claude-opus-5-6"}
 
 
 def test_work_that_an_older_version_began_is_named_as_the_reason(

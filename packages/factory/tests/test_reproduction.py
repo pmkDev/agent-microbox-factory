@@ -100,7 +100,7 @@ def test_a_released_bug_gets_a_test_that_fails_because_of_it(
         "AssertionError: 1 != 2",
         "Called price() and got 1.",
         github.main,
-        "Model: claude-sonnet-5-5.",
+        "Model: claude-sonnet-5-6.",
     ):
         assert text in said
     assert "reproduction.json" not in said
@@ -437,7 +437,7 @@ def test_another_model_than_the_factorys_proves_nothing(
 ) -> None:
     amp.models = {"value": ["claude-haiku-5-5"]}
     said = said_about_an_issue(github, start, "ready-for-human")
-    assert "claude-haiku-5-5 answered instead of claude-sonnet-5-5" in said
+    assert "claude-haiku-5-5 answered instead of claude-sonnet-5-6" in said
 
 
 def test_a_credential_in_what_the_agent_says_is_not_posted(
