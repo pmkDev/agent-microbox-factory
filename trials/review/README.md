@@ -22,7 +22,7 @@ other findings: 1, of which must fix: 0
 - **Found** means that a finding names a line of the place where the bug is. The command cannot tell whether the finding says the right thing, so it shows the text: read it.
 - **Other** findings are not wrong by themselves. Many of them, or one for `nothing-planted`, mean false alarms.
 - A model answers differently each time. One trial is a sample, not a rate.
-- It knows no limits but its own order: neither the limits of the factory and the operator nor `factory stop` hold for it. Ctrl-C stops the run that is going on.
+- It knows no limits but its own order: neither the limits of the factory and the operator nor `factory stop` hold for it. Ctrl-C stops the run that is going on, also one that is just being started. When that fails, the command says that a run may go on: look for it with `amp runs`.
 - The reviewer gets the prompt of an automation with a label, as for a pull request of a person.
 - It ends with 0 when every case has a result, whatever was found, and with 1 otherwise.
 

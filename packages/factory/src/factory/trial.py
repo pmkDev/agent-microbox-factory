@@ -227,21 +227,7 @@ class Trial:
                 return Verdict(case, failure="it is too large for one task")
             bundle = bundle_commit(repository.as_uri(), None, commit, Path(scratch), configs=False)
             repository_id = self._amp.hand_over(bundle.file)
-        run_id = self._start(bundle.commit, repository_id, work, say)
-        say(f"{case.name}: started run {run_id}")
-        ended = False
-        try:
-            run = self._await(run_id)
-            ended = True
-        except KeyboardInterrupt:
-            stop_raising_again()  # or it would cut off the stop
-            raise
-        finally:
-            if not ended:
-                try:
-                    self._amp.stop(run_id)
-                except ServiceError as error:
-                    say(f"{case.name}: run {run_id} may go on: {error}")
+        run_id, run = self._carry_out(case, bundle.commit, repository_id, work, say)
         if run.status != "succeeded":
             return Verdict(case, failure=f"the run ended as {run.status}: {run.error}")
         ran = Outputs(factory_state=self._patiently(lambda: self._amp.factory_state(run_id)))
@@ -257,20 +243,66 @@ class Trial:
         except NoAnswerError as error:
             return Verdict(case, failure=str(error))
 
+    def _carry_out(
+        self,
+        case: Case,
+        commit: str,
+        repository_id: str,
+        work: Work,
+        say: Callable[[str], None],
+    ) -> tuple[str, Run]:
+        """The run on this work and its id, once it is over. When this ends before, so does the
+        run, or `say` is told that it may go on."""
+        run_id = None
+        try:
+            run_id = self._start(case, commit, repository_id, work, say)
+            say(f"{case.name}: started run {run_id}")
+            return run_id, self._await(run_id)
+        except KeyboardInterrupt:
+            stop_raising_again()  # or it would cut off the stop
+            self._stop(case, run_id, repository_id, say)
+            raise
+        except Exception:
+            if run_id is not None:  # else AMP started none, or `_start` has said that it may have
+                self._stop(case, run_id, repository_id, say)
+            raise
+
     def _start(
-        self, commit: str, repository_id: str, work: Work, say: Callable[[str], None]
+        self,
+        case: Case,
+        commit: str,
+        repository_id: str,
+        work: Work,
+        say: Callable[[str], None],
     ) -> str:
         try:
             return self._amp.start(work.agent, commit, repository_id, work.task)
         except UnansweredStartError:
             try:
                 run_id = self._patiently(lambda: self._amp.run_on(repository_id))
-            except BaseException:  # an interruption too
-                say("AMP did not answer the start: a run may go on")
+            except Exception:
+                say(f"{case.name}: AMP did not answer the start: a run may go on")
                 raise
             if run_id is None:
                 raise
             return run_id
+
+    def _stop(
+        self, case: Case, run_id: str | None, repository_id: str, say: Callable[[str], None]
+    ) -> None:
+        """Without its id, AMP is asked for the run that got the repository."""
+        try:
+            run_id = run_id or self._amp.run_on(repository_id)
+            if run_id is not None:
+                self._amp.stop(run_id)
+                return
+            reason = "AMP was asked to start one and lists none yet"
+        except KeyboardInterrupt:
+            say(f"{_named(case, run_id)} may go on: this was interrupted again")
+            raise
+        except ServiceError as error:
+            reason = str(error)
+        say(f"{_named(case, run_id)} may go on: {reason}")
 
     def _await(self, run_id: str) -> Run:
         while (run := self._patiently(lambda: self._amp.run(run_id))).status == "running":
@@ -291,6 +323,10 @@ class Trial:
                 pass
             time.sleep(self._poll_seconds)
         return ask()
+
+
+def _named(case: Case, run_id: str | None) -> str:
+    return f"{case.name}: {f'run {run_id}' if run_id else 'a run'}"
 
 
 def _commit(case: Case, repository: Path) -> tuple[str, str]:
