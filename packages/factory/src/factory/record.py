@@ -356,7 +356,13 @@ def export(folder: Path, target: Path) -> int:
 
 
 def _files(folder: Path) -> list[Path]:
-    return sorted(folder.glob("*.json"))
+    # Not `glob`: it finds nothing, too, when it could not look.
+    try:
+        return sorted(file for file in folder.iterdir() if file.suffix == ".json")
+    except FileNotFoundError:
+        return []
+    except OSError as error:
+        raise StateError(f"{folder}: cannot be read: {error.strerror}") from error
 
 
 def _read(file: Path) -> Record:

@@ -60,7 +60,7 @@ def read_factory(root: Path) -> Parts:
     First each file on its own, and only when all of them are right, how they fit together.
     """
     try:
-        # Not `is_dir`: since Python 3.14 it says no, too, when it could not look.
+        # Not `is_dir`, here and below: since Python 3.14 it says no, too, when it could not look.
         if not stat.S_ISDIR(root.stat().st_mode):
             raise NotADirectoryError
     except (FileNotFoundError, NotADirectoryError) as error:
@@ -132,20 +132,21 @@ def _files(root: Path, problems: list[Problem]) -> list[str]:
     def walk(directory: Path) -> None:
         for path in sorted(directory.iterdir()):
             name = path.relative_to(root).as_posix()
-            if path.is_symlink():
+            kind = path.lstat().st_mode
+            if stat.S_ISLNK(kind):
                 problems.append(Problem(name, "", "symbolic links are not followed"))
             elif name in DIRECTORIES:
                 problems.append(Problem(f"{name}/", "", f"not supported: {DIRECTORIES[name]}"))
             elif re.fullmatch(r"(workers|automations|skills|workers/[^/]+/skills)/@[^/]*", name):
                 problems.append(Problem(f"{name}/", "", f"not supported: {SHARED}"))
-            elif path.is_dir() and name.count("/") + 1 > _DEEPEST_DIRECTORY:
+            elif stat.S_ISDIR(kind) and name.count("/") + 1 > _DEEPEST_DIRECTORY:
                 problems.append(Problem(f"{name}/", "", "is nested too deeply"))
-            elif path.is_dir():
+            elif stat.S_ISDIR(kind):
                 try:
                     walk(path)
                 except OSError as error:
                     problems.append(Problem(f"{name}/", "", f"cannot be read: {error.strerror}"))
-            elif path.is_file():
+            elif stat.S_ISREG(kind):
                 found.append(name)
             else:
                 problems.append(Problem(name, "", "is not a regular file"))

@@ -794,6 +794,14 @@ def test_a_record_that_cannot_be_read_is_not_passed_over(
     (records / "acme-shop-1.json").unlink()
 
 
+def test_records_that_cannot_be_looked_up_are_not_exported_as_none(
+    state_dir: Path, tmp_path: Path
+) -> None:
+    (state_dir / "records").symlink_to("a" * 300)  # File name too long, for root too.
+    done = factory("export", str(tmp_path / "audit"), "--state-dir", str(state_dir))
+    assert (done.returncode, "records: cannot be read" in done.stderr) == (1, True)
+
+
 def test_a_record_that_cannot_be_looked_up_is_not_begun_again(
     github: FakeGitHub, amp: FakeAmp, start: Start, state_dir: Path
 ) -> None:
