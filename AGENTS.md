@@ -49,6 +49,7 @@ uv run --locked pytest                        # tests, the files side by side (-
 uv run --locked python scripts/ofs_schemas.py check   # the copied schemas are the pinned commit's (needs github.com)
 uv run --locked factory check <directory>     # is this a factory that can be used?
 uv run --locked factory trial factories/review trials/review   # which planted bugs does it find? Needs AMP; costs money with a real model
+uv run --locked zizmor .                      # security holes in the workflows (with GH_TOKEN also advisories)
 
 # T2: files named t2_*.py, which pytest runs only when they are named.
 # Name one file per call: two would run side by side and share Docker.
@@ -57,7 +58,7 @@ FACTORY_IMAGE=factory uv run --locked pytest packages/factory/tests/t2_container
 FACTORY_IMAGE=factory uv run --locked pytest packages/factory/tests/t2_amp.py         # needs AMP too, with the mock model
 ```
 
-CI runs all but `factory check` and `factory trial` on every pull request and on every push to `main`: `.github/workflows/ci.yml` what needs nothing, `.github/workflows/t2.yml` the T2 tests, with an AMP in full mode that it installs on a runner with KVM.
+CI runs all but `factory check` and `factory trial` on every pull request and on every push to `main`: `.github/workflows/ci.yml` what needs nothing, `.github/workflows/code-scanning.yml` zizmor and CodeQL (its findings are on the Security tab and, for a pull request, in the check `CodeQL`), `.github/workflows/t2.yml` the T2 tests, with an AMP in full mode that it installs on a runner with KVM.
 
 ## Pins
 
