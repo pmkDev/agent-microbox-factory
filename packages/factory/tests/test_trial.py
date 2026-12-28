@@ -341,13 +341,14 @@ def test_a_trial_that_is_interrupted_again_while_it_stops_its_run_says_that_it_m
     assert f"run {next(iter(amp.runs))} may go on: this was interrupted again" in output
 
 
+@pytest.mark.parametrize("first", [signal.SIGHUP, signal.SIGINT])
 def test_a_trial_whose_terminal_is_closed_finishes_stopping_its_run(
-    amp: FakeAmp, program: Program
+    first: signal.Signals, amp: FakeAmp, program: Program
 ) -> None:
-    """The shell and the kernel can both send the signal, and the second must not cut it off."""
+    """The shell and the kernel can both send the signal, and it can follow a Ctrl-C."""
     amp.still_running, amp.cannot_stop_after = FOREVER, 2.5
     process = program()
-    interrupt(process, amp, signal.SIGHUP)
+    interrupt(process, amp, first)
     wait_for_the_stop(amp)
     process.send_signal(signal.SIGHUP)
     output, _ = process.communicate(timeout=30)
