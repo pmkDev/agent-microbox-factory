@@ -180,10 +180,10 @@ def program(cases: Path, amp: FakeAmp) -> Iterator[Program]:
     """The trial as a program of its own, which a signal can reach."""
     started: list[subprocess.Popen[str]] = []
 
-    def program(**environment: str) -> subprocess.Popen[str]:
+    def program(*wrapper: str, **environment: str) -> subprocess.Popen[str]:
         command = [sys.executable, "-m", "factory.cli", "trial", str(FACTORY), str(cases)]
         process = subprocess.Popen(
-            [*command, "--amp-url", amp.url, "--poll-seconds", "0.01"],
+            [*wrapper, *command, "--amp-url", amp.url, "--poll-seconds", "0.01"],
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
@@ -198,13 +198,22 @@ def program(cases: Path, amp: FakeAmp) -> Iterator[Program]:
         process.communicate()
 
 
-def interrupt(process: subprocess.Popen[str], amp: FakeAmp) -> None:
+def interrupt(
+    process: subprocess.Popen[str], amp: FakeAmp, by: signal.Signals = signal.SIGTERM
+) -> None:
     """Once it asks for the status it knows the run."""
     end = time.monotonic() + 30
     while not any(run.still_running < FOREVER for run in list(amp.runs.values())):
         assert time.monotonic() < end
         time.sleep(0.02)
-    process.terminate()
+    process.send_signal(by)
+
+
+def wait_for_the_stop(amp: FakeAmp) -> None:
+    end = time.monotonic() + 30
+    while not amp.asked_to_stop:
+        assert time.monotonic() < end
+        time.sleep(0.02)
 
 
 def test_a_trial_that_is_interrupted_stops_its_run(amp: FakeAmp, program: Program) -> None:
@@ -215,7 +224,7 @@ def test_a_trial_that_is_interrupted_stops_its_run(amp: FakeAmp, program: Progra
     assert amp.stopped == list(amp.runs)
 
 
-@pytest.mark.parametrize("by", [signal.SIGTERM, signal.SIGINT])
+@pytest.mark.parametrize("by", [signal.SIGTERM, signal.SIGINT, signal.SIGHUP])
 def test_a_signal_ends_a_trial_also_when_python_loses_it(
     by: signal.Signals, cases: Path, amp: FakeAmp, program: Program, tmp_path: Path
 ) -> None:
@@ -325,14 +334,38 @@ def test_a_trial_that_is_interrupted_again_while_it_stops_its_run_says_that_it_m
     amp.still_running, amp.cannot_stop_after = FOREVER, 5
     process = program()
     interrupt(process, amp)
-    end = time.monotonic() + 30
-    while not amp.asked_to_stop:
-        assert time.monotonic() < end
-        time.sleep(0.02)
+    wait_for_the_stop(amp)
     process.terminate()
     output, _ = process.communicate(timeout=30)
     assert process.returncode == 1
     assert f"run {next(iter(amp.runs))} may go on: this was interrupted again" in output
+
+
+@pytest.mark.parametrize("first", [signal.SIGHUP, signal.SIGINT])
+def test_a_trial_whose_terminal_is_closed_finishes_stopping_its_run(
+    first: signal.Signals, amp: FakeAmp, program: Program
+) -> None:
+    """The shell and the kernel can both send the signal, and it can follow a Ctrl-C."""
+    amp.still_running, amp.cannot_stop_after = FOREVER, 2.5
+    process = program()
+    interrupt(process, amp, first)
+    wait_for_the_stop(amp)
+    process.send_signal(signal.SIGHUP)
+    output, _ = process.communicate(timeout=30)
+    assert process.returncode == 1
+    assert f"run {next(iter(amp.runs))} may go on: AMP answered 500" in output
+
+
+def test_a_trial_under_nohup_goes_on_when_its_terminal_is_closed(
+    amp: FakeAmp, program: Program
+) -> None:
+    amp.agent, amp.still_running = finds(("price.py", 5, True)), FOREVER
+    process = program("nohup")
+    interrupt(process, amp, signal.SIGHUP)
+    next(iter(amp.runs.values())).still_running = 20
+    output, _ = process.communicate(timeout=30)
+    assert (process.returncode, amp.asked_to_stop) == (0, [])
+    assert "planted bugs found: 1 of 2\n" in output
 
 
 @pytest.mark.parametrize(
