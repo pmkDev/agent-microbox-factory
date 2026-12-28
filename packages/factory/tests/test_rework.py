@@ -222,7 +222,8 @@ def test_findings_in_tests_alone_go_to_a_person_without_a_rework(
     github: FakeGitHub, amp: FakeAmp, start: Start, factory: Path, review: Path, state_dir: Path
 ) -> None:
     """No rework may change a test, so a run could not help."""
-    amp.agent = in_turn(attempts(), fixes(), leaves(IN_TEST, OPTIONAL))
+    also_there = {**IN_TEST, "file": "./tests/test_shop.py"}
+    amp.agent = in_turn(attempts(), fixes(), leaves(IN_TEST, also_there, OPTIONAL))
     issue, said = work(github, start, (factory, review))
     pull = the_draft(github)
     assert pull.draft

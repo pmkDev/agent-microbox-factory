@@ -78,7 +78,7 @@ blueprint:
       prompt: The controller waits here for the review of the draft. No agent gets this text.
       to:
         - stage: rework
-          when: The review found something that must be fixed.
+          when: The review found something outside of tests that must be fixed.
         - stage: end
           when: The review found nothing that must be fixed.
       x-amp:

@@ -107,7 +107,7 @@ x-amp:
 | `limits.runsPerWorkItem` | 10 | Runs for one work item, retries and [the foreman's](controller.md#the-foreman) included, the baseline not. |
 | `limits.dollarsPerWorkItem` | no limit | What its runs may [cost](controller.md#cost), in US dollars, before no other one starts. More than 0. |
 | `limits.reworkRounds` | 2 | How often a [review](controller.md#rework-after-a-review) may send the fix back. 0 hands its first findings to a person, as every factory does with [findings in tests alone](controller.md#rework-after-a-review). Only with a stage that has the proof `reviewed`. |
-| `testPaths` | none; required when a stage has the proof `reproduced` or `fixed` | Where the target repositories keep their tests. |
+| `testPaths` | none; required when a stage has the proof `reproduced` or `fixed` | Where the target repositories keep their tests. A finding in one of these files [starts no rework](controller.md#rework-after-a-review). |
 | `protectedPaths` | none | Files no patch may touch, in addition to those that are always protected: `.github/`, `.amp.toml`, `.microbox.toml`, `.gitmodules`, lockfiles and dependency manifests. |
 
 **Lockfiles and dependency manifests** are these, in every directory: those of npm, Yarn, pnpm, Bun and Deno, of uv, Poetry, PDM, Pipenv and setuptools, `*requirements*.txt` and `*requirements*.in`, every `.txt` and `.in` below `requirements/`, `constraints*.txt`, `pylock.toml`, pixi, and those of Cargo with `.cargo/config.toml`, Nix flakes, Go, Bundler, Composer, Maven, Gradle, NuGet, Mix, Pub and Swift. The file names are in [`proof.py`](../packages/factory/src/factory/proof.py). For another package manager, name its files in `protectedPaths`.
@@ -138,7 +138,7 @@ review:
   prompt: The controller waits here for the review of the draft.
   to:
     - stage: rework
-      when: The review found something that must be fixed.
+      when: The review found something outside of tests that must be fixed.
     - stage: end
       when: The review found nothing that must be fixed.
   x-amp:
