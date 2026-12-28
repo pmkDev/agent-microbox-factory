@@ -1,6 +1,6 @@
 # The factory's GitHub App and the rules that bind it
 
-The factory works on GitHub as a private GitHub App of its operator. It may write issues, pull requests and branches below `factory/`. It may not merge, write to anyone else's branch or set a tag: GitHub refuses that by rules, not the factory by good behaviour.
+The factory works on GitHub as a private GitHub App of its operator. It may write issues, pull requests and branches below `factory/`. It may not merge, write to anyone else's branch or set a tag: GitHub refuses that by rules, not the factory by good behaviour. No rule stops it from [rewriting GitHub releases](#the-rule-for-tags).
 
 Why it is an App and how its key is kept is in [ADR-0004](adr/0004-github-app-and-its-key.md). It was tried out on GitHub on 2026-12-27: see [What was tried](#what-was-tried).
 
@@ -33,7 +33,7 @@ You need about ten minutes and an account that owns the target repository.
 
    In WSL the downloads are in `/mnt/c/Users/<you>/Downloads`.
 
-6. Choose **Install App**, then **Only select repositories**, and pick the repositories the factory works on. Apply the three rules below there first.
+6. Choose **Install App**, then **Only select repositories**, and pick the repositories the factory works on. Apply the three rules below there first. If people trust the releases of one of them, read [what no rule covers](#the-rule-for-tags) before you install.
 
 7. For the bugfix factory, open the settings of each of these repositories, **General**, **Pull Requests**, and look at **Allow merge commits** and **Allow squash merging**. The default commit message of those you allow must not be "Pull request title and description": the description of a draft holds an agent's words, and in a commit on the default branch some of them count, such as "closes #7" or "[skip ci]".
 
@@ -69,7 +69,9 @@ It covers all other branches instead of only `renovate/`, so a new kind of branc
 
 [`tag-rule.json`](tag-rule.json) lets only the maintainer's account create, move and delete tags. The App's right to contents includes tags, and in agent-microbox a version tag starts the workflow that publishes a new version.
 
-**Not covered by any rule:** the same right lets the App rewrite GitHub releases, their notes included. In agent-microbox the notes hold the image digest and the command that verifies it, so a changed note could lead people to a foreign image. Do not install the App there until [#45](https://github.com/pmkDev/agent-microbox-factory/issues/45) is decided.
+**Not covered by any rule:** the same right lets the App rewrite GitHub releases, their notes included. In agent-microbox the notes hold the image digest and the command that verifies it, so a changed note could lead people to a foreign image. That the App can rewrite a release was not tried.
+
+The maintainer accepted this risk on 2026-12-28, for as long as the key is only on their own machine, so the App may be installed in agent-microbox. Before the key moves to a server, this has to be decided again: the reasons and the alternatives are in [ADR-0004](adr/0004-github-app-and-its-key.md#decision). If you run the factory for a repository whose releases people trust, decide it for yourself before you install the App there.
 
 ## Apply the rules
 
