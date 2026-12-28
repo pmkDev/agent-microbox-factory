@@ -1,6 +1,7 @@
 """`factory check <directory>`: a factory directory goes in, accepted or refused comes out."""
 
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -740,14 +741,14 @@ def test_what_cannot_be_read_is_refused(
 def test_a_directory_that_cannot_be_entered_is_refused(
     bugfix: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    is_symlink = Path.is_symlink
+    lstat = Path.lstat
 
-    def refuse(self: Path) -> bool:
+    def refuse(self: Path) -> os.stat_result:
         if self.parent.name == "stages":
             raise PermissionError(13, "Permission denied")
-        return is_symlink(self)
+        return lstat(self)
 
-    monkeypatch.setattr(Path, "is_symlink", refuse)
+    monkeypatch.setattr(Path, "lstat", refuse)
     assert main(["check", str(bugfix)]) == 1
     assert capsys.readouterr().err.splitlines()[1:] == [
         "  stages/: cannot be read: Permission denied"
