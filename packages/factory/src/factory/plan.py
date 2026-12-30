@@ -11,13 +11,13 @@ import hashlib
 import shlex
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, replace
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from typing import Any
 
 from factory.amp import LONGEST_TASK
+from factory.behaviour import behaviour_digest
 from factory.criteria import changes_in_words, criteria_in, numbered
 from factory.directory import read_factory
-from factory.documents import DocumentError
 from factory.findings import FINDINGS_FILE, as_text, findings_schema
 from factory.foreman import END, Way, explained
 from factory.github import LinkedIssue, Listed, Subject
@@ -33,7 +33,7 @@ from factory.proof import (
     fix_schema,
     reproduction_schema,
 )
-from factory.rules import FACTORY_FILE, SOLUTIONS, Parts
+from factory.rules import FACTORY_FILE, SOLUTIONS, Parts, prompt_of
 from factory.skills import as_text as skills_as_text
 from factory.skills import packed, skills_of, unpacking
 from factory.specification import (
@@ -111,6 +111,8 @@ class Plan:
     protected_paths: tuple[str, ...]
     # Of the directory that all of this was read from.
     fingerprint: str
+    # Of what the agents get from it.
+    behaviour: str
 
     @property
     def first(self) -> Stage:
@@ -538,10 +540,12 @@ def _claude(prompt: str, tools: tuple[str, ...]) -> str:
     return f"{shlex.join(command)} <<'{end}'\n{prompt}\n{end}\n"
 
 
-def load_plan(root: Path) -> Plan:
+def load_plan(root: Path, *, without_skills: bool = False) -> Plan:
     """Raises `RefusedError` for a directory that `factory check` refuses, or that asks for more
-    than the controller can carry out."""
+    than the controller can carry out. The skills are only left out for a trial."""
     parts = read_factory(root)
+    if without_skills:
+        parts = replace(parts, skills={})
     if problems := list(_not_yet(parts)):
         raise RefusedError(problems)
     blueprint = parts.factory["blueprint"]
@@ -578,6 +582,7 @@ def load_plan(root: Path) -> Plan:
         test_paths=tuple(extension.get("testPaths", [])),
         protected_paths=tuple(extension.get("protectedPaths", [])),
         fingerprint=parts.fingerprint,
+        behaviour=behaviour_digest(parts),
     )
 
 
@@ -589,7 +594,7 @@ def _stage(parts: Parts, name: str, stage: dict[str, Any]) -> Stage:
         worker=worker,
         agent=agent,
         model=model,
-        instructions=f"{_instructions(parts, worker)}\n\n{_prompt(parts, stage)}",
+        instructions=f"{_instructions(parts, worker)}\n\n{prompt_of(parts, stage)}",
         proof=stage[EXTENSION]["proof"],
         ways=_ways(stage["to"]),
         skill_files=packed(skills_of(worker, parts.skills)),
@@ -691,13 +696,3 @@ def _unasked(to: str | list[dict[str, str]], place: str) -> Iterator[Problem]:
 def _labels(trigger: dict[str, Any]) -> frozenset[str]:
     labels = trigger.get("filter", {}).get("labels", {})
     return frozenset(label.lower() for label in labels.get("all", []))
-
-
-def _prompt(parts: Parts, stage: dict[str, Any]) -> str:
-    prompt = stage["prompt"]
-    if isinstance(prompt, str):
-        return prompt.strip()
-    text = parts.others[PurePosixPath(prompt["file"]).as_posix()]
-    if isinstance(text, DocumentError):  # read_factory refuses such a directory
-        raise text
-    return text.strip()

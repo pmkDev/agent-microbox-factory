@@ -3,3 +3,5 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 /local/
+# What `factory trial` writes without --result.
+/trial-*.json

@@ -1,0 +1,86 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "What came of a trial, version 1",
+  "description": "The file that `factory trial` writes (trials/review/README.md). It is not signed: whoever takes it over trusts who made it.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "factory",
+    "behaviour",
+    "withoutSkills",
+    "model",
+    "controllerVersion",
+    "set",
+    "cases",
+    "notTried",
+    "passed",
+    "countsForVersion",
+    "cost",
+    "endedAt"
+  ],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "factory": { "description": "Its name.", "type": "string" },
+    "behaviour": {
+      "description": "The behaviour digest of the factory as it was tried, so without its skills when they were left out (docs/factory-format.md).",
+      "$ref": "#/$defs/digest"
+    },
+    "withoutSkills": { "type": "boolean" },
+    "model": {
+      "description": "What answered. `unknown` when AMP does not say it of every run.",
+      "enum": ["real", "mock", "unknown"]
+    },
+    "controllerVersion": { "description": "That of the command that made the trial.", "type": "string" },
+    "set": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "digest"],
+      "properties": {
+        "name": { "description": "That of its folder.", "type": "string" },
+        "digest": {
+          "description": "Over the files of all its cases, made as a factory's fingerprint is.",
+          "$ref": "#/$defs/digest"
+        }
+      }
+    },
+    "cases": {
+      "description": "Those that were tried.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "passed", "repeated"],
+        "properties": {
+          "name": { "type": "string" },
+          "passed": { "description": "In its last try.", "type": "boolean" },
+          "repeated": { "description": "It failed once before.", "type": "boolean" }
+        }
+      }
+    },
+    "notTried": {
+      "description": "The other cases of the set.",
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "passed": { "description": "Every case of the set did.", "type": "boolean" },
+    "countsForVersion": {
+      "description": "It passed, with the skills and a real model.",
+      "type": "boolean"
+    },
+    "cost": {
+      "description": "Of all runs, those of failed tries included. Null when none was started.",
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["usd", "incomplete"],
+      "properties": {
+        "usd": { "description": "Null when AMP does not know it.", "type": ["number", "null"] },
+        "incomplete": { "description": "It was at least that much.", "type": "boolean" }
+      }
+    },
+    "endedAt": { "type": "string", "format": "date-time" }
+  },
+  "$defs": {
+    "digest": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+  }
+}
