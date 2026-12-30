@@ -93,7 +93,7 @@ def _blueprint(parts: Parts) -> Iterator[Problem]:
             )
             yield Problem(FACTORY_FILE, "blueprint.stages", reason)
 
-    needing = ("reproduced", "fixed", "specified")
+    needing = ("reproduced", "fixed", "specified", "built")
     proven = [name for name, stage in stages.items() if stage[EXTENSION]["proof"] in needing]
     if proven and "testPaths" not in parts.factory.get(EXTENSION, {}):
         *others, last = proven
@@ -115,7 +115,7 @@ def _order(ways: Mapping[str, Mapping[str, str]], proofs: Mapping[str, str]) -> 
         yield Problem(FACTORY_FILE, "blueprint", "end cannot be reached from start")
         return
     # What has to be proven before, for each proof that builds on another one.
-    before = {"fixed": "reproduced", "reviewed": "fixed", "agreed": "specified"}
+    before = {"fixed": "reproduced", "reviewed": "fixed", "agreed": "specified", "built": "agreed"}
     without = {
         proof: _reachable(ways, without={name for name, one in proofs.items() if one == needed})
         for proof, needed in before.items()
@@ -160,14 +160,17 @@ def _test_reviews(
     for name in (name for name, proof in proofs.items() if proof == "agreed"):
         place, worker = f"blueprint.stages.{name}", stages[name]["worker"]
         targets = list(ways[name].values())
-        corrections = [target for target in targets if proofs.get(target) == "specified"]
-        if len(targets) != 2 or "end" not in targets or len(corrections) != 1:
+        # `end` has no proof.
+        if sorted(proofs.get(target, "end") for target in targets) not in (
+            ["end", "specified"],
+            ["built", "specified"],
+        ):
             reason = (
-                "a stage with the proof 'agreed' must lead to end and to one stage with the proof "
-                "'specified', and to nothing else"
+                "a stage with the proof 'agreed' must lead to one stage with the proof "
+                "'specified' and to end or one with the proof 'built', and to nothing else"
             )
             yield Problem(FACTORY_FILE, f"{place}.to", reason)
-        for correction in corrections:
+        for correction in (target for target in targets if proofs.get(target) == "specified"):
             if any(proofs.get(target) != "agreed" for target in ways[correction].values()):
                 reason = "tests that are corrected after a review need another one"
                 yield Problem(FACTORY_FILE, f"blueprint.stages.{correction}.to", reason)

@@ -1,0 +1,37 @@
+schemaVersion: "0.2.0"
+name: Example factory that builds features
+description: Writes the tests of a feature, has them reviewed, builds it and opens a draft.
+repositories:
+  - owner: acme
+    name: shop
+workerDefaults: {}
+x-amp:
+  testPaths: ["tests/**"]
+  protectedPaths: ["deploy/**"]
+blueprint:
+  worker: foreman
+  start:
+    to: specify
+  stages:
+    specify:
+      worker: implementer
+      prompt: Write the tests that the criteria ask for.
+      to: agree
+      x-amp:
+        proof: specified
+    agree:
+      worker: reviewer
+      prompt: Compare the tests with the criteria.
+      to:
+        - stage: specify
+          when: Something must be fixed.
+        - stage: build
+          when: Nothing must be fixed.
+      x-amp:
+        proof: agreed
+    build:
+      worker: implementer
+      prompt: Build the feature.
+      to: end
+      x-amp:
+        proof: built

@@ -34,4 +34,4 @@ Rejected:
 - A line that only adds code can still change behaviour. Nothing but a reader finds that.
 - A ticket that needs a new dependency or a protected file goes to a person.
 - Refactorings have no place here: they change no behaviour, so no test fails before them.
-- The parts come one after the other. So far the controller carries out 1 to 3 ([docs/controller.md](../controller.md#writing-the-tests-for-a-feature)).
+- The controller carries out all four parts ([docs/controller.md](../controller.md#writing-the-tests-for-a-feature)).

@@ -7,8 +7,8 @@ would be released unseen.
 """
 
 import re
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from markdown_it import MarkdownIt
@@ -67,10 +67,17 @@ class CriterionState:
 
     criterion: Criterion
     # `open`: nothing is proven yet. `failing`: at least one test fails without the feature.
-    # `holding`: its tests do not fail without it. `byHand`.
+    # `holding`: its tests do not fail without it. `byHand`. With the feature, once every check
+    # passes: `proven`, when it was failing, and `heldBefore`, when it was holding.
     state: str
     # The names, and whether each fails without the feature.
     tests: tuple[tuple[str, bool], ...] = ()
+
+
+def with_feature(states: Iterable[CriterionState]) -> tuple[CriterionState, ...]:
+    """Where these criteria stand once the feature is built and every check passes."""
+    after = {"failing": "proven", "holding": "heldBefore"}
+    return tuple(replace(one, state=after.get(one.state, one.state)) for one in states)
 
 
 def before_any_run(criteria: list[Criterion]) -> list[CriterionState]:
@@ -235,6 +242,12 @@ def _is_by_hand(item: _Item) -> bool:
 
 def numbered(criteria: list[Criterion]) -> str:
     return "\n".join(f"{one.number}. {one.text}" for one in criteria)
+
+
+def changes_in_words(changed: Sequence[tuple[str, int]], criteria: Sequence[Criterion]) -> str:
+    """Each file with tests that were there and are changed, with its criterion."""
+    texts = {one.number: one.text for one in criteria}
+    return "\n".join(f"{file}\n   for {number}. {texts[number]}" for file, number in changed)
 
 
 def _shown(inline: Token) -> str:

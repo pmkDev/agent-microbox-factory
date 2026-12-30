@@ -75,7 +75,9 @@ def bundle_commit(
     bundle = folder / "start.bundle"
     repository = fetched(url, token, commit, folder)
     if patches:
-        message = f"The files of {commit} with what is proven so far: the test, and any fix"
+        message = (
+            f"The files of {commit} with what is proven so far: tests, and what builds on them"
+        )
         commit = _commit(repository, tree_after(repository, commit, patches), message)
     if not configs:
         commit = _without_configs(repository, commit)

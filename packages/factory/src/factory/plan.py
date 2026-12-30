@@ -15,7 +15,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 from factory.amp import LONGEST_TASK
-from factory.criteria import criteria_in, numbered
+from factory.criteria import changes_in_words, criteria_in, numbered
 from factory.directory import read_factory
 from factory.documents import DocumentError
 from factory.findings import FINDINGS_FILE, as_text, findings_schema
@@ -25,11 +25,17 @@ from factory.labels import RELEASED
 from factory.limits import Limits
 from factory.patch import read_patch
 from factory.problem import Problem, RefusedError
-from factory.proof import FIX_FILE, REPRODUCTION_FILE, fix_schema, reproduction_schema
+from factory.proof import (
+    BUILD_FILE,
+    FIX_FILE,
+    REPRODUCTION_FILE,
+    build_schema,
+    fix_schema,
+    reproduction_schema,
+)
 from factory.rules import FACTORY_FILE, Parts
 from factory.specification import (
     SPECIFICATION_FILE,
-    changes_in_words,
     in_words,
     specification_schema,
 )
@@ -184,6 +190,7 @@ class Plan:
             "fixed": self._fix(),
             "specified": self._specification(),
             "agreed": self._test_review(),
+            "built": self._build(),
             "reviewed": [],
         }
         criteria = criteria_in(issue.text) if self.needs_criteria else []
@@ -291,8 +298,24 @@ class Plan:
             f"schema:\n\n{findings_schema()}",
         ]
 
+    def _build(self) -> list[str]:
+        """What a worker is told whose stage has the proof `built`."""
+        return [
+            *self._solution("feature cannot be built"),
+            f"Then write the file {BUILD_FILE}, also when there is no feature. Nothing else that "
+            "you say is read. The file is JSON and follows this schema:\n\n"
+            f"{build_schema()}",
+        ]
+
     def _fix(self) -> list[str]:
         """What a worker is told whose stage has the proof `fixed`."""
+        return [
+            *self._solution("bug cannot be fixed"),
+            f"Then write the file {FIX_FILE}, also when there is no fix. Nothing else that you say "
+            f"is read. The file is JSON and follows this schema:\n\n{fix_schema()}",
+        ]
+
+    def _solution(self, impossible: str) -> list[str]:
         own = f", {', '.join(self.protected_paths)}" if self.protected_paths else ""
         return [
             "The checks in .amp.toml run again with your patch, and every one has to pass.",
@@ -300,9 +323,7 @@ class Plan:
             f"{', '.join(self.test_paths)}. The same holds for .github/, .amp.toml, "
             f".microbox.toml, .gitmodules{own}, every lockfile and every file that names "
             "dependencies. A patch that touches one of them is refused, and a person takes over. "
-            "When the bug cannot be fixed without it, change nothing.",
-            f"Then write the file {FIX_FILE}, also when there is no fix. Nothing else that you say "
-            f"is read. The file is JSON and follows this schema:\n\n{fix_schema()}",
+            f"When the {impossible} without it, change nothing.",
         ]
 
 
@@ -322,7 +343,20 @@ def stage_task(assignment: Assignment, stage: str, note: str = "") -> str | None
     foreman wants of it."""
     work = assignment.stages[stage]
     before, there = list[str](), "nothing of the earlier runs is there"
-    if work.is_fix and assignment.test is not None:
+    if work.proof == "built" and assignment.test is not None:
+        there += " but the tests and their shells"
+        changed = read_patch(assignment.test.patch)
+        before = [
+            "On top of that commit your folder holds the tests for the acceptance criteria, which "
+            "another agent wrote, and empty shells of what they call. Some of the tests fail, "
+            "because the feature is not there. Build the feature so that they pass, and so that it "
+            "does what the criteria say also where no test looks. Do not make a case for the "
+            "values in a test. The shells are yours to change.",
+            f"How the criteria stand now:\n\n{in_words(assignment.test.criteria)}",
+            "The files that the tests and shells are in: "
+            f"{', '.join(repr(path) for path in sorted(p for c in changed for p in c.paths))}.",
+        ]
+    elif work.is_solution and assignment.test is not None:
         files = sorted(path for c in read_patch(assignment.test.patch) for path in c.paths)
         named = (
             f"The new test is called {assignment.test.test_name!r}, a name that an agent gave it. "
@@ -420,7 +454,8 @@ def foreman_task(assignment: Assignment) -> str | None:
     elif assignment.criteria and assignment.test is not None:
         begins = (
             "Your files hold the tests that were proven for the criteria, and the shells that they "
-            "need. So do those of a run that reviews them, or corrects them after a review. A run "
+            "need. So do those of a run that reviews them, corrects them after a review or builds "
+            "the feature. A run "
             "begins with nothing else,"
         )
     elif assignment.test is not None:
@@ -570,6 +605,9 @@ def _not_yet(parts: Parts) -> Iterator[Problem]:
                 "a stage with the proof 'fixed' can only lead to end yet, or to one with the "
                 "proof 'reviewed'"
             )
+            yield Problem(FACTORY_FILE, f"{place}.to", reason)
+        if stage[EXTENSION]["proof"] == "built" and ways != [END]:
+            reason = "a stage with the proof 'built' can only lead to end yet"
             yield Problem(FACTORY_FILE, f"{place}.to", reason)
         if stage[EXTENSION]["proof"] == "specified" and (
             len(ways) > 1 or (ways != [END] and proof_of[ways[0]] != "agreed")
