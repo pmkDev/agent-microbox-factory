@@ -123,7 +123,7 @@ The maintainer applied all three to this repository, agent-microbox and agent-mi
 - The REST timeline lists a new title, but not an edited text.
 - Times are in whole seconds. An edit in the same second as the label has to count as an edit after it.
 
-**Marking a draft as ready** works only through GraphQL (`markPullRequestReadyForReview`), and others report that an App's token needs `Contents: write` for it besides `Pull requests: write` ([one report](https://github.com/agentes-chat/agentes-chat/issues/1310)). The controller asks for both. Not tried with this App yet; if GitHub refuses, the draft stays a draft and the issue says why.
+**Marking a draft as ready** works only through GraphQL (`markPullRequestReadyForReview`), and others report that an App's token needs `Contents: write` for it besides `Pull requests: write` ([one report](https://github.com/agentes-chat/agentes-chat/issues/1310)). The controller asks for both, and with them it works for this App ([seen on 30 December 2026](acceptance.md)). If GitHub refuses, the draft stays a draft and the issue says why.
 
 **What right does the account have that set the label?** The App may ask `GET /repos/{owner}/{repo}/collaborators/{login}/permission`.
 
