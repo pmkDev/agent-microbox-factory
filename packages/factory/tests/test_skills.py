@@ -1,6 +1,8 @@
 """The skills of a worker reach its agent, further files included (docs/factory-format.md)."""
 
+import json
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -9,6 +11,9 @@ from pathlib import Path
 
 import pytest
 from factories import EXAMPLES, SHOP, Start, attempts, fixes, in_turn, proposes
+from factory.cli import main
+from factory.github import Subject
+from factory.plan import load_plan
 from factory.skills import FILES_FOLDER
 from fake_amp import FakeAmp
 from fake_github import FakeGitHub
@@ -210,3 +215,48 @@ def test_an_agent_does_not_start_without_the_files_of_its_skills(
     )
     assert done.returncode == 1
     assert not (tmp_path / "ran").exists()
+
+
+@pytest.mark.parametrize("name", ["review", "bugfix", "fix", "specify"])
+def test_there_is_a_task_for_the_largest_skill_that_the_check_accepts(
+    name: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    factory = with_skill(example(name, tmp_path), "skills", "long", {"notes.md": BINARY})
+    file = factory / "skills/long/SKILL.md"
+    text, room = file.read_text(), 56 * 1024
+    file.write_text(text + "a" * room)
+    assert main(["check", str(factory)]) == 1
+    # The most that any worker's task takes.
+    most = max(map(int, re.findall(r"automations take (\d+) bytes", capsys.readouterr().err)))
+    file.write_text(text + "a" * (room - (most - room) - 1))
+    assert main(["check", str(factory)]) == 0
+
+    plan = load_plan(factory)
+    criteria = "## Acceptance criteria\n\n- [ ] It costs 2.\n"
+    subject = Subject("pull", "acme/shop", 1, "Too cheap", criteria, frozenset(), (), "")
+    prompt = plan.triggers[0].prompt
+    if name == "review":
+        assert plan.review(subject, prompt, "+2\n", [], "")
+    else:
+        assert plan.assignment(subject, "0" * 40, prompt, [])
+
+
+def test_work_goes_on_that_a_controller_without_such_files_began(
+    github: FakeGitHub, amp: FakeAmp, start: Start, state_dir: Path
+) -> None:
+    amp.agent, amp.still_running = in_turn(attempts(), fixes()), 1_000_000
+    github.push_main(SHOP)
+    issue = github.open_issue(*RELEASE)
+    with start(EXAMPLES / "fix") as controller:
+        controller.wait_until(lambda: "started run" in controller.output())
+    file = state_dir / "state.json"
+    state = json.loads(file.read_text())
+    assignment = state["items"][0]["assignment"]
+    for part in (assignment["foreman"], *assignment["stages"].values()):
+        assert part.pop("skill_files") == ""
+    file.write_text(json.dumps(state))
+    amp.still_running = 0
+    for run in amp.runs.values():
+        run.still_running = 0
+    with start(EXAMPLES / "fix") as controller:
+        controller.wait_until(lambda: "ready-for-human" in issue.labels)

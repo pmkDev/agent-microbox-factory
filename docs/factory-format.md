@@ -28,15 +28,15 @@ README.md                                  # optional, for people; ignored
 workers/<name>/worker.md                   # exactly one worker is the foreman
 workers/<name>/skills/<skill>/SKILL.md     # only for this worker; wins over a shared skill of the same name
 skills/<skill>/SKILL.md                    # for all workers
-(workers/<name>/)skills/<skill>/<file>     # what else the skill needs, in as many directories as it likes
+(workers/<name>/)skills/<skill>/<file>     # what else the skill needs, at most 10 directories deep
 automations/<name>/automation.md           # what starts the blueprint
 stages/<name>.md                           # prompts that the blueprint refers to; another place is allowed too, at most 10 directories deep
 ```
 
-- Any other file is refused, and so is a worker that is neither the foreman nor in a stage. Next to a `SKILL.md` any regular file is accepted, of up to 1 MiB; see [Skills](#skills).
+- Any other file is refused, and so is a worker that is neither the foreman nor in a stage. Next to a `SKILL.md` any regular file is accepted, of up to 1 MiB and at most 10 directories deep; see [Skills](#skills).
 - Symbolic links in the directory are refused and not followed.
 - YAML is read strictly: a key that is there twice, a key that is not text (write `"on"`, not `on`), aliases (`*name`), tags (`!!name`) and numbers that are not finite (`.nan`, `.inf`) are errors. A file may have 1 MiB and nest 50 levels.
-- For each worker its prompt, its skills with their further files in packed form, the longest prompt of its stages and the longest prompt of an automation must stay below 64 KiB together, which is what AMP takes as a task. The issue or pull request comes on top, so stay well below.
+- For each worker its prompt, its skills with their further files in packed form, the longest prompt of its stages and the longest prompt of an automation must stay below 56 KiB together. AMP takes 64 KiB as a task, and the controller's own text needs the rest. The issue or pull request comes on top, so stay well below.
 
 ## Skills
 

@@ -121,33 +121,35 @@ def _read(root: Path, problems: list[Problem]) -> Parts:
         wrong_in_automation,
     )
     skill_texts = read_all([file for file in files if _SKILL.fullmatch(file)], wrong_in_skill)
-    further = {
-        file: [f for f in files if f != file and f.startswith(file.removesuffix(SKILL_FILE))]
-        for file in skill_texts
-    }
 
-    def skill_file(folder: str, file: str) -> SkillFile | None:
-        content = read(file, read_bytes)
-        if content is None:
-            return None
-        # As git has it, which keeps nothing else of a file's mode.
-        is_executable = bool((root / file).stat().st_mode & stat.S_IXUSR)
-        return SkillFile(file.removeprefix(folder), content, is_executable)
+    def next_to(skill: str) -> tuple[SkillFile, ...]:
+        folder = skill.removesuffix(SKILL_FILE)
+        contents = {
+            file: read(file, read_bytes)
+            for file in files
+            if file.startswith(folder) and file != skill
+        }
+        return tuple(
+            # As git has it, which keeps nothing else of a file's mode.
+            SkillFile(
+                file.removeprefix(folder),
+                content,
+                is_executable=bool((root / file).stat().st_mode & stat.S_IXUSR),
+            )
+            for file, content in contents.items()
+            if content is not None
+        )
 
     skills = {
-        file: Skill(
-            file,
-            text.head,
-            text.body,
-            tuple(
-                filter(None, (skill_file(file.removesuffix(SKILL_FILE), f) for f in further[file]))
-            ),
-        )
-        for file, text in skill_texts.items()
+        file: Skill(file, text.head, text.body, next_to(file)) for file, text in skill_texts.items()
     }
     factory = read(FACTORY_FILE, read_yaml, wrong_in_factory)
     known = {FACTORY_FILE, *workers, *automations, *skills}
-    known |= {file for files_of_one in further.values() for file in files_of_one}
+    known |= {
+        f"{file.removesuffix(SKILL_FILE)}{one.path}"
+        for file, skill in skills.items()
+        for one in skill.files
+    }
     return Parts(
         factory=factory or {},
         workers={file.split("/")[1]: text for file, text in workers.items()},

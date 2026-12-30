@@ -532,7 +532,7 @@ def test_a_task_that_amp_could_not_take_is_refused(bugfix: Path) -> None:
         file.write("é" * 32 * 1024)
     (reason,) = refusal(bugfix)
     assert reason.startswith("workers/implementer/worker.md: its prompt, its skills and")
-    assert "of the 65536 bytes" in reason
+    assert "AMP takes 65536 as a task" in reason
 
 
 def test_further_files_that_do_not_fit_into_a_task_are_refused(bugfix: Path) -> None:
@@ -543,7 +543,7 @@ def test_further_files_that_do_not_fit_into_a_task_are_refused(bugfix: Path) -> 
     data.write_bytes(os.urandom(50 * 1024))
     (reason,) = refusal(bugfix)
     assert reason.startswith("workers/implementer/worker.md: its prompt, its skills and")
-    assert reason.endswith("of them the packed files of its skills")
+    assert "of them the packed files of its skills" in reason
 
 
 def test_a_further_file_that_is_too_large_is_not_read(bugfix: Path) -> None:
@@ -556,7 +556,7 @@ def test_a_further_file_that_is_too_large_is_not_read(bugfix: Path) -> None:
 def test_a_worker_s_own_skill_replaces_the_shared_one_of_the_same_name(bugfix: Path) -> None:
     shared = bugfix / "skills/small-changes/SKILL.md"
     shared.parent.mkdir(parents=True)
-    long = "a" * 60 * 1024
+    long = "a" * 50 * 1024
     shared.write_text(f"---\nname: small-changes\ndescription: Long.\n---\n{long}\n")
     with (bugfix / "workers/implementer/skills/small-changes/SKILL.md").open("a") as file:
         file.write("b" * 10 * 1024)

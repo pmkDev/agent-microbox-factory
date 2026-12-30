@@ -393,9 +393,7 @@ def _shown_result(number: int, result: StageResult) -> str:
     )
 
 
-def as_task(
-    agent: str, *parts: str, tools: tuple[str, ...] = (), skill_files: str = ""
-) -> str | None:
+def as_task(agent: str, *parts: str, skill_files: str, tools: tuple[str, ...] = ()) -> str | None:
     """The command for a run of this agent, or None when AMP would not take it."""
     text = "\n\n".join(parts).replace("\0", "\ufffd")
     task = unpacking(skill_files) + (text if agent == SCRIPTED else _claude(text, tools))

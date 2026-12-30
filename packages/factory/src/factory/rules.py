@@ -13,6 +13,8 @@ from factory.subset import EXTENSION
 FACTORY_FILE = "factory.yaml"
 # AMP refuses a longer task (its run interface, "Starting a run").
 _LONGEST_TASK = 64 * 1024
+# Of these, what the controller says itself, about the proof of a stage for example.
+_OWN_TEXT = 8 * 1024
 # For people. The only file that may be there without a meaning for the factory.
 README_FILE = "README.md"
 
@@ -238,12 +240,12 @@ def _task_lengths(parts: Parts) -> Iterator[Problem]:
             + max(map(_size, prompts[name]))
             + start
         )
-        if length >= _LONGEST_TASK:
+        if length >= _LONGEST_TASK - _OWN_TEXT:
             packed_files = f", {files} of them the packed files of its skills" if files else ""
             reason = (
                 "its prompt, its skills and the longest prompts of its stages and of the "
-                f"automations take {length} of the {_LONGEST_TASK} bytes that AMP takes as a task"
-                f"{packed_files}"
+                f"automations take {length} bytes{packed_files}. AMP takes {_LONGEST_TASK} as a "
+                f"task, and {_OWN_TEXT} of them are for the controller's own text"
             )
             yield Problem(worker.file, "", reason)
 
