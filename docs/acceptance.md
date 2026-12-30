@@ -34,7 +34,7 @@ Checked by hand afterwards: the test fails without the fix and passes with it, a
 
 - **A rework on the real GitHub.** The review found nothing, so there was nothing to rework. Only tests against a fake GitHub cover it.
 - **A pull request from a fork.** See [the note in the issue](https://github.com/pmkDev/agent-microbox-factory/issues/14#issuecomment-8125611152): try it before the factory reviews pull requests of strangers.
-- **What the trial set cost.** `factory trial` does not print it.
+- **What the trial set cost.** `factory trial` did not print it yet.
 - **A hard bug.** This one was small, and its issue named the function.
 
 ## Doing it again

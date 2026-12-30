@@ -2,6 +2,7 @@
 
 import argparse
 import math
+import os
 import sys
 from collections.abc import Callable
 from pathlib import Path
@@ -22,7 +23,8 @@ from factory.record import Records, export
 from factory.rules import FACTORY_FILE
 from factory.service import ServiceError
 from factory.state import State, StateError, StopMark
-from factory.trial import Trial, TrialError, Verdict, read_cases, summary
+from factory.trial import Trial, TrialError, Verdict, read_set
+from factory.trial_result import TrialResult, last_of_each, place_for_result
 from factory.version import controller_version
 
 # In the state directory.
@@ -89,14 +91,35 @@ def main(arguments: list[str] | None = None) -> int:
 
     trial = commands.add_parser(
         "trial",
-        help="have a review factory review pull requests with planted bugs, and say what it found",
+        help="have a review factory review pull requests with planted bugs, and say if it passed",
         description="Starts one run in AMP for each case, one after the other. With a real model "
-        "each costs money. Exits with 0 when every case has a result, whatever was found.",
+        "each costs money. Exits with 0 when every case of the set passed, and with 1 otherwise "
+        "(trials/review/README.md).",
         formatter_class=formatter,
     )
     trial.add_argument("directory", type=Path, help="the factory directory")
     trial.add_argument("cases", type=Path, help="the trial set, such as trials/review")
-    trial.add_argument("--case", action="append", default=[], help="only this one; repeatable")
+    trial.add_argument(
+        "--case",
+        action="append",
+        default=[],
+        help="only this one, so that the trial cannot pass; may be given several times",
+    )
+    trial.add_argument(
+        "--repeat-failed",
+        action="store_true",
+        help="try a failed case once more, which costs another run; the result says so",
+    )
+    trial.add_argument(
+        "--without-skills",
+        action="store_true",
+        help="leave out the factory's skills, to compare; never counts for a version",
+    )
+    trial.add_argument(
+        "--result",
+        type=Path,
+        help="the file to write the result to; without it, trial-<time>.json where you are",
+    )
     _with_amp(trial)
     trial.add_argument(
         "--poll-seconds", type=_seconds, default=5.0, help="the time between two looks at a run"
@@ -322,26 +345,34 @@ def _labels(options: argparse.Namespace) -> int:
 
 
 def _trial(options: argparse.Namespace) -> int:
-    (plan,) = _each([options.directory], load_plan)
-    (cases,) = _each([options.cases], lambda folder: read_cases(folder, options.case))
+    without_skills: bool = options.without_skills
+    (plan,) = _each(
+        [options.directory], lambda folder: load_plan(folder, without_skills=without_skills)
+    )
+    (trial_set,) = _each([options.cases], lambda folder: read_set(folder, options.case))
+    file = place_for_result(options.result)
     amp = Amp(options.amp_url)
     trial = Trial(plan, amp, mock_model=options.allow_mock_model, poll_seconds=options.poll_seconds)
     trial.check_model()
     verdicts: list[Verdict] = []
     try:
         with interrupted_by_signals():
-            for case in cases:
-                verdict = trial.review(case, _say)
-                verdicts.append(verdict)
-                for line in verdict.lines():
-                    print(_one_line(line), flush=True)
+            for case in trial_set.cases:
+                for verdict in trial.tries(case, _say, repeat=options.repeat_failed):
+                    verdicts.append(verdict)
+                    for line in verdict.lines():
+                        _print(line)
     except KeyboardInterrupt:
         _say("stopped")
-    print()
-    for line in summary(verdicts):
-        print(line)
-    is_complete = len(verdicts) == len(cases) and not any(v.failure for v in verdicts)
-    return 0 if is_complete else 1
+    finally:  # also when nobody reads the output any more: the runs are paid for
+        result = TrialResult(
+            plan, trial_set, last_of_each(verdicts), without_skills, trial.model, trial.cost
+        )
+        result.write(file)
+        _say(f"the result is in {file}")
+    for line in ("", *result.lines()):
+        _print(line)
+    return 0 if result.has_passed else 1
 
 
 def _each[T](directories: list[Path], use: Callable[[Path], T]) -> list[T]:
@@ -362,6 +393,16 @@ def _github(options: argparse.Namespace) -> GitHub:
         raise KeyFileError(f"{options.key_file}: cannot be read: {reason}") from None
     except KeyFileError as error:
         raise KeyFileError(f"{options.key_file}: {error}") from None
+
+
+def _print(line: str) -> None:
+    """For a trial, whose exit code has a meaning also when nobody reads the output any more."""
+    try:
+        print(_one_line(line), flush=True)
+    except OSError as error:
+        # Python would try to write the rest once more at the end, and exit with 120 for that.
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        raise TrialError(f"the output cannot be written: {error.strerror}") from error
 
 
 def _say(text: str) -> None:

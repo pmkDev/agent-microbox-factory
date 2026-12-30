@@ -6,6 +6,7 @@ Terms from AMP (run, run interface, run log, factory state, check, agent definit
 |---|---|---|
 | **Factory** | A directory in the Open Factory Spec format that turns one kind of work item into one kind of result ([docs/factory-format.md](docs/factory-format.md)). | pipeline, workflow |
 | **Fingerprint** | SHA-256 over all files of a factory directory: their paths, their contents and whether they can be executed ([docs/factory-format.md](docs/factory-format.md#fingerprint)). The same fingerprint always means the same factory. | version, hash |
+| **Behaviour digest** | SHA-256 over what the agents get from a factory: prompts, skills, models and agent definitions, without limits, paths and repositories ([docs/factory-format.md](docs/factory-format.md#behaviour-digest)). | |
 | **Work item** | What a factory works on: an issue for a factory that fixes bugs or builds features, a pull request at one commit for the review factory. | job, task (the text a run gets) |
 | **Controller** | The program that carries out what the factories describe. The only part with rights. | orchestrator |
 | **Foreman** | The agent that chooses the next step. Its proposal is input to the controller, never a command. | orchestrator, manager |
@@ -27,7 +28,8 @@ Terms from AMP (run, run interface, run log, factory state, check, agent definit
 | **Shell** | Code outside the test paths that only makes a test run: a function, type or option without behaviour. | stub, mock |
 | **Rework** | A change to the fix or the feature after a review of its draft with must-fix findings. | retry (the same stage again after it failed) |
 | **Evidence record** | The file that ties together all that happened to one work item ([docs/evidence-record.md](docs/evidence-record.md)). | audit log |
-| **Trial set** | Pull requests with planted bugs, as folders in `trials/`, by which a review factory is measured ([trials/review/README.md](trials/review/README.md)). | benchmark (the Open Factory Spec's own format, refused so far) |
+| **Trial set** | Pull requests with planted bugs, as folders, by which a review factory is measured ([trials/review/README.md](trials/review/README.md)). | benchmark (the Open Factory Spec's own format, refused so far) |
+| **Trial** | One pass of a review factory over a trial set. It passes when all cases do ([trials/review/README.md](trials/review/README.md#when-it-passes)). | test run, eval |
 | **Target repository** | A repository that a factory works on, named in its `factory.yaml`. | |
 | **Test path** | A place in a target repository where its tests are. A reproduction touches nothing else, a fix never touches it, a specification only adds lines elsewhere. | |
 | **Protected path** | A file that no patch of an agent may touch. A person has to take over. | |

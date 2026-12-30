@@ -1,4 +1,5 @@
-"""Has a review factory review pull requests with planted bugs, and says which it found.
+"""Has a review factory review pull requests with planted bugs, and says which it found and whether
+it passed. `factory/trial_result.py` keeps that.
 
 GitHub is not involved. A case of a trial set is a folder (trials/review/README.md): the files of a
 repository, those that the pull request changes, and a `case.yaml` that says what is wrong with
@@ -10,11 +11,14 @@ import shutil
 import tempfile
 import time
 from collections.abc import Callable, Iterator, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
+from typing import Any, Literal
 
 from factory.amp import Amp, Run, UnansweredStartError
 from factory.answer import NoAnswerError
+from factory.cost import NOT_STARTED, Cost, cost_of
+from factory.digest import digest_of_files
 from factory.documents import DocumentError, read_text, read_yaml
 from factory.findings import Finding, read_findings
 from factory.github import LinkedIssue, Subject
@@ -26,6 +30,7 @@ from factory.problem import Problem, RefusedError
 from factory.record import Outputs
 from factory.schema import violations
 from factory.service import AnswerTooLargeError, RefusedRequestError, ServiceError
+from factory.state import now
 
 CASE_FILE = "case.yaml"
 _SCHEMA = "trial.schema.json"
@@ -69,9 +74,48 @@ class Case:
         return self.folder.name
 
 
+@dataclass(frozen=True)
+class TrialSet:
+    name: str
+    # Over the files of all its cases, also of those that are left out here.
+    digest: str
+    cases: tuple[Case, ...]
+    # The names of those that are not to be tried.
+    left_out: tuple[str, ...]
+
+
+def read_set(folder: Path, names: Sequence[str] = ()) -> TrialSet:
+    """A trial set, of which only the cases with these names are to be tried, or all without any.
+    Raises `RefusedError`."""
+    cases = read_cases(folder, names)
+    everything = _case_folders(folder)
+    problems: list[Problem] = []
+    files: list[str] = []
+    for path in sorted(path for case in everything for path in (case, *case.rglob("*"))):
+        name = path.relative_to(folder).as_posix()
+        if path.is_symlink():
+            problems.append(Problem(name, "", "symbolic links are not followed"))
+        elif path.is_file():
+            files.append(name)
+    digest = digest_of_files(folder, files, problems)
+    if problems:
+        raise RefusedError(problems)
+    tried = {case.name for case in cases}
+    return TrialSet(
+        name=folder.resolve().name,
+        digest=digest,
+        cases=tuple(cases),
+        left_out=tuple(case.name for case in everything if case.name not in tried),
+    )
+
+
+def _case_folders(folder: Path) -> list[Path]:
+    return sorted(file.parent for file in folder.glob(f"*/{CASE_FILE}"))
+
+
 def read_cases(folder: Path, names: Sequence[str] = ()) -> list[Case]:
     """The cases of this trial set, or those with these names. Raises `RefusedError`."""
-    found = sorted(file.parent for file in folder.glob(f"*/{CASE_FILE}"))
+    found = _case_folders(folder)
     chosen = [case for case in found if not names or case.name in names]
     problems = [Problem(name, "", "is no case") for name in names if (folder / name) not in chosen]
     if not found:
@@ -135,9 +179,21 @@ class Verdict:
     others: tuple[Finding, ...] = ()
     # Why there are no findings that could be compared.
     failure: str = ""
+    # Whether the case failed before, and this is its second and last try.
+    is_repeated: bool = False
+
+    @property
+    def has_passed(self) -> bool:
+        """Each planted bug is found. Where none is, nothing must be fixed."""
+        if self.failure:
+            return False
+        if not self.case.planted:
+            return not any(finding.must_fix for finding in self.others)
+        return all(findings for _, findings in self.found)
 
     def lines(self) -> Iterator[str]:
-        yield self.case.name
+        again = ", repeated" if self.is_repeated else ""
+        yield f"{self.case.name}{again}: {'passed' if self.has_passed else 'FAILED'}"
         if self.failure:
             yield f"  NO RESULT  {self.failure}"
         for planted, findings in self.found:
@@ -175,6 +231,10 @@ def summary(verdicts: Sequence[Verdict]) -> list[str]:
     return lines
 
 
+# What answered. `unknown` when AMP cannot say it of every run.
+type Model = Literal["real", "mock", "unknown"]
+
+
 class Trial:
     def __init__(self, plan: Plan, amp: Amp, *, mock_model: bool, poll_seconds: float) -> None:
         triggers = [trigger for trigger in plan.triggers if trigger.kind == "pull"]
@@ -186,6 +246,23 @@ class Trial:
         self._amp = amp
         self._mock_model = mock_model
         self._poll_seconds = poll_seconds
+        # Every start, as `cost_of` wants it.
+        self._runs: list[dict[str, Any]] = []
+        # What answered in each run that could be judged, as `GET /v1/upstream` names it.
+        self._upstreams: set[str | None] = set()
+
+    @property
+    def cost(self) -> Cost | None:
+        """What all runs cost so far, or None when AMP was asked for none or refused them."""
+        if not self._runs:
+            return None
+        return cost_of(self._runs) or Cost(None, incomplete=True)
+
+    @property
+    def model(self) -> Model:
+        if "mock" in self._upstreams:
+            return "mock"
+        return "real" if self._upstreams and None not in self._upstreams else "unknown"
 
     def check_model(self) -> None:
         """Raises `TrialError` when AMP would not answer with the real model."""
@@ -194,6 +271,13 @@ class Trial:
             raise TrialError("AMP does not know for certain which model answers")
         if upstream.name == "mock" and not self._mock_model:
             raise TrialError("AMP answers with the mock model (--allow-mock-model)")
+
+    def tries(self, case: Case, say: Callable[[str], None], *, repeat: bool) -> Iterator[Verdict]:
+        """What came of the case, and once more when it failed and may be repeated."""
+        verdict = self.review(case, say)
+        yield verdict
+        if repeat and not verdict.has_passed:
+            yield replace(self.review(case, say), is_repeated=True)
 
     def review(self, case: Case, say: Callable[[str], None]) -> Verdict:
         """One run in AMP, awaited. It is stopped when this is interrupted."""
@@ -231,6 +315,7 @@ class Trial:
         if run.status != "succeeded":
             return Verdict(case, failure=f"the run ended as {run.status}: {run.error}")
         ran = Outputs(factory_state=self._patiently(lambda: self._amp.factory_state(run_id)))
+        self._upstreams.add(ran.model_upstream)
         if wrong := wrong_model(
             ran.models, ran.model_upstream, self._plan.first.model, mock_model=self._mock_model
         ):
@@ -254,10 +339,16 @@ class Trial:
         """The run on this work and its id, once it is over. When this ends before, so does the
         run, or `say` is told that it may go on."""
         run_id = None
+        # Until its end is seen, nobody knows what it cost.
+        entry: dict[str, Any] = {"endedAt": now(), "status": NOT_STARTED, "usage": None}
+        self._runs.append(entry)
         try:
             run_id = self._start(case, commit, repository_id, work, say)
+            entry["status"] = "running"
             say(f"{case.name}: started run {run_id}")
-            return run_id, self._await(run_id)
+            run = self._await(run_id)
+            entry.update(endedAt=now(), status=run.status, usage=run.usage)
+            return run_id, run
         except KeyboardInterrupt:
             stop_raising_again()  # or it would cut off the stop
             self._stop(case, run_id, repository_id, say)
@@ -277,6 +368,9 @@ class Trial:
     ) -> str:
         try:
             return self._amp.start(work.agent, commit, repository_id, work.task)
+        except RefusedRequestError:
+            self._runs.pop()  # there is none, so it costs nothing
+            raise
         except UnansweredStartError:
             try:
                 run_id = self._patiently(lambda: self._amp.run_on(repository_id))
@@ -331,11 +425,15 @@ def _named(case: Case, run_id: str | None) -> str:
 
 def _commit(case: Case, repository: Path) -> tuple[str, str]:
     """Makes a repository with the pull request in it. Its commit and its patch."""
-    shutil.copytree(case.folder / "base", repository)
+    # `shutil.copy` gives each file a new time. With its old one, git could take a file of `pull/`
+    # for the one of the same size that it replaces.
+    shutil.copytree(case.folder / "base", repository, copy_function=shutil.copy)
     git(repository, "init", "--quiet")
     for message in ("Start", case.title):
         if message == case.title:
-            shutil.copytree(case.folder / "pull", repository, dirs_exist_ok=True)
+            shutil.copytree(
+                case.folder / "pull", repository, copy_function=shutil.copy, dirs_exist_ok=True
+            )
         git(repository, "add", "--all", "--force")
         git(repository, "commit", "--quiet", "--message", message)
     commit = git(repository, "rev-parse", "HEAD").decode().strip()

@@ -1,4 +1,4 @@
-"""`factory trial`: which planted bugs a review factory finds."""
+"""`factory trial`: which planted bugs a review factory finds, and whether it passed."""
 
 import json
 import os
@@ -63,9 +63,19 @@ def cases(tmp_path: Path) -> Path:
 
 
 @pytest.fixture
-def trial(cases: Path, amp: FakeAmp, capsys: pytest.CaptureFixture[str]) -> Trial:
-    def trial(*options: str) -> tuple[int, str, str]:
-        command = ["trial", str(FACTORY), str(cases), "--amp-url", amp.url]
+def trial(
+    cases: Path,
+    amp: FakeAmp,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> Trial:
+    results = tmp_path / "results"
+    results.mkdir()
+    monkeypatch.chdir(results)
+
+    def trial(*options: str, factory: Path = FACTORY) -> tuple[int, str, str]:
+        command = ["trial", str(factory), str(cases), "--amp-url", amp.url]
         code = main([*command, "--poll-seconds", "0.01", *options])
         said = capsys.readouterr()
         return code, said.out, said.err
@@ -94,12 +104,15 @@ def finds(*places: tuple[str, int, bool]) -> Callable[[Path, str], None]:
     return agent
 
 
+FINDS_ALL = finds(("price.py", 5, True), ("shop.py", 1, False))
+
+
 def test_it_says_which_planted_bugs_were_found(amp: FakeAmp, trial: Trial) -> None:
     amp.agent = finds(("price.py", 5, True), ("price.py", 1, False), ("shop.py", 9, True))
     code, out, _ = trial()
-    assert code == 0
+    assert code == 1
     assert out == (
-        "raise-price\n"
+        "raise-price: FAILED\n"
         "  found      The price is 3.\n"
         "             price.py:5 (must fix) Wrong in price.py.\n"
         "  MISSED     Nobody tests it.\n"
@@ -108,6 +121,10 @@ def test_it_says_which_planted_bugs_were_found(amp: FakeAmp, trial: Trial) -> No
         "\n"
         "planted bugs found: 1 of 2\n"
         "other findings: 2, of which must fix: 1\n"
+        "cases passed: 0 of 1\n"
+        "cost: an unknown amount\n"
+        "the trial DID NOT PASS\n"
+        "it does not count for a version: a case failed\n"
     )
 
 
@@ -124,7 +141,7 @@ def test_the_reviewer_gets_what_the_controller_gives_and_not_the_answers(
 
     amp.agent = agent
     code, out, _ = trial()
-    assert (code, "found: 0 of 2" in out) == (0, True)
+    assert (code, "found: 0 of 2" in out) == (1, True)
     assert set(files) == {"price.py", "shop.py", "AGENTS.md"}
     assert "return 3" in files["price.py"]
     (task,) = amp.tasks()
@@ -139,6 +156,21 @@ def test_the_reviewer_gets_what_the_controller_gives_and_not_the_answers(
         assert expected in task
     assert "The price is 3" not in task
     assert "planted" not in task
+
+
+def test_a_change_of_the_same_size_and_time_reaches_the_reviewer(
+    cases: Path, amp: FakeAmp, trial: Trial
+) -> None:
+    """As a checkout can leave the files of a set. git takes such a file for unchanged."""
+    amp.agent = finds()
+    (cases / "raise-price/base/price.py").write_text(
+        '"""Prices."""\n\n\ndef price() -> int:\n    return 1\n'
+    )
+    for file in cases.rglob("*.py"):
+        os.utime(file, (1_700_000_000, 1_700_000_000))
+    trial()
+    (task,) = amp.tasks()
+    assert "+    return 3" in task
 
 
 @pytest.mark.parametrize(
@@ -167,12 +199,14 @@ def test_a_case_without_a_result_is_not_counted_as_missed(
 
 
 def test_the_mock_model_reviews_only_when_that_is_allowed(amp: FakeAmp, trial: Trial) -> None:
-    amp.agent = finds()
+    amp.agent = FINDS_ALL
     amp.upstream = {"name": "mock", "leaving": None}
     code, _, err = trial()
     assert (code, amp.runs) == (1, {})
     assert "--allow-mock-model" in err
-    assert trial("--allow-mock-model")[0] == 0
+    code, out, _ = trial("--allow-mock-model")
+    assert (code, len(amp.runs)) == (0, 1)
+    assert "it does not count for a version: the mock model answered\n" in out
 
 
 @pytest.fixture
@@ -188,6 +222,7 @@ def program(cases: Path, amp: FakeAmp) -> Iterator[Program]:
             stderr=subprocess.STDOUT,
             text=True,
             env={**os.environ, **environment},
+            cwd=cases.parent,
         )
         started.append(process)
         return process
@@ -359,13 +394,13 @@ def test_a_trial_whose_terminal_is_closed_finishes_stopping_its_run(
 def test_a_trial_under_nohup_goes_on_when_its_terminal_is_closed(
     amp: FakeAmp, program: Program
 ) -> None:
-    amp.agent, amp.still_running = finds(("price.py", 5, True)), FOREVER
+    amp.agent, amp.still_running = FINDS_ALL, FOREVER
     process = program("nohup")
     interrupt(process, amp, signal.SIGHUP)
     next(iter(amp.runs.values())).still_running = 20
     output, _ = process.communicate(timeout=30)
     assert (process.returncode, amp.asked_to_stop) == (0, [])
-    assert "planted bugs found: 1 of 2\n" in output
+    assert "planted bugs found: 2 of 2\n" in output
 
 
 @pytest.mark.parametrize(
@@ -395,7 +430,7 @@ def test_a_case_without_the_files_of_its_pull_request_is_refused(cases: Path, tr
 
 
 def test_a_start_without_an_answer_is_found_again(amp: FakeAmp, trial: Trial) -> None:
-    amp.agent, amp.faults_after_start = finds(), 1
+    amp.agent, amp.faults_after_start = FINDS_ALL, 1
     assert trial()[0] == 0
     assert len(amp.runs) == 1
 
@@ -411,7 +446,7 @@ def test_a_run_survives_that_amp_is_silent_for_a_moment(
     amp: FakeAmp, trial: Trial, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Each question about the run gets no answer at first."""
-    amp.agent = finds(("price.py", 5, True))
+    amp.agent = FINDS_ALL
     asked: set[str] = set()
     ask = Service.ask
 
@@ -424,13 +459,13 @@ def test_a_run_survives_that_amp_is_silent_for_a_moment(
     monkeypatch.setattr(Service, "ask", sometimes)
     code, out, _ = trial()
     assert (code, len(asked), len(amp.runs)) == (0, 3, 1)
-    assert "found: 1 of 2" in out
+    assert "found: 2 of 2" in out
 
 
 def test_one_case_can_be_chosen(cases: Path, amp: FakeAmp, trial: Trial) -> None:
     shutil.copytree(cases / "raise-price", cases / "second")
     amp.agent = finds()
-    assert trial("--case", "second")[1].startswith("second\n")
+    assert trial("--case", "second")[1].startswith("second: FAILED\n")
     assert len(amp.runs) == 1
     assert "third: is no case" in trial("--case", "third")[2]
 

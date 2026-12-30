@@ -3,8 +3,6 @@
 Nothing here starts anything, writes a file or reaches a network.
 """
 
-import hashlib
-import os
 import re
 import stat
 from collections.abc import Callable, Iterator
@@ -12,6 +10,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
+from factory.digest import digest_of_files, is_executable
 from factory.documents import (
     DocumentError,
     read_bytes,
@@ -84,7 +83,7 @@ def read_factory(root: Path) -> Parts:
     if not problems:
         problems += wrong_between(parts)
     # Last, because by now no file is there that nothing uses, whatever its size.
-    fingerprint = "" if problems else _fingerprint(root, files, problems)
+    fingerprint = "" if problems else digest_of_files(root, files, problems)
     if problems:
         raise RefusedError(problems)
     return replace(parts, fingerprint=fingerprint)
@@ -138,7 +137,7 @@ def _read(root: Path, files: list[str], problems: list[Problem]) -> Parts:
             SkillFile(
                 file.removeprefix(folder),
                 content,
-                is_executable=_is_executable((root / file).stat().st_mode),
+                is_executable=is_executable((root / file).stat().st_mode),
             )
             for file, content in contents.items()
             if content is not None
@@ -161,26 +160,6 @@ def _read(root: Path, files: list[str], problems: list[Problem]) -> Parts:
         skills=skills,
         others={file: _text(root / file) for file in files if file not in known},
     )
-
-
-def _fingerprint(root: Path, files: list[str], problems: list[Problem]) -> str:
-    """The same for the same files, wherever they are. How it is made: docs/factory-format.md."""
-    whole = hashlib.sha256()
-    for name, file in sorted((os.fsencode(file), file) for file in files):
-        try:
-            with (root / file).open("rb") as content:
-                digest = hashlib.file_digest(content, "sha256").hexdigest()
-                kind = "x" if _is_executable(os.fstat(content.fileno()).st_mode) else "-"
-        except OSError as error:
-            problems.append(Problem(file, "", f"cannot be read: {error.strerror}"))
-            continue
-        whole.update(f"{digest} {kind} ".encode() + name + b"\0")
-    return whole.hexdigest()
-
-
-def _is_executable(mode: int) -> bool:
-    """As git has it, which keeps nothing else of a file's mode."""
-    return bool(mode & stat.S_IXUSR)
 
 
 def _files(root: Path, problems: list[Problem]) -> list[str]:

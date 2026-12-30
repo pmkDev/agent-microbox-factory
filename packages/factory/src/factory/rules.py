@@ -230,6 +230,17 @@ def _prompt_files(parts: Parts) -> dict[str, str]:
     }
 
 
+def prompt_of(parts: Parts, stage: dict[str, Any]) -> str:
+    """What this stage of an accepted directory tells its worker."""
+    prompt = stage["prompt"]
+    if isinstance(prompt, str):
+        return prompt.strip()
+    text = parts.others[PurePosixPath(prompt["file"]).as_posix()]
+    if isinstance(text, DocumentError):  # `wrong_between` refuses such a directory
+        raise text
+    return text.strip()
+
+
 def _automations(parts: Parts) -> Iterator[Problem]:
     # GitHub does not tell upper from lower case in these names.
     known = {f"{r['owner']}/{r['name']}".lower() for r in parts.factory["repositories"]}

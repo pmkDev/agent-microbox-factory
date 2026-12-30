@@ -30,6 +30,14 @@ The summary of an accepted directory has its fingerprint: one number for the sta
 
 What the factory does names it: [each result on GitHub](controller.md#which-version-did-it), the [evidence record](evidence-record.md#finding-the-work-of-one-fingerprint) and the [page](page.md#what-it-shows).
 
+## Behaviour digest
+
+A second number stands for what the agents get. [`factory trial`](../trials/review/README.md#the-result) writes it into its result, so that a trial holds for as long as the behaviour stays the same.
+
+- **In it:** the prompts of workers, stages and enabled automations, each worker's model and agent definition, the stages with their proofs and the ways between them, and every skill with its further files.
+- **Not in it:** limits, paths, repositories, whom an automation listens to, and what only a person reads, such as descriptions and the `README.md`. To change those needs no new trial.
+- **How it is made:** SHA-256 over these parts as JSON with sorted keys, see [`behaviour.py`](../packages/factory/src/factory/behaviour.py). Another version of the controller can make another one, which only means a new trial.
+
 ## Files
 
 ```text
