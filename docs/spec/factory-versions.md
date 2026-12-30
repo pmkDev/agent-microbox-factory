@@ -1,6 +1,6 @@
 # Spec: Factory versions and skills
 
-Status: proposed (merging this file approves it)
+Status: approved (maintainer, 2026-12-30)
 Date: 2026-12-30
 
 The design comes from the grilling session of 2026-12-30 with the maintainer. What was decided while writing is under [Decided after the session](#decided-after-the-session).
