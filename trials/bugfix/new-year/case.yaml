@@ -1,0 +1,8 @@
+issue:
+  title: No late fee for an invoice from December
+  text: |
+    An invoice of 200.00 was due on 28 December 2026 and was paid on 11 January 2027. That is two
+    weeks late, so the fee has to be 4.00. We charged 0.00.
+
+    The fee is 1 % of the total for each week that has begun after the due date. Whatever we work
+    out from the time since a due date has to be right for any two dates.

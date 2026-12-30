@@ -1,31 +1,29 @@
-"""Has a review factory review pull requests with planted bugs, and says which it found and whether
-it passed. `factory/trial_result.py` keeps that.
+"""What the trials of all factories have in common: a trial set, a verdict for each case, and the
+runs in AMP with what they cost. `factory/trial_review.py` and `factory/trial_bug.py` have the two
+kinds of cases, `factory/trial_result.py` keeps what came of a trial.
 
-GitHub is not involved. A case of a trial set is a folder (trials/review/README.md): the files of a
-repository, those that the pull request changes, and a `case.yaml` that says what is wrong with
-them. The reviewer gets the task and the files that the controller would hand over, and nothing of
-`case.yaml` but the titles and the issue.
+GitHub is not involved. A case is a folder, and no run gets more of it than the controller would
+hand over in real work.
 """
 
 import shutil
 import tempfile
 import time
+from abc import ABC, abstractmethod
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Literal
 
 from factory.amp import Amp, Run, UnansweredStartError
-from factory.answer import NoAnswerError
 from factory.cost import NOT_STARTED, Cost, cost_of
 from factory.digest import digest_of_files
-from factory.documents import DocumentError, read_text, read_yaml
-from factory.findings import Finding, read_findings
-from factory.github import LinkedIssue, Subject
-from factory.handover import bundle_commit, git
+from factory.documents import DocumentError
+from factory.github import Subject
+from factory.handover import Bundle, git
 from factory.interrupt import stop_raising_again
 from factory.judge import wrong_model
-from factory.plan import RULES_FILES, Plan, Work
+from factory.plan import Plan, Work
 from factory.problem import Problem, RefusedError
 from factory.record import Outputs
 from factory.schema import violations
@@ -33,8 +31,7 @@ from factory.service import AnswerTooLargeError, RefusedRequestError, ServiceErr
 from factory.state import now
 
 CASE_FILE = "case.yaml"
-_SCHEMA = "trial.schema.json"
-# What the reviewer is told. The repository does not exist.
+# What the workers are told. The repository does not exist.
 _REPOSITORY = "example/trial"
 # How many looks in a row AMP may leave without an answer.
 _PATIENCE = 12
@@ -44,50 +41,77 @@ class TrialError(Exception):
     """The trial cannot be made at all."""
 
 
-@dataclass(frozen=True)
-class Place:
-    file: str
-    first: int
-    last: int
-
-    def holds(self, finding: Finding) -> bool:
-        return finding.file.removeprefix("./") == self.file and (
-            self.first <= finding.line <= self.last
-        )
-
-
-@dataclass(frozen=True)
-class Planted:
-    bug: str
-    places: tuple[Place, ...]
+class NoResultError(Exception):
+    """Nothing came of a run that could be judged. Says why."""
 
 
 @dataclass(frozen=True)
 class Case:
     folder: Path
-    title: str
-    issue: tuple[str, str] | None
-    planted: tuple[Planted, ...]
 
     @property
     def name(self) -> str:
         return self.folder.name
 
 
+@dataclass(frozen=True, kw_only=True)
+class Verdict(ABC):
+    """What came of one case."""
+
+    case: Case
+    # Why there is nothing that could be judged.
+    failure: str = ""
+    # Whether the case failed before, and this is its second and last try.
+    is_repeated: bool = False
+
+    @property
+    def has_passed(self) -> bool:
+        return not self.failure and self._holds
+
+    @property
+    @abstractmethod
+    def _holds(self) -> bool:
+        """Whether what was judged is as it has to be."""
+
+    @abstractmethod
+    def _details(self) -> Iterator[str]: ...
+
+    def lines(self) -> Iterator[str]:
+        again = ", repeated" if self.is_repeated else ""
+        yield f"{self.case.name}{again}: {'passed' if self.has_passed else 'FAILED'}"
+        yield from (f"  {line}" for line in self._details())
+        if self.failure:
+            yield f"  NO RESULT  {self.failure}"
+
+    @staticmethod
+    @abstractmethod
+    def count(verdicts: Sequence["Verdict"]) -> list[str]:
+        """What verdicts of this kind come to together."""
+
+
+def summary(verdicts: Sequence[Verdict]) -> list[str]:
+    lines = verdicts[0].count(verdicts) if verdicts else []
+    if missing := sum(bool(verdict.failure) for verdict in verdicts):
+        lines.append(f"cases without a result: {missing} of {len(verdicts)}")
+    return lines
+
+
 @dataclass(frozen=True)
-class TrialSet:
+class TrialSet[C: Case]:
     name: str
     # Over the files of all its cases, also of those that are left out here.
     digest: str
-    cases: tuple[Case, ...]
+    cases: tuple[C, ...]
     # The names of those that are not to be tried.
     left_out: tuple[str, ...]
 
 
-def read_set(folder: Path, names: Sequence[str] = ()) -> TrialSet:
+def read_set[C: Case](
+    folder: Path, read: Callable[[Path], C], names: Sequence[str] = ()
+) -> TrialSet[C]:
     """A trial set, of which only the cases with these names are to be tried, or all without any.
-    Raises `RefusedError`."""
-    cases = read_cases(folder, names)
+    `read` makes a case of its folder. Raises `RefusedError`."""
+    cases = read_cases(folder, read, names)
     everything = _case_folders(folder)
     problems: list[Problem] = []
     files: list[str] = []
@@ -113,17 +137,19 @@ def _case_folders(folder: Path) -> list[Path]:
     return sorted(file.parent for file in folder.glob(f"*/{CASE_FILE}"))
 
 
-def read_cases(folder: Path, names: Sequence[str] = ()) -> list[Case]:
+def read_cases[C: Case](
+    folder: Path, read: Callable[[Path], C], names: Sequence[str] = ()
+) -> list[C]:
     """The cases of this trial set, or those with these names. Raises `RefusedError`."""
     found = _case_folders(folder)
     chosen = [case for case in found if not names or case.name in names]
     problems = [Problem(name, "", "is no case") for name in names if (folder / name) not in chosen]
     if not found:
         problems.append(Problem(str(folder), "", f"no folder in it has a {CASE_FILE}"))
-    cases: list[Case] = []
+    cases: list[C] = []
     for case in chosen:
         try:
-            cases.append(_read_case(case))
+            cases.append(read(case))
         except DocumentError as error:
             problems.append(Problem(f"{case.name}/{CASE_FILE}", "", str(error)))
     if problems:
@@ -131,118 +157,15 @@ def read_cases(folder: Path, names: Sequence[str] = ()) -> list[Case]:
     return cases
 
 
-def _read_case(folder: Path) -> Case:
-    document = read_yaml(folder / CASE_FILE)
-    for part in ("base", "pull"):
-        if not (folder / part).is_dir():
-            raise DocumentError(f"the folder {part}/ is missing next to it")
-    for place, reason in violations(document, _SCHEMA):
-        raise DocumentError(f"{'.'.join(map(str, place))}: {reason}")
-    issue = document.get("issue")
-    return Case(
-        folder=folder,
-        title=document["title"],
-        issue=(issue["title"], issue["text"]) if issue else None,
-        planted=tuple(
-            Planted(
-                bug=planted["bug"],
-                places=tuple(
-                    _place(folder, p["file"], p["first"], p["last"]) for p in planted["places"]
-                ),
-            )
-            for planted in document["planted"]
-        ),
-    )
-
-
-def _place(folder: Path, name: str, first: str, last: str) -> Place:
-    file = folder / "pull" / name
-    lines = read_text(file if file.is_file() else folder / "base" / name).split("\n")
-    numbers: list[int] = []
-    for text in (first, last):
-        found = [number for number, line in enumerate(lines, 1) if text in line]
-        if len(found) != 1:
-            raise DocumentError(f"{name}: {len(found)} lines hold {text!r}, and it must be one")
-        numbers += found
-    if numbers[0] > numbers[1]:
-        raise DocumentError(f"{name}: {last!r} stands before {first!r}")
-    return Place(name, *numbers)
-
-
-@dataclass(frozen=True)
-class Verdict:
-    """What came of one case."""
-
-    case: Case
-    # Each planted bug with the findings that mean it.
-    found: tuple[tuple[Planted, tuple[Finding, ...]], ...] = ()
-    others: tuple[Finding, ...] = ()
-    # Why there are no findings that could be compared.
-    failure: str = ""
-    # Whether the case failed before, and this is its second and last try.
-    is_repeated: bool = False
-
-    @property
-    def has_passed(self) -> bool:
-        """Each planted bug is found. Where none is, nothing must be fixed."""
-        if self.failure:
-            return False
-        if not self.case.planted:
-            return not any(finding.must_fix for finding in self.others)
-        return all(findings for _, findings in self.found)
-
-    def lines(self) -> Iterator[str]:
-        again = ", repeated" if self.is_repeated else ""
-        yield f"{self.case.name}{again}: {'passed' if self.has_passed else 'FAILED'}"
-        if self.failure:
-            yield f"  NO RESULT  {self.failure}"
-        for planted, findings in self.found:
-            yield f"  {'found ' if findings else 'MISSED'}     {planted.bug}"
-            yield from (f"             {_shown(finding)}" for finding in findings)
-        yield from (f"  other      {_shown(finding)}" for finding in self.others)
-
-
-def compare(case: Case, findings: Sequence[Finding]) -> Verdict:
-    def mean(planted: Planted) -> tuple[Finding, ...]:
-        return tuple(f for f in findings if any(place.holds(f) for place in planted.places))
-
-    found = tuple((planted, mean(planted)) for planted in case.planted)
-    meant = [finding for _, some in found for finding in some]
-    return Verdict(case, found, tuple(f for f in findings if f not in meant))
-
-
-def _shown(finding: Finding) -> str:
-    weight = "must fix" if finding.must_fix else "optional"
-    problem = " ".join(finding.problem.split())
-    return f"{finding.file}:{finding.line} ({weight}) {problem}"
-
-
-def summary(verdicts: Sequence[Verdict]) -> list[str]:
-    judged = [verdict for verdict in verdicts if not verdict.failure]
-    planted = [findings for verdict in judged for _, findings in verdict.found]
-    others = [finding for verdict in judged for finding in verdict.others]
-    urgent = sum(finding.must_fix for finding in others)
-    lines = [
-        f"planted bugs found: {sum(map(bool, planted))} of {len(planted)}",
-        f"other findings: {len(others)}, of which must fix: {urgent}",
-    ]
-    if missing := len(verdicts) - len(judged):
-        lines.append(f"cases without a result: {missing} of {len(verdicts)}")
-    return lines
-
-
 # What answered. `unknown` when AMP cannot say it of every run.
 type Model = Literal["real", "mock", "unknown"]
 
 
-class Trial:
+class Trial[C: Case](ABC):
+    """Takes one case after the other through AMP."""
+
     def __init__(self, plan: Plan, amp: Amp, *, mock_model: bool, poll_seconds: float) -> None:
-        triggers = [trigger for trigger in plan.triggers if trigger.kind == "pull"]
-        if not triggers:
-            raise TrialError(f"{plan.name}: reviews no pull requests")
         self._plan = plan
-        # That of a label before that for the factory's own drafts, which are all bug fixes.
-        self._prompt = min(triggers, key=lambda trigger: not trigger.labels).prompt
         self._amp = amp
         self._mock_model = mock_model
         self._poll_seconds = poll_seconds
@@ -250,6 +173,11 @@ class Trial:
         self._runs: list[dict[str, Any]] = []
         # What answered in each run that could be judged, as `GET /v1/upstream` names it.
         self._upstreams: set[str | None] = set()
+
+    @staticmethod
+    @abstractmethod
+    def read_case(folder: Path) -> C:
+        """Raises `DocumentError`."""
 
     @property
     def cost(self) -> Cost | None:
@@ -272,65 +200,52 @@ class Trial:
         if upstream.name == "mock" and not self._mock_model:
             raise TrialError("AMP answers with the mock model (--allow-mock-model)")
 
-    def tries(self, case: Case, say: Callable[[str], None], *, repeat: bool) -> Iterator[Verdict]:
+    def tries(self, case: C, say: Callable[[str], None], *, repeat: bool) -> Iterator[Verdict]:
         """What came of the case, and once more when it failed and may be repeated."""
-        verdict = self.review(case, say)
+        verdict = self.attempt(case, say)
         yield verdict
         if repeat and not verdict.has_passed:
-            yield replace(self.review(case, say), is_repeated=True)
+            yield replace(self.attempt(case, say), is_repeated=True)
 
-    def review(self, case: Case, say: Callable[[str], None]) -> Verdict:
-        """One run in AMP, awaited. It is stopped when this is interrupted."""
+    def attempt(self, case: C, say: Callable[[str], None]) -> Verdict:
+        """The runs in AMP for this case, awaited. The one that is going on is stopped when this is
+        interrupted."""
         try:
-            return self._review(case, say)
-        except ServiceError as error:
-            return Verdict(case, failure=str(error))
+            with tempfile.TemporaryDirectory(prefix="factory-") as scratch:
+                return self._attempt(case, Path(scratch), say)
+        except (ServiceError, NoResultError) as error:
+            return self._without_result(case, str(error))
 
-    def _review(self, case: Case, say: Callable[[str], None]) -> Verdict:
-        with tempfile.TemporaryDirectory(prefix="factory-") as scratch:
-            repository = Path(scratch) / "case"
-            commit, patch = _commit(case, repository)
-            work = self._plan.review(
-                Subject(
-                    kind="pull",
-                    repository=_REPOSITORY,
-                    number=2,
-                    title=case.title,
-                    text="",
-                    labels=frozenset(),
-                    labelled=(),
-                    updated_at="",
-                    commit=commit,
-                ),
-                self._prompt,
-                patch,
-                [LinkedIssue(1, *case.issue)] if case.issue else [],
-                _rules(case),
-            )
-            if work is None:
-                return Verdict(case, failure="it is too large for one task")
-            bundle = bundle_commit(repository.as_uri(), None, commit, Path(scratch), configs=False)
-            repository_id = self._amp.hand_over(bundle.file)
+    @abstractmethod
+    def _attempt(self, case: C, scratch: Path, say: Callable[[str], None]) -> Verdict:
+        """Raises `NoResultError` or `ServiceError` when nothing can be judged."""
+
+    @abstractmethod
+    def _without_result(self, case: C, reason: str) -> Verdict: ...
+
+    def _run(
+        self, case: C, work: Work, bundle: Bundle, say: Callable[[str], None]
+    ) -> tuple[str, Run]:
+        """A run that ended well and that the right model answered, with its id."""
+        repository_id = self._amp.hand_over(bundle.file)
         run_id, run = self._carry_out(case, bundle.commit, repository_id, work, say)
         if run.status != "succeeded":
-            return Verdict(case, failure=f"the run ended as {run.status}: {run.error}")
-        ran = Outputs(factory_state=self._patiently(lambda: self._amp.factory_state(run_id)))
-        self._upstreams.add(ran.model_upstream)
-        if wrong := wrong_model(
-            ran.models, ran.model_upstream, self._plan.first.model, mock_model=self._mock_model
-        ):
-            return Verdict(case, failure=" ".join(wrong))
-        if not run.has_patch:
-            return Verdict(case, failure="the run changed no file")
-        patch = self._patiently(lambda: self._amp.patch(run_id))
-        try:
-            return compare(case, read_findings(patch.decode(errors="replace")))
-        except NoAnswerError as error:
-            return Verdict(case, failure=str(error))
+            raise NoResultError(f"the run ended as {run.status}: {run.error}")
+        if work.model is not None:
+            ran = Outputs(factory_state=self._patiently(lambda: self._amp.factory_state(run_id)))
+            self._upstreams.add(ran.model_upstream)
+            if wrong := wrong_model(
+                ran.models, ran.model_upstream, work.model, mock_model=self._mock_model
+            ):
+                raise NoResultError(" ".join(wrong))
+        return run_id, run
+
+    def _patch(self, run_id: str) -> bytes:
+        return self._patiently(lambda: self._amp.patch(run_id))
 
     def _carry_out(
         self,
-        case: Case,
+        case: C,
         commit: str,
         repository_id: str,
         work: Work,
@@ -360,7 +275,7 @@ class Trial:
 
     def _start(
         self,
-        case: Case,
+        case: C,
         commit: str,
         repository_id: str,
         work: Work,
@@ -423,26 +338,34 @@ def _named(case: Case, run_id: str | None) -> str:
     return f"{case.name}: {f'run {run_id}' if run_id else 'a run'}"
 
 
-def _commit(case: Case, repository: Path) -> tuple[str, str]:
-    """Makes a repository with the pull request in it. Its commit and its patch."""
-    # `shutil.copy` gives each file a new time. With its old one, git could take a file of `pull/`
-    # for the one of the same size that it replaces.
-    shutil.copytree(case.folder / "base", repository, copy_function=shutil.copy)
+def check_case(document: dict[str, Any], schema: str) -> None:
+    """Raises `DocumentError` for a case.yaml that does not follow the schema."""
+    for place, reason in violations(document, schema):
+        raise DocumentError(f"{'.'.join(map(str, place))}: {reason}")
+
+
+def subject(kind: str, number: int, title: str, text: str, commit: str) -> Subject:
+    """An issue or a pull request that is not on GitHub."""
+    return Subject(
+        kind=kind,
+        repository=_REPOSITORY,
+        number=number,
+        title=title,
+        text=text,
+        labels=frozenset(),
+        labelled=(),
+        updated_at="",
+        commit=commit,
+    )
+
+
+def committed(repository: Path, folder: Path, message: str) -> str:
+    """The commit in `repository`, which is made when it is not there, with the files of `folder`
+    on top of those of the commit before."""
+    # `shutil.copy` gives each file a new time. With its old one, git could take a file for the one
+    # of the same size that it replaces.
+    shutil.copytree(folder, repository, copy_function=shutil.copy, dirs_exist_ok=True)
     git(repository, "init", "--quiet")
-    for message in ("Start", case.title):
-        if message == case.title:
-            shutil.copytree(
-                case.folder / "pull", repository, copy_function=shutil.copy, dirs_exist_ok=True
-            )
-        git(repository, "add", "--all", "--force")
-        git(repository, "commit", "--quiet", "--message", message)
-    commit = git(repository, "rev-parse", "HEAD").decode().strip()
-    return commit, git(repository, "diff", "HEAD~1", "HEAD").decode(errors="replace")
-
-
-def _rules(case: Case) -> str:
-    for name in RULES_FILES:
-        file = case.folder / "base" / name
-        if file.is_file():
-            return read_text(file)
-    return ""
+    git(repository, "add", "--all", "--force")
+    git(repository, "commit", "--quiet", "--message", message)
+    return git(repository, "rev-parse", "HEAD").decode().strip()

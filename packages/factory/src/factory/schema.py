@@ -56,6 +56,7 @@ def _registry() -> Registry[Any]:
         schemas / "findings.schema.json",
         schemas / "fix.schema.json",
         schemas / "trial.schema.json",
+        schemas / "trial-bug.schema.json",
         schemas / "trial-result.schema.json",
         schemas / "record.schema.json",
         schemas / "reproduction.schema.json",

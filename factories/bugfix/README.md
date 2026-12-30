@@ -14,4 +14,4 @@ flowchart LR
   D -->|nothing must be fixed| F[ready for a person to merge]
 ```
 
-`factory.yaml` holds the paths where the platform keeps its tests, and files that no agent may touch because they decide how the checks run. What each step proves is in [docs/controller.md](../../docs/controller.md).
+`factory.yaml` holds the paths where the platform keeps its tests, and files that no agent may touch because they decide how the checks run. What each step proves is in [docs/controller.md](../../docs/controller.md). How well it fixes bugs can be measured with the [trial set](../../trials/bugfix/README.md).

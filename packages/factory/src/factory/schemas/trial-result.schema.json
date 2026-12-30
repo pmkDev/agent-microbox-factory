@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "What came of a trial, version 1",
-  "description": "The file that `factory trial` writes (trials/review/README.md). It is not signed: whoever takes it over trusts who made it.",
+  "description": "The file that `factory trial` writes (trials/README.md). It is not signed: whoever takes it over trusts who made it.",
   "type": "object",
   "additionalProperties": false,
   "required": [

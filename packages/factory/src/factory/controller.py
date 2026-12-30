@@ -49,9 +49,8 @@ from factory.labels import (
     STATES,
 )
 from factory.limits import Allowed, Limits
-from factory.plan import RULES_FILES, SCRIPTED, Plan, Trigger, Work, next_run, stage_task
+from factory.plan import CHECKS, RULES_FILES, Plan, Trigger, Work, next_run, stage_task
 from factory.proof import (
-    BASELINE_TASK,
     BUILD,
     FIX,
     Outcome,
@@ -88,8 +87,6 @@ _REVIEW = "Review by the factory"
 _NO_RUNS_LEFT = "The factory allows no more runs for this issue."
 # The foreman's own, and the one that it chooses.
 _RUNS_OF_A_CHOICE = 2
-# Before anything else: what the repository's own checks say about the commit as it is.
-_CHECKS = Work(BASELINE, None, SCRIPTED, None, BASELINE_TASK)
 # How soon a controller that sleeps sees that it is to stop.
 _NAP_SECONDS = 1.0
 # An issue that was deleted, or moved to another repository.
@@ -596,7 +593,7 @@ class Controller:
             self._records.judged(item, assignment, proof)
             self._finish(item, Outcome(baseline.broken, aborted=aborted))
             return
-        work = next_run(assignment) if baseline else _CHECKS
+        work = next_run(assignment) if baseline else CHECKS
         if work is None:
             reason = (
                 "The results are too long for the foreman to choose the next step."

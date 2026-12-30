@@ -23,7 +23,7 @@ December 2026: in development, tried out by its maintainer on AMP's own reposito
 
 - **Works today:** a [review factory](factories/review), a [bugfix factory](factories/bugfix) and a [feature factory](factories/feature), [limits](docs/controller.md#limits) for runs and cost, an [evidence record](docs/evidence-record.md) of each work item, and a [page](docs/page.md) that shows it all.
 - **Tried with real Claude** (Opus 5.5 and Sonnet 5.5; the factories have since moved to 5.6): the review factory found all nine bugs planted in its [trial set](trials/review/README.md). Together the review and the bugfix factory fixed and reviewed [one real bug](https://github.com/pmkDev/agent-microbox-platform/issues/187) in 61 minutes and for $0.66, by AMP's estimate, and the fix is merged ([pull request](https://github.com/pmkDev/agent-microbox-platform/pull/231)). [The acceptance run](docs/acceptance.md) says what did not work and how to repeat it.
-- **Not shown yet:** the feature factory with a real model, a rework on the real GitHub, a pull request from a fork, a hard bug, and a run with the 5.6 models. One run is a sample, no rate.
+- **Not shown yet:** the feature factory with a real model, the bugfix factory on its [trial set](trials/bugfix/README.md), a rework on the real GitHub, a pull request from a fork, a hard bug, and a run with the 5.6 models. One run is a sample, no rate.
 
 ![The page after the acceptance run: work items of both factories, with their runs, times and costs](docs/images/acceptance-page.png)
 
@@ -92,7 +92,7 @@ What a directory may hold is in [docs/factory-format.md](docs/factory-format.md)
 
 ## Documentation
 
-[Acceptance run](docs/acceptance.md) · [Trial of APM](docs/apm-trial.md) · [Controller](docs/controller.md) · [Factory format](docs/factory-format.md) · [GitHub App](docs/github-app.md) · [Page](docs/page.md) · [Evidence record](docs/evidence-record.md) · [Trial set](trials/review/README.md) · [Specs](docs/spec/) · [Decisions](docs/adr/) · [Glossary](GLOSSARY.md)
+[Acceptance run](docs/acceptance.md) · [Trial of APM](docs/apm-trial.md) · [Controller](docs/controller.md) · [Factory format](docs/factory-format.md) · [GitHub App](docs/github-app.md) · [Page](docs/page.md) · [Evidence record](docs/evidence-record.md) · [Trials](trials/README.md) · [Specs](docs/spec/) · [Decisions](docs/adr/) · [Glossary](GLOSSARY.md)
 
 ## Contributing
 

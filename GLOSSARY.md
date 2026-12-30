@@ -28,8 +28,9 @@ Terms from AMP (run, run interface, run log, factory state, check, agent definit
 | **Shell** | Code outside the test paths that only makes a test run: a function, type or option without behaviour. | stub, mock |
 | **Rework** | A change to the fix or the feature after a review of its draft with must-fix findings. | retry (the same stage again after it failed) |
 | **Evidence record** | The file that ties together all that happened to one work item ([docs/evidence-record.md](docs/evidence-record.md)). | audit log |
-| **Trial set** | Pull requests with planted bugs, as folders, by which a review factory is measured ([trials/review/README.md](trials/review/README.md)). | benchmark (the Open Factory Spec's own format, refused so far) |
-| **Trial** | One pass of a review factory over a trial set. It passes when all cases do ([trials/review/README.md](trials/review/README.md#when-it-passes)). | test run, eval |
+| **Trial set** | Cases by which a factory is measured, as folders: pull requests with planted bugs for a review factory, repositories with one bug for a bugfix factory ([trials/README.md](trials/README.md)). | benchmark (the Open Factory Spec's own format, refused so far) |
+| **Trial** | One pass of a factory over a trial set. It passes when all cases do ([trials/README.md](trials/README.md#when-it-passes)). | test run, eval |
+| **Held-out test** | The test of a bugfix case that no worker sees. It decides whether the bug is gone ([trials/bugfix/README.md](trials/bugfix/README.md#when-a-case-passes)). | hidden test |
 | **Target repository** | A repository that a factory works on, named in its `factory.yaml`. | |
 | **Test path** | A place in a target repository where its tests are. A reproduction touches nothing else, a fix never touches it, a specification only adds lines elsewhere. | |
 | **Protected path** | A file that no patch of an agent may touch. A person has to take over. | |
