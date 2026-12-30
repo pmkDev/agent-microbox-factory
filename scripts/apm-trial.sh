@@ -3,9 +3,10 @@
 #
 #   scripts/apm-trial.sh
 #
-# Needs git, curl, uv, and gh signed in to GitHub. It costs nothing. It creates the private
+# Needs git, uv, and gh signed in to GitHub. It costs nothing. It creates the private
 # repository "factory-skills-trial" in your account, or uses the one that an earlier call has
-# created, and works in a new folder under /tmp otherwise. What you have set up for APM stays as it is.
+# created, and works in a new folder under /tmp otherwise. What you have set up for APM stays as it is;
+# APM itself still puts two empty files into ~/.cache/apm and ~/.apm-local.
 #
 # With SOURCE=<https address of an empty git repository> it uses that one, and asks no GitHub. Then it
 # also needs SECRET, the password that git signs in with there, to look for it afterwards. The address
@@ -159,11 +160,11 @@ trial() {
   cat "$chosen/apm.yml"
 
   say "Credentials"
+  (cd "$one" && apm auth github.com) || true  # before the search, which reads the report too
   secret=${SECRET:-$(gh auth token)}
   check "there is one to look for" test -n "$secret"
   check "it is nowhere in what was fetched, nor in the home and the cache of APM" without_secret "$work"
   check "no git repository of APM holds a sign-in" without_sign_in "$work"
-  (cd "$one" && apm auth github.com) || true
 }
 
 if [ -n "${SOURCE:-}" ] && [ -z "${SECRET:-}" ]; then
