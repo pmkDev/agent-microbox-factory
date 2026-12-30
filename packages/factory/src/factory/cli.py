@@ -2,6 +2,7 @@
 
 import argparse
 import math
+import os
 import sys
 from collections.abc import Callable
 from pathlib import Path
@@ -360,7 +361,7 @@ def _trial(options: argparse.Namespace) -> int:
                 for verdict in trial.tries(case, _say, repeat=options.repeat_failed):
                     verdicts.append(verdict)
                     for line in verdict.lines():
-                        print(_one_line(line), flush=True)
+                        _print(line)
     except KeyboardInterrupt:
         _say("stopped")
     finally:  # also when nobody reads the output any more: the runs are paid for
@@ -368,10 +369,9 @@ def _trial(options: argparse.Namespace) -> int:
             plan, trial_set, last_of_each(verdicts), without_skills, trial.model, trial.cost
         )
         result.write(file)
-    print()
-    for line in result.lines():
-        print(_one_line(line))
-    _say(f"the result is in {file}")
+        _say(f"the result is in {file}")
+    for line in ("", *result.lines()):
+        _print(line)
     return 0 if result.has_passed else 1
 
 
@@ -393,6 +393,16 @@ def _github(options: argparse.Namespace) -> GitHub:
         raise KeyFileError(f"{options.key_file}: cannot be read: {reason}") from None
     except KeyFileError as error:
         raise KeyFileError(f"{options.key_file}: {error}") from None
+
+
+def _print(line: str) -> None:
+    """For a trial, whose exit code has a meaning also when nobody reads the output any more."""
+    try:
+        print(_one_line(line), flush=True)
+    except OSError as error:
+        # Python would try to write the rest once more at the end, and exit with 120 for that.
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        raise TrialError(f"the output cannot be written: {error.strerror}") from error
 
 
 def _say(text: str) -> None:

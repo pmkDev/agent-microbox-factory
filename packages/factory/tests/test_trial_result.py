@@ -1,6 +1,7 @@
 """`factory trial`: when it passes, what its result says, and when that counts for a version."""
 
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -356,6 +357,8 @@ class Interrupted:
             stderr=subprocess.DEVNULL,
             text=True,
             cwd=desk.folder,
+            # With it, Python has nothing left to write when the output is gone.
+            env={k: v for k, v in os.environ.items() if k != "PYTHONUNBUFFERED"},
         )
 
     def end(self) -> dict[str, Any]:
