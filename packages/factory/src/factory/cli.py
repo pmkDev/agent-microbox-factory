@@ -29,6 +29,7 @@ from factory.trial_bug import BugTrial
 from factory.trial_result import TrialResult, last_of_each, place_for_result
 from factory.trial_review import ReviewTrial
 from factory.version import controller_version
+from factory.version_file import ALLOWED_FILE, write_version_file
 
 # In the state directory.
 _RECORDS = "records"
@@ -63,6 +64,29 @@ def main(arguments: list[str] | None = None) -> int:
     )
     take.add_argument("--worker", help="only for this one; without it, for all workers")
     take.set_defaults(do=_take)
+
+    version = commands.add_parser(
+        "version",
+        help="write the version file of a factory, which a person commits to approve the version",
+        description="Writes <directory>.version.json next to the directory, or says why there can "
+        "be no version of it (docs/versions.md).",
+        formatter_class=formatter,
+    )
+    version.add_argument("directory", type=Path, help="the factory directory")
+    version.add_argument(
+        "--trial",
+        type=Path,
+        action="append",
+        default=[],
+        help="the result of a passed trial of this factory; may be given several times",
+    )
+    version.add_argument(
+        "--allowed-sources",
+        type=Path,
+        help=f"the list of allowed sources of skills; without it, {ALLOWED_FILE} next to the "
+        "directory",
+    )
+    version.set_defaults(do=_version)
 
     run = commands.add_parser(
         "run",
@@ -184,6 +208,17 @@ def _take(options: argparse.Namespace) -> int:
         print(_one_line(f"not taken from {left.package}:"))
         for what, names in (("skills", left.skills), ("the rest", left.rest)):
             print(f"  {what}: {_one_line(', '.join(names) or 'none')}")
+    return 0
+
+
+def _version(options: argparse.Namespace) -> int:
+    (written,) = _each(
+        [options.directory],
+        lambda root: write_version_file(root, options.trial, options.allowed_sources),
+    )
+    print(_one_line(f"{written.file}: written"))
+    for line in written.lines():
+        print(f"  {_one_line(line)}")
     return 0
 
 

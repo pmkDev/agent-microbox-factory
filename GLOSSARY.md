@@ -7,7 +7,9 @@ Terms from AMP (run, run interface, run log, factory state, check, agent definit
 | **Factory** | A directory in the Open Factory Spec format that turns one kind of work item into one kind of result ([docs/factory-format.md](docs/factory-format.md)). | pipeline, workflow |
 | **Fingerprint** | SHA-256 over all files of a factory directory: their paths, their contents and whether they can be executed ([docs/factory-format.md](docs/factory-format.md#fingerprint)). The same fingerprint always means the same factory. | version, hash |
 | **Behaviour digest** | SHA-256 over what the agents get from a factory: prompts, skills, models and agent definitions, without limits, paths and repositories ([docs/factory-format.md](docs/factory-format.md#behaviour-digest)). | |
+| **Version file** | A file next to a factory directory that says what an approved version of the factory consists of ([docs/versions.md](docs/versions.md)). Merging it is the approval. | lock file, release (a label) |
 | **Foreign skill** | A skill that was taken from a source outside of the repository ([docs/skills.md](docs/skills.md)). The others are its own. | plugin (what a source calls a set of skills, hooks and more) |
+| **Source** | A git repository or a marketplace that foreign skills come from. A version takes them only from [allowed ones](docs/versions.md#allowed-sources). | registry |
 | **Work item** | What a factory works on: an issue for a factory that fixes bugs or builds features, a pull request at one commit for the review factory. | job, task (the text a run gets) |
 | **Controller** | The program that carries out what the factories describe. The only part with rights. | orchestrator |
 | **Foreman** | The agent that chooses the next step. Its proposal is input to the controller, never a command. | orchestrator, manager |

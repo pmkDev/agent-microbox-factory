@@ -33,6 +33,7 @@ from factory.trial import (
     Verdict,
     check_case,
     committed,
+    stages_with_a_trial,
     subject,
 )
 
@@ -105,11 +106,10 @@ class BugVerdict(Verdict):
 class BugTrial(Trial[BugCase]):
     def __init__(self, plan: Plan, amp: Amp, *, mock_model: bool, poll_seconds: float) -> None:
         super().__init__(plan, amp, mock_model=mock_model, poll_seconds=poll_seconds)
-        fixes = {stage.name for stage in plan.stages if stage.proof == "fixed"}
-        next_stages = [way.stage for way in plan.first.ways if way.stage in fixes]
-        if plan.first.proof != "reproduced" or not next_stages:
+        stages = stages_with_a_trial(plan)
+        if plan.first.proof != "reproduced" or not stages:
             raise TrialError(f"{plan.name}: does not reproduce a bug and then fix it")
-        self._fix = next_stages[0]
+        self._fix = stages[-1]
         self._prompt = next(trigger.prompt for trigger in plan.triggers if trigger.kind == "issue")
 
     @staticmethod

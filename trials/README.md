@@ -9,7 +9,7 @@
 
 **It costs money when AMP has a real model.** Each set says how much at most. AMP has to be [reachable](../docs/controller.md#running-it). With `--allow-mock-model` it only shows that the way works: the mock model finds and fixes nothing, so the trial does not pass.
 
-There is no kind of case yet for the feature factory, and none for the foreman.
+There is no kind of case yet for the feature factory, and none for the foreman. The rework of a fix is not tried either. A [version file](../docs/versions.md#the-format) names what no trial covers.
 
 ## When it passes
 
@@ -29,6 +29,6 @@ The file is `trial-<time>.json` where the command was called, or the one that `-
 
 It names what was tried: the factory's [behaviour digest](../docs/factory-format.md#behaviour-digest), the set with a digest over all files of its cases, the controller's version, each case with its outcome in its last try and whether it was repeated, the cost of all runs, and the date.
 
-`countsForVersion` says whether a version of the factory can rest on it. It cannot when the trial did not pass, when the mock model answered or AMP does not say what did, or when `--without-skills` left the skills out. That option is for a comparison: does the factory do better with them?
+`countsForVersion` says whether a [version of the factory](../docs/versions.md) can rest on it. It cannot when the trial did not pass, when the mock model answered or AMP does not say what did, or when `--without-skills` left the skills out. That option is for a comparison: does the factory do better with them?
 
 The file is not signed. Whoever takes it over trusts who made it.

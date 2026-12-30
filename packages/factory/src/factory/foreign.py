@@ -16,6 +16,8 @@ from factory.schema import violations
 SOURCES_FILE = "skill-sources.yaml"
 _SCHEMA = "skill-sources.schema.json"
 _VERSION = 1
+# Why a source is refused, whatever stands there.
+NO_ADDRESS = "must be a host and a repository, without a sign-in"
 _HEAD = (
     "# Where foreign skills came from. `factory take-skills` writes this file (docs/skills.md).\n"
 )
@@ -53,7 +55,7 @@ def wrong_in_sources(document: dict[str, Any]) -> Iterator[tuple[tuple[str | int
     for place, reason in violations(document, _SCHEMA):
         # What is there instead can hold a password, and this ends up in a log.
         is_address = place[-1:] == ("source",) and "is missing" not in reason
-        yield place, "must be a host and a repository, without a sign-in" if is_address else reason
+        yield place, NO_ADDRESS if is_address else reason
 
 
 def sources_in(document: Mapping[str, Any]) -> dict[str, Source]:

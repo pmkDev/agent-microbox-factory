@@ -1,0 +1,101 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Version file of a factory, version 1",
+  "description": "What an approved version of a factory consists of (docs/versions.md). `factory version` writes it next to the directory; merging it is the approval.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "factory",
+    "fingerprint",
+    "behaviour",
+    "foreignSkills",
+    "trials",
+    "notTried"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "factory": {
+      "description": "Its name.",
+      "type": "string"
+    },
+    "fingerprint": {
+      "description": "Of the directory (docs/factory-format.md).",
+      "$ref": "#/$defs/digest"
+    },
+    "behaviour": {
+      "description": "The behaviour digest of the directory (docs/factory-format.md).",
+      "$ref": "#/$defs/digest"
+    },
+    "foreignSkills": {
+      "description": "Every skill that came from elsewhere.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "folder",
+          "source",
+          "commit",
+          "path",
+          "license"
+        ],
+        "properties": {
+          "folder": {
+            "description": "In the factory.",
+            "type": "string"
+          },
+          "source": {
+            "$ref": "skill-sources.schema.json#/$defs/source/properties/source"
+          },
+          "commit": {
+            "$ref": "skill-sources.schema.json#/$defs/source/properties/commit"
+          },
+          "path": {
+            "$ref": "skill-sources.schema.json#/$defs/source/properties/path"
+          },
+          "license": {
+            "$ref": "skill-sources.schema.json#/$defs/source/properties/license"
+          }
+        }
+      }
+    },
+    "trials": {
+      "description": "The results that the version rests on, as `factory trial` wrote them. Empty when there is no kind of trial for the factory.",
+      "type": "array",
+      "items": {
+        "$ref": "trial-result.schema.json"
+      }
+    },
+    "notTried": {
+      "description": "What no trial covers.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "stages",
+        "foreman"
+      ],
+      "properties": {
+        "stages": {
+          "description": "Those at which an agent works and for which there is no kind of trial.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "foreman": {
+          "description": "The name of the foreman. There is no kind of trial for one.",
+          "type": "string"
+        }
+      }
+    }
+  },
+  "$defs": {
+    "digest": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    }
+  }
+}

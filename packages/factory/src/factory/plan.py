@@ -552,8 +552,12 @@ def load_plan(root: Path, *, without_skills: bool = False) -> Plan:
     """Raises `RefusedError` for a directory that `factory check` refuses, or that asks for more
     than the controller can carry out. The skills are only left out for a trial."""
     parts = read_factory(root)
-    if without_skills:
-        parts = replace(parts, skills={})
+    return plan_of(replace(parts, skills={}) if without_skills else parts)
+
+
+def plan_of(parts: Parts) -> Plan:
+    """Raises `RefusedError` for an accepted directory that asks for more than the controller can
+    carry out."""
     if problems := list(_not_yet(parts)):
         raise RefusedError(problems)
     blueprint = parts.factory["blueprint"]

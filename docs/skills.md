@@ -39,6 +39,8 @@ not taken from github.com/mattpocock/skills:
 
 **A newer commit** goes the same way and replaces the skill. The diff shows what changed in its text.
 
+**A [version](versions.md) of the factory** takes foreign skills only from allowed sources, and none that a reviewer shares with a worker whose work it reads.
+
 ## What it refuses
 
 Then nothing in the factory changes, also when only one of several skills is refused:

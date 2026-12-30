@@ -52,6 +52,7 @@ def _registry() -> Registry[Any]:
     documents = [
         *(file for file in published.iterdir() if file.name.endswith(".json")),
         schemas / "x-amp.schema.json",
+        schemas / "allowed-skill-sources.schema.json",
         schemas / "build.schema.json",
         schemas / "findings.schema.json",
         schemas / "fix.schema.json",
@@ -63,6 +64,7 @@ def _registry() -> Registry[Any]:
         schemas / "skill-sources.schema.json",
         schemas / "specification.schema.json",
         schemas / "step.schema.json",
+        schemas / "version-file.schema.json",
     ]
     resources: list[tuple[str, Resource[Any]]] = [
         (file.name, Resource.from_contents(json.loads(file.read_text("utf-8"))))
