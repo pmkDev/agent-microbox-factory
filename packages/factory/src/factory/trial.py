@@ -331,11 +331,15 @@ def _named(case: Case, run_id: str | None) -> str:
 
 def _commit(case: Case, repository: Path) -> tuple[str, str]:
     """Makes a repository with the pull request in it. Its commit and its patch."""
-    shutil.copytree(case.folder / "base", repository)
+    # `shutil.copy` gives each file a new time. With its old one, git could take a file of `pull/`
+    # for the one of the same size that it replaces.
+    shutil.copytree(case.folder / "base", repository, copy_function=shutil.copy)
     git(repository, "init", "--quiet")
     for message in ("Start", case.title):
         if message == case.title:
-            shutil.copytree(case.folder / "pull", repository, dirs_exist_ok=True)
+            shutil.copytree(
+                case.folder / "pull", repository, copy_function=shutil.copy, dirs_exist_ok=True
+            )
         git(repository, "add", "--all", "--force")
         git(repository, "commit", "--quiet", "--message", message)
     commit = git(repository, "rev-parse", "HEAD").decode().strip()
