@@ -1,0 +1,9 @@
+# Where foreign skills came from. `factory take-skills` writes this file (docs/skills.md).
+schemaVersion: 1
+skills:
+  workers/reviewer/skills/code-review:
+    source: github.com/mattpocock/skills
+    commit: d1478fcb140db0b93c0c8df17bcfd311844749d0
+    path: skills/engineering/code-review
+    license: MIT
+    digest: aa7dbd69b1620545eb9383ed3b7f059740d211a22d1e4ac1e0cad1d22e0bb17f

@@ -19,3 +19,5 @@ flowchart LR
 ```
 
 `factory.yaml` holds the paths where the platform keeps its tests, and files that no agent may touch because they decide how the checks run. What each step proves is in [docs/controller.md](../../docs/controller.md#writing-the-tests-for-a-feature).
+
+Its implementer gets `tdd` and `codebase-design` from [Matt Pocock's skills](https://github.com/mattpocock/skills) 1.3.2 (MIT), unchanged ([skill-sources.yaml](skill-sources.yaml)). The trials that decide which of them stay are still to come ([#100](https://github.com/pmkDev/agent-microbox-factory/issues/100)).

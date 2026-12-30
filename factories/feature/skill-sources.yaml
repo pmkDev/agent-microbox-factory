@@ -1,0 +1,15 @@
+# Where foreign skills came from. `factory take-skills` writes this file (docs/skills.md).
+schemaVersion: 1
+skills:
+  workers/implementer/skills/codebase-design:
+    source: github.com/mattpocock/skills
+    commit: d1478fcb140db0b93c0c8df17bcfd311844749d0
+    path: skills/engineering/codebase-design
+    license: MIT
+    digest: 2a8e22f97baa06cbf82b090e086380af5ea7fc6199360106c4c9b2b7d998e8c8
+  workers/implementer/skills/tdd:
+    source: github.com/mattpocock/skills
+    commit: d1478fcb140db0b93c0c8df17bcfd311844749d0
+    path: skills/engineering/tdd
+    license: MIT
+    digest: 7d488f5856ffbe1c5fcf641f88a410ecceee73f52f94631dd0ae413afdd763be

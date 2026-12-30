@@ -1,0 +1,5 @@
+# Where foreign skills of the factories in this folder may come from (docs/versions.md).
+# Merging a new line approves the source, not what its skills say.
+schemaVersion: 1
+sources:
+  - github.com/mattpocock/skills
