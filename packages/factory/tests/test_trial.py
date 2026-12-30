@@ -141,6 +141,21 @@ def test_the_reviewer_gets_what_the_controller_gives_and_not_the_answers(
     assert "planted" not in task
 
 
+def test_a_change_of_the_same_size_and_time_reaches_the_reviewer(
+    cases: Path, amp: FakeAmp, trial: Trial
+) -> None:
+    """As a checkout can leave the files of a set. git takes such a file for unchanged."""
+    amp.agent = finds()
+    (cases / "raise-price/base/price.py").write_text(
+        '"""Prices."""\n\n\ndef price() -> int:\n    return 1\n'
+    )
+    for file in cases.rglob("*.py"):
+        os.utime(file, (1_700_000_000, 1_700_000_000))
+    trial()
+    (task,) = amp.tasks()
+    assert "+    return 3" in task
+
+
 @pytest.mark.parametrize(
     ("prepare", "reason"),
     [
