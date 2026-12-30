@@ -33,4 +33,10 @@ class Interface:
         return answer
 
     def items(self) -> list[Json]:
-        return self.overview()["workItems"] if self.path.exists() else []
+        """Nothing while the controller does not listen yet."""
+        if not self.path.exists():
+            return []
+        try:
+            return self.overview()["workItems"]
+        except ConnectionRefusedError:  # the socket is there a moment before it listens
+            return []
