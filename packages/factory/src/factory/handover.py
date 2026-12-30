@@ -93,13 +93,23 @@ def fetched(url: str, token: str | None, commit: str, folder: Path) -> Path:
 
 
 def rewritten(
-    url: str, token: str, commit: str, folder: Path, patch: bytes, *, before: Sequence[str]
+    url: str,
+    token: str,
+    commit: str,
+    folder: Path,
+    patch: bytes,
+    *,
+    before: Sequence[str],
+    whole: bool = False,
 ) -> bytes:
     """What this patch changes, in the words of the git that runs here. It is for the files of
-    `commit` with the patches `before`. Raises `UnusablePatchError`."""
+    `commit` with the patches `before`. With `whole` it is what it changes together with these,
+    for a patch that takes their place. Raises `UnusablePatchError`."""
     repository = fetched(url, token, commit, folder)
     start = tree_after(repository, commit, before)
     tree = tree_with(repository, start, patch.decode(errors="surrogateescape"))
+    if whole:
+        start = commit
     changes_between(repository, start, tree)
     how = ("-r", "-p", "--binary", "--find-renames", "--no-ext-diff", "--no-textconv")
     return git(repository, "diff-tree", *how, start, tree)

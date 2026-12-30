@@ -51,6 +51,7 @@ def test_a_review_is_shown_from_its_run_to_its_result(
                 "workItemsPerDay": 10,
                 "runsPerWorkItem": 10,
                 "dollarsPerWorkItem": None,
+                "correctionRounds": None,
                 "reworkRounds": None,
             },
         }

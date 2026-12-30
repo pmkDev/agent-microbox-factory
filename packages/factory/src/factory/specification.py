@@ -283,6 +283,11 @@ def _states(entries: Sequence[_Entry], criteria: Sequence[Criterion]) -> tuple[C
 
 
 def _shown(states: Sequence[CriterionState]) -> str:
+    return f"**The acceptance criteria**\n\n{as_text(in_words(states))}"
+
+
+def in_words(states: Sequence[CriterionState]) -> str:
+    """Each criterion with its state and its tests."""
     lines = list[str]()
     for one in states:
         number, text = one.criterion.number, one.criterion.text
@@ -292,15 +297,19 @@ def _shown(states: Sequence[CriterionState]) -> str:
             f"   {name}{' (holds already)' if is_mixed and not fails else ''}"
             for name, fails in one.tests
         ]
-    return f"**The acceptance criteria**\n\n{as_text('\n'.join(lines))}"
+    return "\n".join(lines)
+
+
+def changes_in_words(changed: Sequence[tuple[str, int]], criteria: Sequence[Criterion]) -> str:
+    """Each file with tests that were there and are changed, with its criterion."""
+    texts = {one.number: one.text for one in criteria}
+    return "\n".join(f"{file}\n   for {number}. {texts[number]}" for file, number in changed)
 
 
 def _shown_changes(changed: Sequence[tuple[str, int]], criteria: Sequence[Criterion]) -> str:
-    texts = {one.number: one.text for one in criteria}
-    lines = [f"{file}\n   for {number}. {texts[number]}" for file, number in changed]
     return (
         "**Tests that were there and are changed**\n\nRead whether the criterion asks for it.\n\n"
-        f"{as_text('\n'.join(lines))}"
+        f"{as_text(changes_in_words(changed, criteria))}"
     )
 
 

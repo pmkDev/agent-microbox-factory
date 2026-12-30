@@ -112,6 +112,61 @@ def fixes(files: dict[str, str] | None = None, **changed: Any) -> Agent:
     return agent
 
 
+# A ticket for a feature, its tests and the shell that they need.
+TICKET = (
+    "Discounts.\n\n## Acceptance criteria\n\n- [ ] A discount lowers the price\n"
+    "- [ ] Without one the price stays\n- [ ] It reads well (by hand)\n"
+)
+FEATURE_TESTS = """\
+import unittest
+
+from discount import discounted
+from price import price
+
+
+class Discount(unittest.TestCase):
+    def test_discount_lowers_the_price(self) -> None:
+        self.assertEqual(discounted(10), 9)
+
+    def test_price_stays_without_discount(self) -> None:
+        self.assertEqual(price(), 1)
+"""
+SHELL = "def discounted(price: int) -> int:\n    return price\n"
+FEATURE_FILES = {"tests/test_discount.py": FEATURE_TESTS, "discount.py": SHELL}
+
+
+def says(criterion: int, *tests: tuple[str, bool], question: str | None = None) -> dict[str, Any]:
+    named = [{"name": name, "failsNow": fails} for name, fails in tests]
+    return {"criterion": criterion, "tests": named, "question": question}
+
+
+LOWERS = says(1, ("test_discount_lowers_the_price", True))
+STAYS = says(2, ("test_price_stays_without_discount", False))
+
+
+def specifies(
+    files: dict[str, str] | None = None,
+    *criteria: dict[str, Any],
+    changed: tuple[tuple[str, int], ...] = (),
+) -> Agent:
+    """An agent that leaves these files and says this about the criteria, by default all right."""
+
+    def agent(folder: Path, _task: str) -> None:
+        answer = {
+            "schemaVersion": 1,
+            "criteria": criteria or (LOWERS, STAYS),
+            "changedTests": [{"file": file, "criterion": number} for file, number in changed],
+            "summary": "discount.py is a shell.",
+        }
+        texts = {**(FEATURE_FILES if files is None else files)}
+        texts[".factory/specification.json"] = json.dumps(answer) + "\n"
+        for name, text in texts.items():
+            (folder / name).parent.mkdir(parents=True, exist_ok=True)
+            (folder / name).write_text(text)
+
+    return agent
+
+
 def looks_again(github: FakeGitHub, controller: ControllerProgram, times: int = 3) -> None:
     """Waits until the controller has looked for work this often, from now on."""
 

@@ -23,6 +23,7 @@ const LIMITS = {
   workItemsPerDay: (n) => `${count(n, "work item", "work items")} a day`,
   runsPerWorkItem: (n) => `${count(n, "run", "runs")} for one work item`,
   dollarsPerWorkItem: (n) => `${dollars(n)} for one work item`,
+  correctionRounds: (n) => `${count(n, "correction", "corrections")} of the tests`,
   reworkRounds: (n) => `${count(n, "round", "rounds")} of rework`,
   ampRuns: (n) => `${count(n, "run", "runs")} in AMP at once`,
 };
@@ -175,13 +176,14 @@ function drawFactory(factory, items) {
     const states = state === "running" ? ["running", "in_work"] : [state];
     return make("span", "", make("b", "", own.filter((item) => states.includes(item.state)).length), text);
   });
-  const { workItemsAtOnce, workItemsPerDay, runsPerWorkItem, dollarsPerWorkItem, reworkRounds } = factory.limits;
+  const { workItemsAtOnce, workItemsPerDay, runsPerWorkItem, dollarsPerWorkItem, correctionRounds, reworkRounds } = factory.limits;
+  const rounds = [[LIMITS.correctionRounds, correctionRounds], [LIMITS.reworkRounds, reworkRounds]].filter(([, n]) => n != null).map(([text, n]) => `, ${text(n)}`);
   return make(
     "div", "",
     make("strong", "foreign", factory.name),
     make("span", "note foreign", factory.repositories.join(", ")),
     make("div", "counts", ...counts),
-    make("span", "note", `Limits: ${workItemsAtOnce} at once, ${workItemsPerDay} a day, ${count(runsPerWorkItem, "run", "runs")}${dollarsPerWorkItem == null ? "" : ` and ${dollars(dollarsPerWorkItem)}`} each${reworkRounds == null ? "" : `, ${count(reworkRounds, "round", "rounds")} of rework`}`),
+    make("span", "note", `Limits: ${workItemsAtOnce} at once, ${workItemsPerDay} a day, ${count(runsPerWorkItem, "run", "runs")}${dollarsPerWorkItem == null ? "" : ` and ${dollars(dollarsPerWorkItem)}`} each${rounds.join("")}`),
   );
 }
 
