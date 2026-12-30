@@ -1,0 +1,77 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "What came of writing the tests for a ticket, version 1",
+  "description": "What a worker leaves in .factory/specification.json (docs/controller.md).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "criteria",
+    "summary"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "criteria": {
+      "description": "One entry for every acceptance criterion that does not end with \"(by hand)\", and none for the others.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "criterion",
+          "tests",
+          "question"
+        ],
+        "properties": {
+          "criterion": {
+            "description": "Its number in the list.",
+            "type": "integer",
+            "minimum": 1
+          },
+          "tests": {
+            "description": "The new tests that show whether the criterion is met. Empty only when no test can show it.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "name",
+                "failsNow"
+              ],
+              "properties": {
+                "name": {
+                  "description": "The name of the test, as it stands in its file and as the test run prints it when it fails.",
+                  "type": "string",
+                  "pattern": "^\\S(.*\\S)?$",
+                  "minLength": 3,
+                  "maxLength": 200
+                },
+                "failsNow": {
+                  "description": "true when the test fails now, because the feature is not there. false when it passes already, for example because the criterion says that something stays as it is.",
+                  "type": "boolean"
+                }
+              }
+            }
+          },
+          "question": {
+            "description": "null when there are tests. Otherwise one concrete question to the person who wrote the ticket, whose answer would make the criterion testable, with the reason why it is not.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "\\S",
+            "maxLength": 1200
+          }
+        }
+      }
+    },
+    "summary": {
+      "description": "What the tests check, and which code you added only so that they run.",
+      "type": "string",
+      "pattern": "\\S",
+      "maxLength": 3000
+    }
+  }
+}

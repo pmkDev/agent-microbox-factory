@@ -85,8 +85,14 @@ def _blueprint(parts: Parts) -> Iterator[Problem]:
         proofs = {name: stage[EXTENSION]["proof"] for name, stage in stages.items()}
         yield from _order(ways, proofs)
         yield from _reviews(parts, ways, proofs)
+        if {"reproduced", "specified"} <= set(proofs.values()):
+            reason = (
+                "the proofs 'reproduced' and 'specified' do not go together: a factory works on "
+                "bugs or on features"
+            )
+            yield Problem(FACTORY_FILE, "blueprint.stages", reason)
 
-    needing = ("reproduced", "fixed")
+    needing = ("reproduced", "fixed", "specified")
     proven = [name for name, stage in stages.items() if stage[EXTENSION]["proof"] in needing]
     if proven and "testPaths" not in parts.factory.get(EXTENSION, {}):
         *others, last = proven

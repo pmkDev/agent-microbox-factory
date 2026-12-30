@@ -13,6 +13,9 @@ RELEASED = "ready-for-factory"
 IN_PROGRESS = "in-progress"
 NEEDS_INFO = "needs-info"
 READY_FOR_HUMAN = "ready-for-human"
+# What an issue is about, by which a factory for issues knows its own.
+BUG = "bug"
+FEATURE = "enhancement"
 STATES = frozenset({RELEASED, IN_PROGRESS, NEEDS_INFO, READY_FOR_HUMAN})
 _DESCRIPTIONS = {
     IN_PROGRESS: "A factory works on it",

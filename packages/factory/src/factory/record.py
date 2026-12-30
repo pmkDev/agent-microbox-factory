@@ -18,6 +18,7 @@ from typing import Any, cast
 
 from factory.amp import Check, Run
 from factory.cost import NOT_STARTED, Cost, cost_of
+from factory.criteria import CriterionState
 from factory.findings import without_credentials
 from factory.foreman import Step
 from factory.github import Account, Ended, Subject
@@ -186,6 +187,20 @@ class Records:
         """A review found something that must be fixed. `rounds` counts this one."""
         with self._change(item) as record:
             record["reworkRounds"] = rounds
+
+    def criteria(self, item: WorkItem, states: Sequence[CriterionState]) -> None:
+        """Where the acceptance criteria of a ticket stand now."""
+        entries = [
+            {
+                "number": one.criterion.number,
+                "text": one.criterion.text,
+                "state": one.state,
+                "tests": [{"name": name, "failsNow": fails} for name, fails in one.tests],
+            }
+            for one in states
+        ]
+        with self._change(item) as record:
+            record["criteria"] = entries
 
     def judged(
         self, item: WorkItem, assignment: Assignment, proof: Proof, commit: str = ""

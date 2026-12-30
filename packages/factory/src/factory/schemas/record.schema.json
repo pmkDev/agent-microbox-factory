@@ -134,6 +134,33 @@
       }
     },
     "runs": { "type": "array", "items": { "$ref": "#/$defs/run" } },
+    "criteria": {
+      "description": "The acceptance criteria of a ticket for a feature, as its release approved them, and where each stands. Only a feature factory has them.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["number", "text", "state", "tests"],
+        "properties": {
+          "number": { "type": "integer", "minimum": 1 },
+          "text": { "type": "string" },
+          "state": {
+            "enum": ["open", "failing", "holding", "byHand"],
+            "description": "open: nothing is proven. failing: at least one of its tests fails without the feature. holding: its tests do not fail without it. byHand: a person checks it."
+          },
+          "tests": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["name", "failsNow"],
+              "properties": {
+                "name": { "type": "string" },
+                "failsNow": { "type": "boolean", "description": "Whether it fails without the feature." }
+              }
+            }
+          }
+        }
+      }
+    },
     "proofs": {
       "type": "array",
       "items": {

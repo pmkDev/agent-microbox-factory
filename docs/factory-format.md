@@ -107,7 +107,7 @@ x-amp:
 | `limits.runsPerWorkItem` | 10 | Runs for one work item, retries and [the foreman's](controller.md#the-foreman) included, the baseline not. |
 | `limits.dollarsPerWorkItem` | no limit | What its runs may [cost](controller.md#cost), in US dollars, before no other one starts. More than 0. |
 | `limits.reworkRounds` | 2 | How often a [review](controller.md#rework-after-a-review) may send the fix back. 0 hands its first findings to a person, as every factory does with [findings in tests alone](controller.md#rework-after-a-review). Only with a stage that has the proof `reviewed`. |
-| `testPaths` | none; required when a stage has the proof `reproduced` or `fixed` | Where the target repositories keep their tests. A finding in one of these files [starts no rework](controller.md#rework-after-a-review). |
+| `testPaths` | none; required when a stage has the proof `reproduced`, `fixed` or `specified` | Where the target repositories keep their tests. A finding in one of these files [starts no rework](controller.md#rework-after-a-review). |
 | `protectedPaths` | none | Files no patch may touch, in addition to those that are always protected: `.github/`, `.amp.toml`, `.microbox.toml`, `.gitmodules`, lockfiles and dependency manifests. |
 
 **Lockfiles and dependency manifests** are these, in every directory: those of npm, Yarn, pnpm, Bun and Deno, of uv, Poetry, PDM, Pipenv and setuptools, `*requirements*.txt` and `*requirements*.in`, every `.txt` and `.in` below `requirements/`, `constraints*.txt`, `pylock.toml`, pixi, and those of Cargo with `.cargo/config.toml`, Nix flakes, Go, Bundler, Composer, Maven, Gradle, NuGet, Mix, Pub and Swift. The file names are in [`proof.py`](../packages/factory/src/factory/proof.py). For another package manager, name its files in `protectedPaths`.
@@ -127,6 +127,7 @@ Required at every stage. What the controller has to find proven before the stage
 |---|---|
 | `reproduced` | Only test paths were touched, and a check fails because of the new test. |
 | `fixed` | No test path and no protected path was touched, and every check passes. |
+| `specified` | The tests for the acceptance criteria of a ticket are there and fail where they have to. Outside the test paths only lines were added ([ADR-0007](adr/0007-proof-of-a-feature.md)). |
 | `reviewed` | A review by the factory's own App of the draft's newest commit found nothing that must be fixed. |
 | `none` | Nothing is proven here, for example at a review of somebody's pull request. |
 
@@ -162,6 +163,7 @@ A run of AMP is a shell command. For `scripted`, AMP's definition without a mode
 
 - for a review of pull requests, one stage with the proof `none` and `to: end`, and one worker, the foreman, who works on it;
 - for a [test that reproduces a bug](controller.md#reproducing-a-bug), one or more stages with the proof `reproduced`, and for [its fix](controller.md#fixing-a-bug) one or more with `fixed` after them, each with `to: end` or, for [its review](controller.md#rework-after-a-review), `to` a stage with `reviewed`. Exactly one of them can be the first. Where a stage has several ways on, [the foreman chooses](controller.md#the-foreman), so another worker has to work on that stage. A single way has no condition: `to: <stage>`, not a list. No stage can be called `baseline`, the name of the controller's own first run;
+- for the [tests of a feature](controller.md#writing-the-tests-for-a-feature), one stage with the proof `specified` and `to: end`. A factory works on bugs or on features, so this proof and `reproduced` do not go together;
 - no `inputs` and `outputs` of a stage;
-- triggers with the events `pull_request_labeled` and `pull_request_opened` for the proof `none`, and `issue_labeled` for `reproduced` and `fixed`. The labels of the latter must hold `ready-for-factory`, which the controller replaces by those that say how it stands with the issue;
-- `x-amp` at the top of `factory.yaml` with paths only for a factory that reproduces a bug, and `limits.reworkRounds` only with a stage that has the proof `reviewed`.
+- triggers with the events `pull_request_labeled` and `pull_request_opened` for the proof `none`, and `issue_labeled` for `reproduced`, `fixed` and `specified`. The labels of the latter must hold `ready-for-factory`, which the controller replaces by those that say how it stands with the issue;
+- `x-amp` at the top of `factory.yaml` with paths only for a factory that works on issues, and `limits.reworkRounds` only with a stage that has the proof `reviewed`.

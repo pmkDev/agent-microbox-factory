@@ -2,7 +2,8 @@
 
 So far that is a review of a pull request, in one stage, started by a label or by a draft of the
 factory; or tests that reproduce the bug of an issue, in as many stages as the blueprint has, its
-fix and its rework after a review, started by a label. A directory that asks for more is refused
+fix and its rework after a review, started by a label; or the tests for a feature, before there is
+one, started by a label. A directory that asks for more is refused
 with the part that is not carried out yet.
 """
 
@@ -14,6 +15,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 from factory.amp import LONGEST_TASK
+from factory.criteria import criteria_in, numbered
 from factory.directory import read_factory
 from factory.documents import DocumentError
 from factory.findings import FINDINGS_FILE, as_text, findings_schema
@@ -25,6 +27,7 @@ from factory.patch import read_patch
 from factory.problem import Problem, RefusedError
 from factory.proof import FIX_FILE, REPRODUCTION_FILE, fix_schema, reproduction_schema
 from factory.rules import FACTORY_FILE, Parts
+from factory.specification import SPECIFICATION_FILE, specification_schema
 from factory.state import BASELINE, FOREMAN, Assignment, Foreman, StageResult, StageWork
 from factory.subset import EXTENSION
 
@@ -39,8 +42,8 @@ READING_TOOLS = ("Read", "Grep", "Glob", "Write")
 _KINDS = {"pull_request_labeled": "pull", "pull_request_opened": "pull", "issue_labeled": "issue"}
 # Where a repository keeps its rules for whoever changes it. The first that is there counts.
 RULES_FILES = ("AGENTS.md", "CLAUDE.md")
-# What a stage has to prove about each kind of work item, before all else.
-_PROOFS = {"pull": "none", "issue": "reproduced"}
+# One of these a stage has to prove about each kind of work item, before all else.
+_PROOFS = {"pull": ("none",), "issue": ("reproduced", "specified")}
 
 
 @dataclass(frozen=True)
@@ -100,6 +103,11 @@ class Plan:
     def kinds(self) -> tuple[str, ...]:
         """What the factory works on."""
         return tuple(sorted({trigger.kind for trigger in self.triggers}))
+
+    @property
+    def needs_criteria(self) -> bool:
+        """Whether it works on features, whose proof rests on their acceptance criteria."""
+        return any(stage.proof == "specified" for stage in self.stages)
 
     @property
     def awaits_review(self) -> bool:
@@ -162,7 +170,17 @@ class Plan:
             "nothing of what is said above."
         )
         # No run gets the task of a stage that waits for a review.
-        rules = {"reproduced": self._reproduction(), "fixed": self._fix(), "reviewed": []}
+        rules = {
+            "reproduced": self._reproduction(),
+            "fixed": self._fix(),
+            "specified": self._specification(),
+            "reviewed": [],
+        }
+        criteria = criteria_in(issue.text) if self.needs_criteria else []
+        listed = (
+            "The acceptance criteria, as a program read them from the text above:\n\n"
+            f"{numbered(criteria)}"
+        )
         assignment = Assignment(
             stage=self.first.name,
             stages={
@@ -181,10 +199,12 @@ class Plan:
                 [
                     f"The title: {issue.title}\n\nThe text:\n\n{issue.text}",
                     *(f"A comment:\n\n{comment}" for comment in comments),
+                    *([listed] if criteria else []),
                 ]
             ),
             test_paths=list(self.test_paths),
             protected_paths=list(self.protected_paths),
+            criteria=criteria,
         )
         tasks = [
             stage_task(assignment, name)
@@ -207,6 +227,34 @@ class Plan:
             f"Then write the file {REPRODUCTION_FILE}, also when you could not reproduce the bug: "
             "in that case change nothing else. Nothing else that you say is read. The file is "
             f"JSON and follows this schema:\n\n{reproduction_schema()}",
+        ]
+
+    def _specification(self) -> list[str]:
+        """What a worker is told whose stage has the proof `specified`."""
+        own = f", {', '.join(self.protected_paths)}" if self.protected_paths else ""
+        return [
+            "The issue asks for a feature that is not there, and its acceptance criteria are a "
+            "numbered list at the end. Write the tests that show whether each criterion is met, "
+            "except for those that end with (by hand). Do not build the feature: another run does "
+            "that and cannot change your tests.",
+            "The checks in .amp.toml pass on these files as they are. They run again with your "
+            "patch. A test for what is not there yet has to fail, and a check has to name it in "
+            "what it prints. A test for what the criterion says must stay as it is passes "
+            "already. At least one criterion needs a test that fails. Give every test a new name "
+            "that says what it is about, and that is not the name of a file. The tests have to "
+            "fit what else the checks ask for, such as their format. Where there is one, use an "
+            "entrance that exists, such as a command or an HTTP call, so that the tests leave "
+            "open how the feature is built.",
+            f"Tests go into files that match {', '.join(self.test_paths)}. There you add tests "
+            "and change none that is there. Where a test could not even run without something "
+            "that does not exist yet, you may add an empty shell of it outside of these files: a "
+            "function, a type or an option without the behaviour. There only add lines: change, "
+            "delete and rename nothing. Never touch .github/, .amp.toml, .microbox.toml, "
+            f".gitmodules{own}, a lockfile or a file that names dependencies.",
+            f"Then write the file {SPECIFICATION_FILE}. When a criterion cannot be tested, or it "
+            "is unclear what it asks for, put a question there instead of a test. Nothing else "
+            "that you say is read. The file is JSON and follows this schema:\n\n"
+            f"{specification_schema()}",
         ]
 
     def _fix(self) -> list[str]:
@@ -448,6 +496,9 @@ def _not_yet(parts: Parts) -> Iterator[Problem]:
                 "proof 'reviewed'"
             )
             yield Problem(FACTORY_FILE, f"{place}.to", reason)
+        if stage[EXTENSION]["proof"] == "specified" and ways != [END]:
+            reason = "a stage with the proof 'specified' can only lead to end yet"
+            yield Problem(FACTORY_FILE, f"{place}.to", reason)
         yield from _unasked(stage["to"], f"{place}.to")
         if name == BASELINE:
             yield Problem(FACTORY_FILE, place, "is the name of the controller's own first run")
@@ -464,7 +515,7 @@ def _not_yet(parts: Parts) -> Iterator[Problem]:
             yield Problem(worker.file, "", reason)
     extension = parts.factory.get(EXTENSION, {})
     for part in extension:
-        if part != "limits" and "reproduced" not in proofs:
+        if part != "limits" and not proofs & set(_PROOFS["issue"]):
             yield Problem(FACTORY_FILE, f"{EXTENSION}.{part}", "is kept only by a proof")
     if "reworkRounds" in extension.get("limits", {}) and "reviewed" not in proofs:
         reason = "needs a stage with the proof 'reviewed'"
@@ -476,8 +527,9 @@ def _not_yet(parts: Parts) -> Iterator[Problem]:
         for number, trigger in enumerate(automation.head["triggers"]):
             place = f"triggers.{number}.event"
             kind = _KINDS[trigger["event"]]
-            if _PROOFS[kind] not in proofs:
-                reason = f"needs a stage with the proof {_PROOFS[kind]!r} yet"
+            if not proofs & set(_PROOFS[kind]):
+                needed = " or ".join(map(repr, _PROOFS[kind]))
+                reason = f"needs a stage with the proof {needed} yet"
                 yield Problem(automation.file, place, reason)
             elif kind == "issue" and RELEASED not in _labels(trigger):
                 reason = f"must hold {RELEASED}, the label that releases an issue"
