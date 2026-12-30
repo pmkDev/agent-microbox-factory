@@ -40,12 +40,12 @@ cd agent-microbox-factory
 
 1. **AMP:** install it, switch it to [real Claude](https://github.com/pmkDev/agent-microbox-platform/blob/main/docs/real-claude.md), and make it [reachable](https://github.com/pmkDev/agent-microbox-platform/blob/main/docs/run-interface.md#reaching-it) on this machine. While the mock model answers, the factory waits.
 2. **The target repository:** the bugfix factory needs an [`.amp.toml`](https://github.com/pmkDev/agent-microbox-platform/blob/main/docs/repository-config.md) there with the checks that a fix has to pass.
-3. **The GitHub App:** [create it, apply the rules and install it](docs/github-app.md). The factory works as this private App of yours. The rules keep it from merging and from everyone else's branches. Put your own account's ID into the rule files first: they name the maintainer's.
+3. **The GitHub App:** [create it, apply the rules and install it](docs/github-app.md). The factory works as this private App of yours. The rules keep it from merging and from everyone else's branches. Adapt the rule files first ([what to change](docs/github-app.md#apply-the-rules)): they name the maintainer's account, and Renovate, which you may not use.
 4. **The factories:** the two in [`factories/`](factories) name the maintainer's repositories. Copy them, and change `repositories` and, for bug fixes, `testPaths` and `protectedPaths` in `factory.yaml` ([format](docs/factory-format.md)). Read the prompts in `workers/` and `stages/` too: those of the bugfix factory describe AMP's repository. Then [check them](#check-a-factory-directory).
-5. **The controller:** [build it, create the labels and start it](docs/controller.md#running-it) with both factories. Set a limit, for example `--max-dollars-per-work-item 5`. For the page of step 6, add its [two lines](docs/page.md#starting-it) to the command right away.
+5. **The controller:** [build it, create the labels and start it](docs/controller.md#running-it) with both factories. Set a limit, for example `--max-dollars-per-work-item 5`. If you want the page of step 6, do [step 1 of its guide](docs/page.md#starting-it) first: it makes a folder and adds two lines to this command.
 6. **The page,** if you want it: [start it](docs/page.md#starting-it) and open <http://127.0.0.1:8090>.
 
-Then set `bug` and `ready-for-agent` on an issue. This stops all work, also after a restart, and lets it start again ([restart and stop](docs/controller.md#restart-and-stop)):
+Then set `bug` and `ready-for-agent` on an issue. The first of these commands ends all work and keeps it stopped, also after a restart. The second lets work start again ([restart and stop](docs/controller.md#restart-and-stop)):
 
 ```sh
 docker exec factory factory stop
