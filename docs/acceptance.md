@@ -35,7 +35,7 @@ Checked by hand afterwards: the test fails without the fix and passes with it, a
 
 ## Doing it again
 
-You need what [Running it](controller.md#running-it) lists, and AMP with agent-microbox 0.3.0 or later. **It costs money.**
+You need what [Running it](controller.md#running-it) lists, and AMP with agent-microbox 0.3.0 or later. AMP and the factory have to name the same models: since 30 December 2026 both name Opus 5.6 and Sonnet 5.6, so update them together, or the factory rejects every run. **It costs money.**
 
 1. Switch AMP to real Claude, in the folder of the platform: `deploy/upstream.sh claude` ([its guide](https://github.com/pmkDev/agent-microbox-platform/blob/main/docs/real-claude.md)).
 2. The trial set: `uv run --locked factory trial factories/review trials/review`. Each review may cost $2 at most.
