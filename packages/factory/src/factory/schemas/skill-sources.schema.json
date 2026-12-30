@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Sources of foreign skills",
+  "description": "The skill-sources.yaml of a factory (docs/skills.md). `factory take-skills` writes it.",
+  "type": "object",
+  "required": ["schemaVersion", "skills"],
+  "additionalProperties": false,
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "skills": {
+      "type": "object",
+      "description": "By the folder in the factory.",
+      "propertyNames": { "pattern": "^(workers/[^/]+/)?skills/[^/]+$" },
+      "additionalProperties": { "$ref": "#/$defs/source" }
+    }
+  },
+  "$defs": {
+    "source": {
+      "type": "object",
+      "required": ["source", "commit", "path", "license", "digest"],
+      "additionalProperties": false,
+      "properties": {
+        "source": {
+          "type": "string",
+          "pattern": "^[^\\s/@]+(/[^\\s/@]+)+$",
+          "description": "The host and the repository there, such as github.com/acme/skills. Never a sign-in."
+        },
+        "commit": { "type": "string", "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$" },
+        "path": { "type": "string", "minLength": 1, "description": "The skill's folder in that repository." },
+        "license": {
+          "type": ["string", "null"],
+          "description": "As the skill or its plugin names it. Null when neither does."
+        },
+        "digest": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$",
+          "description": "Over the skill's files as they were fetched, made like a fingerprint."
+        }
+      }
+    }
+  }
+}

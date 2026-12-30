@@ -20,6 +20,7 @@ from factory.amp import Check, Run
 from factory.cost import NOT_STARTED, Cost, cost_of
 from factory.criteria import CriterionState
 from factory.findings import without_credentials
+from factory.foreign import ForeignSkill
 from factory.foreman import Step
 from factory.github import Account, Ended, Subject
 from factory.plan import SCRIPTED
@@ -96,6 +97,25 @@ class Records:
             record["workItem"]["title"] = subject.title
             if item.kind == "issue":
                 record["workItem"]["text"] = subject.text
+
+    def begins(
+        self, item: WorkItem, skills: Sequence[tuple[ForeignSkill, tuple[str, ...]]]
+    ) -> None:
+        """Work on it begins, with these foreign skills. For each the workers that get it."""
+        entries = [
+            {
+                "folder": skill.folder,
+                "source": skill.source.source,
+                "commit": skill.source.commit,
+                "path": skill.source.path,
+                "license": skill.source.license,
+                "changedByHand": skill.is_changed,
+                "workers": list(workers),
+            }
+            for skill, workers in skills
+        ]
+        with self._change(item) as record:
+            record["foreignSkills"] = entries
 
     def waits(self, item: WorkItem, limit: str, allowed: float) -> None:
         """A limit keeps it from starting. Written down once for each limit."""

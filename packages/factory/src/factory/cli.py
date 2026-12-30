@@ -23,6 +23,7 @@ from factory.record import Records, export
 from factory.rules import FACTORY_FILE
 from factory.service import ServiceError
 from factory.state import State, StateError, StopMark
+from factory.take_skills import TakeError, take_skills
 from factory.trial import Case, Trial, TrialError, Verdict, read_set
 from factory.trial_bug import BugTrial
 from factory.trial_result import TrialResult, last_of_each, place_for_result
@@ -47,6 +48,21 @@ def main(arguments: list[str] | None = None) -> int:
     )
     check.add_argument("directory", type=Path)
     check.set_defaults(do=_check)
+
+    take = commands.add_parser(
+        "take-skills",
+        help="copy skills that APM has fetched into a factory, and keep where they came from",
+        description="Reaches no network. Changes nothing when one of them cannot be used "
+        "(docs/skills.md).",
+        formatter_class=formatter,
+    )
+    take.add_argument("directory", type=Path, help="the factory directory")
+    take.add_argument("fetched", type=Path, help="the folder where `apm install` was called")
+    take.add_argument(
+        "--skill", action="append", required=True, help="its name; may be given several times"
+    )
+    take.add_argument("--worker", help="only for this one; without it, for all workers")
+    take.set_defaults(do=_take)
 
     run = commands.add_parser(
         "run",
@@ -136,7 +152,7 @@ def main(arguments: list[str] | None = None) -> int:
         print(_one_line(f"{refused.directory}: refused"), file=sys.stderr)
         for problem in refused.problems:
             print(f"  {_one_line(str(problem))}", file=sys.stderr)
-    except (StateError, KeyFileError, ServiceError, TrialError) as error:
+    except (StateError, KeyFileError, ServiceError, TakeError, TrialError) as error:
         _say(str(error))
     return 1
 
@@ -147,6 +163,27 @@ def _check(options: argparse.Namespace) -> int:
     print(_one_line(f"{directory}: accepted"))
     for line in _summary(factory):
         print(f"  {_one_line(line)}")
+    return 0
+
+
+def _take(options: argparse.Namespace) -> int:
+    (taken,) = _each(
+        [options.directory],
+        lambda root: take_skills(root, options.fetched, options.skill, options.worker),
+    )
+    for skill, before in taken.skills:
+        if before is None:
+            what = "new"
+        elif before == skill.source:
+            what = "as before"
+        else:
+            other = "" if before.source == skill.source.source else f"{before.source} at "
+            what = f"instead of {other}{before.commit}"
+        print(_one_line(f"{skill} ({what})"))
+    for left in taken.left_out:
+        print(_one_line(f"not taken from {left.package}:"))
+        for what, names in (("skills", left.skills), ("the rest", left.rest)):
+            print(f"  {what}: {_one_line(', '.join(names) or 'none')}")
     return 0
 
 
@@ -434,6 +471,7 @@ def _summary(factory: Factory) -> list[str]:
         f"workers: {', '.join(factory.workers)}",
         f"stages: {stages}",
         f"automations: {', '.join(factory.automations) or 'none'}",
+        *(f"foreign skill: {skill}" for skill in factory.foreign_skills),
     ]
 
 

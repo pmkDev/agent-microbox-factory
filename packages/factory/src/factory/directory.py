@@ -18,6 +18,7 @@ from factory.documents import (
     read_text,
     read_yaml,
 )
+from factory.foreign import SOURCES_FILE, ForeignSkill, foreign_skills, sources_in, wrong_in_sources
 from factory.problem import Problem, RefusedError
 from factory.rules import FACTORY_FILE, Parts, Text, wrong_between
 from factory.shape import wrong_in_automation, wrong_in_factory, wrong_in_skill, wrong_in_worker
@@ -44,6 +45,7 @@ class Factory:
     workers: tuple[str, ...]
     stages: tuple[Stage, ...]
     automations: tuple[str, ...]
+    foreign_skills: tuple[ForeignSkill, ...]
     fingerprint: str
 
 
@@ -60,6 +62,7 @@ def load_factory(root: Path) -> Factory:
             for name, stage in parts.factory["blueprint"]["stages"].items()
         ),
         automations=tuple(parts.automations),
+        foreign_skills=parts.foreign,
         fingerprint=parts.fingerprint,
     )
 
@@ -147,7 +150,13 @@ def _read(root: Path, files: list[str], problems: list[Problem]) -> Parts:
         file: Skill(file, text.head, text.body, next_to(file)) for file, text in skill_texts.items()
     }
     factory = read(FACTORY_FILE, read_yaml, wrong_in_factory)
-    known = {FACTORY_FILE, *workers, *automations, *skills}
+    sources = read(SOURCES_FILE, read_yaml, wrong_in_sources) if SOURCES_FILE in files else None
+    foreign = (
+        foreign_skills(root, files, sources_in(sources), problems)
+        if sources is not None and not problems
+        else ()
+    )
+    known = {FACTORY_FILE, SOURCES_FILE, *workers, *automations, *skills}
     known |= {
         f"{file.removesuffix(SKILL_FILE)}{one.path}"
         for file, skill in skills.items()
@@ -158,6 +167,7 @@ def _read(root: Path, files: list[str], problems: list[Problem]) -> Parts:
         workers={file.split("/")[1]: text for file, text in workers.items()},
         automations={file.split("/")[1]: text for file, text in automations.items()},
         skills=skills,
+        foreign=foreign,
         others={file: _text(root / file) for file in files if file not in known},
     )
 

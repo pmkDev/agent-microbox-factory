@@ -6,6 +6,7 @@ from pathlib import PurePosixPath
 from typing import Any
 
 from factory.documents import DocumentError
+from factory.foreign import ForeignSkill
 from factory.problem import Problem
 from factory.skills import Skill, as_text, packed, skills_of, unpacking
 from factory.subset import EXTENSION
@@ -38,6 +39,8 @@ class Parts:
     workers: Mapping[str, Text]
     automations: Mapping[str, Text]
     skills: Mapping[str, Skill]
+    # Those of the skills that came from elsewhere.
+    foreign: tuple[ForeignSkill, ...]
     # Every other file: its text, or why it cannot be read.
     others: Mapping[str, str | DocumentError]
     # Over all of them, once they are accepted.
