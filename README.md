@@ -1,6 +1,6 @@
 # agent-microbox-factory
 
-Turns released GitHub issues into reviewed pull requests with a proof. You set a label on a bug report. One agent writes a test that fails because of the bug, another run fixes the bug without touching that test, and a reviewer reads the result with fresh eyes. You get a pull request that is ready to merge, or the reason why there is none.
+Turns released GitHub issues into reviewed pull requests with a proof. You set a label on a bug report. One agent writes a test that fails because of the bug, another run fixes the bug without touching that test, and a reviewer reads the result with fresh eyes. You get a pull request to read and merge, or a comment that says why the work stopped and what there is so far.
 
 Every agent works in a microVM of [agent-microbox](https://github.com/pmkDev/agent-microbox), started by [AMP](https://github.com/pmkDev/agent-microbox-platform). A small program, the controller, is the only part with rights on GitHub. **It never merges.**
 
@@ -22,23 +22,35 @@ flowchart LR
 December 2026: in development, tried out by its maintainer on AMP's own repository.
 
 - **Works today:** a [review factory](factories/review) and a [bugfix factory](factories/bugfix), [limits](docs/controller.md#limits) for runs and cost, an [evidence record](docs/evidence-record.md) of each work item, and a [page](docs/page.md) that shows it all.
-- **Tried with real Claude:** the review factory found all nine bugs planted in its [trial set](trials/review/README.md). Together the two fixed and reviewed [one real bug](https://github.com/pmkDev/agent-microbox-platform/issues/187) in 61 minutes and for $0.66, by AMP's estimate, and the fix is merged ([pull request](https://github.com/pmkDev/agent-microbox-platform/pull/231)). [The acceptance run](docs/acceptance.md) says what did not work and how to repeat it.
-- **Not shown yet:** a rework on the real GitHub, a pull request from a fork, and a hard bug. One run is a sample, no rate.
+- **Tried with real Claude** (Opus 5.5 and Sonnet 5.5; the factories have since moved to 5.6): the review factory found all nine bugs planted in its [trial set](trials/review/README.md). Together the two fixed and reviewed [one real bug](https://github.com/pmkDev/agent-microbox-platform/issues/187) in 61 minutes and for $0.66, by AMP's estimate, and the fix is merged ([pull request](https://github.com/pmkDev/agent-microbox-platform/pull/231)). [The acceptance run](docs/acceptance.md) says what did not work and how to repeat it.
+- **Not shown yet:** a rework on the real GitHub, a pull request from a fork, a hard bug, and a run with the 5.6 models. One run is a sample, no rate.
 
 ![The page after the acceptance run: work items of both factories, with their runs, times and costs](docs/images/acceptance-page.png)
 
 ## Set it up
 
-You need a machine on which AMP runs in [full mode](https://github.com/pmkDev/agent-microbox-platform#set-it-up), Docker with Compose, [uv](https://docs.astral.sh/uv/), and a GitHub account that owns the target repository. With real Claude every run costs money.
+You need a machine on which AMP runs in [full mode](https://github.com/pmkDev/agent-microbox-platform#set-it-up), Docker with Compose, [uv](https://docs.astral.sh/uv/), the [GitHub CLI](https://cli.github.com/), signed in, and a GitHub account that owns the target repository. With real Claude every run costs money.
+
+Get this repository; the commands of the steps run in its root:
+
+```sh
+git clone https://github.com/pmkDev/agent-microbox-factory.git
+cd agent-microbox-factory
+```
 
 1. **AMP:** install it, switch it to [real Claude](https://github.com/pmkDev/agent-microbox-platform/blob/main/docs/real-claude.md), and make it [reachable](https://github.com/pmkDev/agent-microbox-platform/blob/main/docs/run-interface.md#reaching-it) on this machine. While the mock model answers, the factory waits.
 2. **The target repository:** the bugfix factory needs an [`.amp.toml`](https://github.com/pmkDev/agent-microbox-platform/blob/main/docs/repository-config.md) there with the checks that a fix has to pass.
-3. **The GitHub App:** [create it, apply the rules and install it](docs/github-app.md). The factory works as this private App of yours. The rules keep it from merging and from everyone else's branches.
-4. **The factories:** the two in [`factories/`](factories) name the maintainer's repositories. Copy them, and change `repositories` and, for bug fixes, `testPaths` and `protectedPaths` in `factory.yaml` ([format](docs/factory-format.md)). Then [check them](#check-a-factory-directory).
-5. **The controller:** [build it, create the labels and start it](docs/controller.md#running-it) with both factories. Set a limit, for example `--max-dollars-per-work-item 5`.
+3. **The GitHub App:** [create it, apply the rules and install it](docs/github-app.md). The factory works as this private App of yours. The rules keep it from merging and from everyone else's branches. Put your own account's ID into the rule files first: they name the maintainer's.
+4. **The factories:** the two in [`factories/`](factories) name the maintainer's repositories. Copy them, and change `repositories` and, for bug fixes, `testPaths` and `protectedPaths` in `factory.yaml` ([format](docs/factory-format.md)). Read the prompts in `workers/` and `stages/` too: those of the bugfix factory describe AMP's repository. Then [check them](#check-a-factory-directory).
+5. **The controller:** [build it, create the labels and start it](docs/controller.md#running-it) with both factories. Set a limit, for example `--max-dollars-per-work-item 5`. For the page of step 6, add its [two lines](docs/page.md#starting-it) to the command right away.
 6. **The page,** if you want it: [start it](docs/page.md#starting-it) and open <http://127.0.0.1:8090>.
 
-Then set `bug` and `ready-for-agent` on an issue. `factory stop` ends all work and `factory resume` lets it start again ([restart and stop](docs/controller.md#restart-and-stop)).
+Then set `bug` and `ready-for-agent` on an issue. This stops all work, also after a restart, and lets it start again ([restart and stop](docs/controller.md#restart-and-stop)):
+
+```sh
+docker exec factory factory stop
+docker exec factory factory resume
+```
 
 ## Check a factory directory
 
