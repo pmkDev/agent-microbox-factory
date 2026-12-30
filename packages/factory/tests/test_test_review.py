@@ -178,6 +178,9 @@ def test_a_finding_that_must_be_fixed_leads_to_a_correction_and_another_review(
     assert "discounted(20), 18" in amp.tasks()[-1]
     kept = record(state_dir)
     assert [r["findings"]["mustFix"] for r in kept["testReviews"]] == [1, 0]
+    # The proof of the correction names the run that it builds on.
+    runs = {run["id"]: run["stage"] for run in kept["runs"]}
+    assert [runs.get(run) for run in kept["proofs"][2]["runs"]][-2:] == ["specify", "specify"]
     assert [(p["proof"], p["holds"]) for p in kept["proofs"]] == [
         ("specified", True),
         ("agreed", False),
@@ -292,6 +295,17 @@ def test_a_review_that_fails_leaves_the_tests_for_a_person(
     assert "proposed no next step that is allowed" in said
     assert "The tests for this ticket are written" in said
     assert "found nothing that must be fixed" not in said
+
+
+def test_a_question_that_cannot_be_shown_does_not_hide_the_tests(
+    github: FakeGitHub, amp: FakeAmp, start: Start
+) -> None:
+    secret = "ghp_" + "0" * 36
+    amp.agent = in_turn(specifies(), WEAK, specifies({}, says(1, question=f"{secret}?"), STAYS))
+    said = said_about(github, start, "needs-info")
+    assert "looks like a credential" in said
+    assert "test_discount_lowers_the_price" in said
+    assert secret not in said
 
 
 def test_a_question_in_a_correction_reaches_the_ticket(

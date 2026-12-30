@@ -1559,8 +1559,14 @@ def _ended(assignment: Assignment, *more: str, aborted: str = "") -> Outcome:
         earlier = _unless_unfit(
             "**The tests so far, which the review found wanting**", result.text, len(last.text)
         )
+        asked = last.text
+        if holds_credential(asked):
+            asked = (
+                "The question of the run is not shown: around it is something that looks like a "
+                "credential."
+            )
         return Outcome(
-            "\n\n".join([last.text, *more, earlier]),
+            "\n\n".join([asked, *more, earlier]),
             NEEDS_INFO,
             aborted=f"{last.aborted} {aborted}".strip(),
         )

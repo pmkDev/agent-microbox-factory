@@ -122,7 +122,7 @@ A stage with the proof `agreed` comes after one with `specified`. Another worker
 4. **A finding that must be fixed starts a correction:** a new run at the stage with the proof `specified` that the review leads to. It starts from the tests that were reviewed, with the findings in its task, and may change what the earlier run added. Both together are judged by [all the rules](#writing-the-tests-for-a-feature) as one patch for the start commit. Then comes the next review. When the worker finds only now that a criterion cannot be tested, the ticket gets `needs-info` with its question.
 5. **After two corrections** with something still to be fixed the ticket gets `ready-for-human` with the open findings. A factory can set another number (`correctionRounds`); 0 hands the first findings to a person.
 
-A review without a findings file that can be read is none, and a correction that proves nothing changes nothing about the tests before it. In both cases the [foreman](#the-foreman) can ask for another attempt.
+A review without a findings file that can be read is none, and a correction that proves nothing changes nothing about the tests before it. Except for a question, the [foreman](#the-foreman) can then ask for another attempt.
 
 ## Fixing a bug
 
