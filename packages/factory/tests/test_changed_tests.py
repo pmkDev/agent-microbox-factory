@@ -29,6 +29,24 @@ async fn the_shop_opens() {
     shop::open().await;
 }
 """
+FIRST = """\
+#[test] // why
+fn it_opens() {}
+
+mod more {
+    /// One.
+    /// Two.
+    /// Three.
+    #[wasm_bindgen_test]
+    fn it_closes() {}
+}
+"""
+TABLE = """\
+  it.each([
+    1,
+    2,
+    3,
+  ])("sells %i","""
 VITEST = """\
 import { it } from "vitest";
 
@@ -39,6 +57,14 @@ describe("the shop", () => {
 
   it.each([1, 2])("sells %i", (n) => {
     sell(n);
+  });
+
+  test.concurrent.for([
+    ["bread", 1],
+    ["milk", 2],
+    ["eggs", 3],
+  ])("buys %i", (n) => {
+    buy(n);
   });
 
   test(
@@ -66,11 +92,17 @@ def helper() -> int:
 """
 
 
+MORE = {
+    "tests/shop.rs": RUST,
+    "tests/first.rs": FIRST,
+    "tests/shop.test.ts": VITEST,
+    "tests/test_more.py": PYTEST,
+}
+
+
 @pytest.fixture(autouse=True)
 def shop(github: FakeGitHub) -> None:
-    github.push_main(
-        {**SHOP, "tests/shop.rs": RUST, "tests/shop.test.ts": VITEST, "tests/test_more.py": PYTEST}
-    )
+    github.push_main({**SHOP, **MORE})
 
 
 def changes(file: str, text: str) -> Agent:
@@ -131,7 +163,24 @@ def links(folder: Path, task: str) -> None:
     (folder / "tests/test_shop.py").symlink_to("test_new.py")
 
 
-@pytest.mark.parametrize("agent", [deletes, renames, links])
+def moves_out(folder: Path, task: str) -> None:
+    changes("tests/test_new.py", "")(folder, task)
+    (folder / "tests/test_shop.py").rename(folder / "shop_checks.py")
+
+
+def deletes_and_changes_code(folder: Path, task: str) -> None:
+    deletes(folder, task)
+    (folder / "price.py").write_text("def price() -> int:\n    return 2\n")
+
+
+def changes_binary(folder: Path, task: str) -> None:
+    changes("tests/test_new.py", "")(folder, task)
+    (folder / "tests/test_shop.py").write_bytes(b"\0")
+
+
+@pytest.mark.parametrize(
+    "agent", [deletes, renames, links, moves_out, deletes_and_changes_code, changes_binary]
+)
 def test_a_file_with_tests_that_is_gone_goes_to_a_person_at_once(
     agent: Agent, github: FakeGitHub, amp: FakeAmp, start: Start
 ) -> None:
@@ -155,15 +204,24 @@ def test_a_file_with_tests_that_is_gone_goes_to_a_person_at_once(
         ("tests/shop.test.ts", 'it("opens"', 'it("is open"', '"opens"'),
         ("tests/shop.test.ts", 'it("opens"', 'it.skip("opens"', '"opens"'),
         ("tests/shop.test.ts", 'it("opens"', 'xit("opens"', '"opens"'),
-        ("tests/shop.test.ts", "it.each([1, 2])", "it.skip.each([1, 2])", "it.each([1, 2])"),
+        (
+            "tests/shop.test.ts",
+            "it.each([1, 2])",
+            "it.skip.each([1, 2])",
+            "a test with .each or .for",
+        ),
+        ("tests/shop.test.ts", '])("sells', '])("sold', '"sells %i"'),
+        ("tests/shop.test.ts", '])("buys', '])("bought', '"buys %i"'),
+        ("tests/shop.test.ts", "test.concurrent.for([", "test.skip([", "a test with .each or .for"),
+        ("tests/first.rs", "#[test] // why\n", "", "it_opens"),
+        ("tests/first.rs", "    #[wasm_bindgen_test]\n", "", "it_closes"),
         ("tests/shop.test.ts", "'closes at", "'shuts at", "'closes at \"eight\"'"),
     ],
 )
 def test_a_test_that_is_gone_from_its_file_goes_to_a_person_at_once(
     file: str, old: str, new: str, lost: str, github: FakeGitHub, amp: FakeAmp, start: Start
 ) -> None:
-    text = {"tests/shop.rs": RUST, "tests/shop.test.ts": VITEST, "tests/test_more.py": PYTEST}
-    before = text.get(file, SHOP_TESTS)
+    before = MORE.get(file, SHOP_TESTS)
     assert old in before
     amp.agent = in_turn(changes(file, before.replace(old, new, 1)))
     said = said_about(github, start, "ready-for-human")
@@ -183,13 +241,17 @@ def test_a_test_that_is_gone_from_its_file_goes_to_a_person_at_once(
         ("tests/test_more.py", "(self, n: int)", "(self, n: int, m: int = 1)"),
         ("tests/shop.rs", "fn cents() -> u32 {\n    100", "fn euros() -> u32 {\n    1"),
         ("tests/shop.rs", "async fn the_shop_opens() {\n", "async fn the_shop_opens() {\n\n"),
+        ("tests/shop.test.ts", "it.each([1, 2])", "it.each([1, 2, 3])"),
+        ("tests/shop.test.ts", '  it.each([1, 2])("sells %i",', TABLE),
+        ("tests/shop.test.ts", '["eggs", 3]', '["eggs", 4]'),
+        ("tests/first.rs", "mod more {", "mod others {"),
         ("tests/shop.test.ts", '"opens", async', '"opens", { timeout: 9 }, async'),
     ],
 )
 def test_a_test_that_keeps_its_name_is_not_lost(
     file: str, old: str, new: str, github: FakeGitHub, amp: FakeAmp, start: Start
 ) -> None:
-    text = {"tests/shop.rs": RUST, "tests/shop.test.ts": VITEST, "tests/test_more.py": PYTEST}[file]
+    text = MORE[file]
     assert old in text
     new_text = text.replace(old, new).replace("use shop::price;", "use shop::{open, price};")
     amp.agent = in_turn(changes(file, new_text))

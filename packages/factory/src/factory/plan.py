@@ -247,8 +247,8 @@ class Plan:
             "open how the feature is built.",
             f"Tests go into files that match {', '.join(self.test_paths)}. Change a test that is "
             "there only where a criterion asks for something else than it says, and name its file "
-            "under changedTests. Take no test away: a file or a test that is deleted, renamed or "
-            "skipped ends your work. Where a test could not even run without something "
+            "under changedTests. Take no test away and skip none: a file or a test that is "
+            "deleted or renamed ends your work. Where a test could not even run without something "
             "that does not exist yet, you may add an empty shell of it outside of these files: a "
             "function, a type or an option without the behaviour. There only add lines: change, "
             "delete and rename nothing. Never touch .github/, .amp.toml, .microbox.toml, "

@@ -108,7 +108,7 @@ def judge_specification(
     wrong = [*_not_fitting(entries, criteria), *_wrong_changes(changed, changes, criteria)]
     if wrong:
         reason = "What the run says does not fit the criteria."
-        return _unproven(reason, as_text("\n".join(wrong)), said)
+        return _unproven(reason, shown_paths(wrong), said)
     if asked := [entry for entry in entries if entry.question is not None]:
         return _question(asked, criteria, said)
 
@@ -139,9 +139,9 @@ def judge_specification(
         "The tests for this ticket are written, and they fail where they have to: the feature is "
         "not there yet. Whether each test shows its criterion is for people to judge."
     )
-    given_up = [_shown_changes(changed, criteria)] if changed else []
+    what_changed = [_shown_changes(changed, criteria)] if changed else []
     return Outcome(
-        "\n\n".join([proven, _shown(states), *given_up, said, shown, results]),
+        "\n\n".join([proven, _shown(states), *what_changed, said, shown, results]),
         proof=Proof(True),
         patch=joined(changes),
         criteria=states,
@@ -164,18 +164,19 @@ def _wrong_files(
     if own := sorted(path for path in paths if path.split("/")[0] == ".factory"):
         reason = "The patch touches .factory/, which is for the answers of agents only."
         return _unproven(reason, shown_paths(own))
-    more = {path for change in changes if not change.only_adds for path in change.paths}
-    if elsewhere := sorted(more - set(matching(more, test_paths))):
-        reason = "The patch does more than add lines outside of the tests."
-        return _unproven(reason, shown_paths(elsewhere))
     tests = [change for change in changes if matching(change.paths, test_paths)]
     if gone := sorted(path for c in tests if not c.is_about_lines for path in c.paths):
         reason = (
-            "The patch deletes or renames a file with tests, or changes what kind of file it is."
+            "The patch deletes or renames a file with tests, or does something else to it than "
+            "change its lines."
         )
         return _for_a_person(reason, gone)
     if lost := sorted(f"{next(iter(c.paths))}: {name}" for c in tests for name in lost_tests(c)):
         return _for_a_person("The patch takes a test away from a file.", lost)
+    more = {path for change in changes if not change.only_adds for path in change.paths}
+    if elsewhere := sorted(more - set(matching(more, test_paths))):
+        reason = "The patch does more than add lines outside of the tests."
+        return _unproven(reason, shown_paths(elsewhere))
     return None
 
 

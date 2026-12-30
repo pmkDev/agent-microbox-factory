@@ -105,16 +105,17 @@ After the [baseline](#reproducing-a-bug), the worker gets the issue and the numb
 - The patch adds a line with the name of every test, in a test path. None has the name of a file or a folder in the patch.
 - Outside the test paths the patch only adds lines. So it can add a shell, for example a function without the behaviour, and cannot change what is there.
 - Every file with tests that was there and of which a line is changed or removed is named with the criterion that asks for it. No other file is named.
-- No file with tests is deleted, renamed or turned into something else, and no test is gone from its file.
+- No file with tests is deleted, renamed, moved out of the test paths or turned into something else, no binary one is changed, and no test is gone from its file.
 - The patch touches no protected file and adds nothing that looks like a credential.
 
-A patch that touches a protected file, or that breaks the last rule but one, goes to a person at once. When the worker says that a criterion cannot be tested, the ticket gets `needs-info` with its question at once: only a person can change a criterion, and an edit needs a new release. Everything else that proves nothing goes to the [foreman](#the-foreman), as for a bug. When it is proven, the ticket gets `ready-for-human` with a report: each criterion with its tests, the changed tests with their criterion, the patch and what the checks printed.
+A patch that touches a protected file, or that breaks the last rule but one, goes to a person at once, whatever else is wrong with it. When the worker says that a criterion cannot be tested, the ticket gets `needs-info` with its question at once: only a person can change a criterion, and an edit needs a new release. Everything else that proves nothing goes to the [foreman](#the-foreman), as for a bug. When it is proven, the ticket gets `ready-for-human` with a report: each criterion with its tests, the changed tests with their criterion, the patch and what the checks printed.
 
-**When a test is gone:** the controller compares the names of the tests in the changed parts of a file, before and after. It reads the lines that define a test for pytest and unittest (`def test…`, `class Test…` and classes of a `TestCase`), for Rust (a function below an attribute such as `#[test]`) and for Vitest and its relatives (`it("…")`, `test("…")`, `describe("…")`, also with `.each`; with `.skip` or `.todo` it counts as gone). A test that moves to another file is gone from its own, too. The controller does not notice:
+**When a test is gone:** the controller compares the names of the tests in the changed parts of a file, before and after. It reads the lines that define a test for pytest and unittest (`def test…`, `class Test…` and classes of a `TestCase`), for Rust (a function below an attribute such as `#[test]`; where that would stand above what the patch shows, a renamed function counts as a test that is gone) and for Vitest and its relatives (`it("…")`, `test("…")`, `describe("…")`, also with `.each` and a table over several lines; with `.skip` or `.todo` it counts as gone). A test that moves to another file is gone from its own, too. The controller does not notice:
 
 - a test whose name stays and that checks less, or something else
 - a mark that skips a test, such as `@pytest.mark.skip` or `#[ignore]`, a comment around it, or `.only` on another one
-- a definition in another form, for example a name that a program puts together, an attribute over several lines, or another language
+- a definition in another form, for example a name that a program puts together, an attribute over several lines, a test in a comment block, or another language
+- a test that nothing runs any more although its lines are there: a Rust file without its `mod` line, a function inside of another one, a class that no longer inherits its tests
 - a case that is taken out of a table or a list of parameters
 
 It shows every changed file with its criterion, so read these.

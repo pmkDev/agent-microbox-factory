@@ -13,7 +13,7 @@ _HEADER = "diff --git "
 # What begins the content of a file's section. What comes before it is about the file as a whole.
 _CONTENT = ("@@ ", "GIT binary patch")
 # The lines about a file whose lines change, or that is a new and plain one.
-_ADDING = re.compile(r"new file mode 100(?:644|755)|index .*|--- .*|\+\+\+ .*|@@ .*")
+_ABOUT_LINES = re.compile(r"new file mode 100(?:644|755)|index .*|--- .*|\+\+\+ .*|@@ .*")
 _RENAMES = ("rename from ", "rename to ", "copy from ", "copy to ")
 _QUOTED = r'"(?:[^"\\]|\\.)*"'
 _ESCAPED = re.compile(rb"\\([0-7]{3}|.)")
@@ -64,7 +64,7 @@ def _change(section: str) -> Change:
             old.append(line[1:])
             removes = removes or line.startswith("-")
     # Anything that this does not know, such as another mode, does more than add lines.
-    lines = all(map(_ADDING.fullmatch, filter(None, header[1:])))
+    lines = all(map(_ABOUT_LINES.fullmatch, filter(None, header[1:])))
     kinds = lines and not removes, lines
     return Change(_paths(header), "\n".join(added), "\n".join(old), section, *kinds)
 
