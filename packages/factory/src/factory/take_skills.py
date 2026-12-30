@@ -42,14 +42,23 @@ _COMMIT = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 _APM = ".apm"
 _COPIES = ".apm/.plugin-skill-sources.json"
 _NOTES = (".apm-pin", _COPIES, "apm.yml")
-# What belongs to a plugin and to no skill, next to all that is hidden. APM sets it up too when the
-# package itself is the skill.
-_PARTS = ("agents", "bin", "commands", "hooks", "hooks.json", "output-styles", "skills")
-_MANIFEST = ".claude-plugin/plugin.json"
+# Where APM looks for a plugin's manifest.
+_MANIFESTS = (
+    "plugin.json",
+    ".github/plugin/plugin.json",
+    ".claude-plugin/plugin.json",
+    ".cursor-plugin/plugin.json",
+    ".codex-plugin/plugin.json",
+)
 # What a plugin can also hold in its manifest instead of a file.
 _IN_MANIFEST = ("hooks", "mcpServers", "lspServers")
-# What names files elsewhere in the plugin.
-_POINTERS = (*_IN_MANIFEST, "agents", "commands", "outputStyles", "skills")
+# When the package itself is the skill, APM sets up all of it. A plugin's manifest can name any
+# file, so of a plugin only what the format of skills has is taken: these folders and the texts.
+_OF_A_SKILL = ("assets", "references", "scripts")
+_TEXTS = re.compile(r".+\.(md|txt)|(LICENSE|LICENCE|COPYING|NOTICE)([.-].*)?", re.IGNORECASE)
+# Without a manifest these are a plugin's parts by their names, and so is all that is hidden.
+_HOOKS = ("hooks", "hooks.json")
+_PARTS = (*_HOOKS, "agents", "bin", "commands", "output-styles", "skills")
 
 
 class TakeError(Exception):
@@ -224,7 +233,7 @@ def _fetched(fetched: Path, packages: list[_Package], name: str) -> _Skill:
     place = _place_in(package, folder, name)
     files = _files_in(folder)
     if place == PurePosixPath():
-        files = _without_the_plugin(files, package.folder)
+        files = [file for file in files if _of_the_skill(PurePosixPath(file), package)]
     problems: list[Problem] = []
     digest = digest_of_files(folder, files, problems)
     source = Source(
@@ -278,21 +287,13 @@ def _files_in(folder: Path) -> list[str]:
     return sorted(found)
 
 
-def _without_the_plugin(files: Sequence[str], package: Path) -> list[str]:
-    """Of a package that is a skill, what is not another part of a plugin."""
-    manifest = _manifest(package)
-    parts = {PurePosixPath(part) for part in _PARTS}
-    for key in _POINTERS:
-        value = manifest.get(key)
-        values = cast("list[Any]", value) if isinstance(value, list) else [value]
-        parts |= {PurePosixPath(at) for at in values if isinstance(at, str)}
-    # A plugin can name its own folder, and that says nothing about a file.
-    parts.discard(PurePosixPath())
-    return [
-        file
-        for file in files
-        if not file.startswith(".") and parts.isdisjoint([(at := PurePosixPath(file)), *at.parents])
-    ]
+def _of_the_skill(file: PurePosixPath, package: _Package) -> bool:
+    """Whether this file of a package that is a skill is no other part of a plugin."""
+    top = file.parts[0]
+    if any((package.folder / manifest).is_file() for manifest in _MANIFESTS):
+        return top in _OF_A_SKILL if len(file.parts) > 1 else bool(_TEXTS.fullmatch(top))
+    # The folder of one skill in a repository can have its own `agents/`, for example.
+    return not top.startswith(".") and top not in (_HOOKS if package.path else _PARTS)
 
 
 def _place_in(package: _Package, folder: Path, name: str) -> PurePosixPath:
@@ -372,18 +373,15 @@ def _left_out(package: _Package, taken: Sequence[_Skill]) -> LeftOut:
     )
 
 
-def _manifest(package: Path) -> dict[str, Any]:
-    try:
-        manifest: Any = json.loads((package / _MANIFEST).read_text("utf-8"))
-    except (OSError, ValueError):
-        return {}
-    return cast("dict[str, Any]", manifest) if isinstance(manifest, dict) else {}
-
-
 def _in_manifests(package: Path) -> Iterator[str]:
     """What stands in a manifest and not in a file of its own."""
-    manifest = _manifest(package)
-    yield from (f"{_MANIFEST}: {key}" for key in _IN_MANIFEST if key in manifest)
+    for name in _MANIFESTS:
+        try:
+            manifest: Any = json.loads((package / name).read_text("utf-8"))
+        except (OSError, ValueError):
+            continue
+        if isinstance(manifest, dict):
+            yield from (f"{name}: {key}" for key in _IN_MANIFEST if key in manifest)
     try:
         needed: Any = read_yaml(package / "apm.yml").get("dependencies")
     except DocumentError:

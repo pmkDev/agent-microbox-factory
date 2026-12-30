@@ -28,7 +28,7 @@ On your own machine, with your own access to the source. APM 1.0.2 is [the versi
 
 3. **Read and commit** what `git diff` shows: the skill's folder and `skill-sources.yaml`.
 
-The command prints what it took, from where and under which licence, and what else the plugin has. That stays out: hooks, MCP servers, programs, other skills. When a whole repository is one skill, everything hidden and the parts of a plugin (`agents/`, `bin/`, `commands/`, `hooks/`, `skills/` and what its manifest points to) stay out as well. A program in a `bin/` inside a skill is something that APM itself leaves out: the command names it, and a skill that calls it does not work.
+The command prints what it took, from where and under which licence, and what else the plugin has. That stays out: hooks, MCP servers, programs, other skills. When a repository or a plugin is itself the skill, its other parts stay out as well: everything hidden, `agents/`, `bin/`, `commands/`, `hooks/` and `skills/`. Of a single skill that was fetched by its path, only what is hidden and `hooks/` stay out. With a plugin's manifest, which can point to any file, only its texts, `scripts/`, `references/` and `assets/` come along. A program in a `bin/` inside a skill is something that APM itself leaves out: the command names it, and a skill that calls it does not work.
 
 ```text
 workers/implementer/skills/tdd from github.com/mattpocock/skills at <commit>, skills/engineering/tdd, MIT (new)

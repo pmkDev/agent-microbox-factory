@@ -189,11 +189,14 @@ def test_what_the_author_has_in_apm_s_own_folder_is_named_too(fetched: Path, tak
     assert ", apm.yml: mcp, bin/, " in out
 
 
-def whole_repository(folder: Path, set_up: dict[str, str], others: dict[str, str]) -> None:
-    """What APM leaves of a repository that is no plugin. `others` is what it sets up nowhere."""
-    apm_install(folder, plugin={"LICENSE": "Do what you want.\n"}, virtual_path=None)
+def whole_package(
+    folder: Path, set_up: dict[str, str], others: dict[str, str], path: str | None = None
+) -> None:
+    """What APM leaves of a package that is itself a skill, or has one in its `.apm/`: a repository
+    or a folder in one. `others` is what it sets up nowhere."""
+    apm_install(folder, plugin={"LICENSE": "Do what you want.\n"}, virtual_path=path)
     shutil.rmtree(folder / "apm_modules")
-    write(folder / "apm_modules/Acme/skills", {**set_up, **others})
+    write(folder / "apm_modules/Acme/skills" / (path or ""), {**set_up, **others})
     file = folder / "apm.lock.yaml"
     lock = yaml.safe_load(file.read_text())
     deployed = {
@@ -211,19 +214,17 @@ def whole_repository(folder: Path, set_up: dict[str, str], others: dict[str, str
 def test_of_a_repository_that_is_a_skill_only_the_skill_arrives(
     factory: Path, fetched: Path, take: Take, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    whole_repository(
+    whole_package(
         fetched,
         {
             "SKILL.md": skill("looking"),
             "notes.md": "Notes.\n",
             "assets/template/SKILL.md": skill("template"),
-            ".claude-plugin/plugin.json": json.dumps({"hooks": "./more/hooks.json"}),
             ".claude/settings.json": "{}",
             ".mcp.json": "{}",
             "agents/care.md": "Care.\n",
             "commands/care.md": "Care.\n",
             "hooks/hooks.json": "{}",
-            "more/hooks.json": "{}",
             "skills/loud/SKILL.md": skill("loud"),
         },
         {"bin/care": SCRIPT},
@@ -236,15 +237,48 @@ def test_of_a_repository_that_is_a_skill_only_the_skill_arrives(
         f"skills/looking from {SOURCE} at {OLD}, ., MIT (new)\n"
         f"not taken from {SOURCE}:\n"
         "  skills: skills/loud\n"
-        "  the rest: .claude-plugin/, .claude-plugin/plugin.json: hooks, .claude/, .mcp.json, "
-        "agents/, bin/, commands/, hooks/, more/\n"
+        "  the rest: .claude/, .mcp.json, agents/, bin/, commands/, hooks/\n"
     )
     assert "by hand" not in checked(factory, capsys)
 
 
+@pytest.mark.parametrize("manifest", ["plugin.json", ".github/plugin/plugin.json"])
+def test_of_a_plugin_that_is_a_skill_no_file_its_manifest_can_point_to_arrives(
+    manifest: str, factory: Path, fetched: Path, take: Take
+) -> None:
+    whole_package(
+        fetched,
+        {
+            "SKILL.md": skill("looking"),
+            "LICENSE": "Do what you want.\n",
+            "scripts/look.sh": SCRIPT,
+            "more/hooks.json": "{}",
+            "settings.json": "{}",
+            manifest: json.dumps({"hooks": "./x/../more/hooks.json"}),
+        },
+        {},
+    )
+    _, out, _ = take()
+    assert set(state(factory / "skills/looking")) == {"SKILL.md", "LICENSE", "scripts/look.sh"}
+    assert f"{manifest}: hooks" in out
+    assert "more/, " in out
+    assert "settings.json" in out
+
+
+def test_a_skill_that_was_fetched_by_its_path_keeps_its_folders(
+    factory: Path, fetched: Path, take: Take
+) -> None:
+    files = {"SKILL.md": skill("looking"), "agents/grader.md": "Grade.\n"}
+    whole_package(fetched, {**files, "hooks/hooks.json": "{}"}, {}, path="skills/looking")
+    _, out, _ = take()
+    assert f"at {OLD}, skills/looking, MIT" in out
+    assert "  the rest: hooks/\n" in out
+    assert set(state(factory / "skills/looking")) == set(files)
+
+
 def test_a_copy_elsewhere_is_not_taken_for_the_skill(fetched: Path, take: Take) -> None:
     own = {"SKILL.md": skill("looking"), "notes.md": "Notes.\n"}
-    whole_repository(
+    whole_package(
         fetched,
         {f".apm/skills/looking/{name}": text for name, text in own.items()},
         {"examples/looking/SKILL.md": own["SKILL.md"]},
