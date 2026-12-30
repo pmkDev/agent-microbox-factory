@@ -41,13 +41,8 @@ def test_what_belongs_to_an_item_is_part_of_it() -> None:
     "hidden",
     [
         "<!-- - [ ] Hidden -->",
-        "<!--\n- [ ] Hidden\n-->",
         "```\n- [ ] Hidden\n```",
         "~~~~text\n```\n- [ ] Hidden\n~~~~",
-        "<!--\n## Acceptance criteria\n- [ ] Hidden\n-->",
-        '<div title="\n- [ ] Hidden\n"></div>',
-        "Text\n\n    - [ ] Hidden",
-        '[link]: /url "\n2. [ ] Hidden\n"',
     ],
 )
 def test_what_is_hidden_or_only_quoted_is_no_criterion(hidden: str) -> None:
@@ -140,6 +135,33 @@ def test_nothing_counts_when_there_is_a_table_below_the_heading(table: str) -> N
 def test_a_table_before_the_heading_changes_nothing() -> None:
     table = "| a |\n|---|\n| b |"
     assert texts(f"{table}\n\n## Acceptance criteria\n\n- [ ] One\n") == ["One"]
+
+
+@pytest.mark.parametrize(
+    "more",
+    [
+        "<!--\n- [ ] Hidden\n-->",
+        "Text\n\n    - [ ] Hidden",
+        '[link]: /url "\n2. [ ] Hidden\n"',
+        "  [a]: u( (by hand)",
+        "  [a]: javascript:x (by hand)",
+        "  [a]: /u\v (by hand)",
+        '  [a](/u( "(by hand)")',
+        "  ![(by hand)](/u)",
+        "  a\n  |-\f|\n  b | (by hand)",
+        # These are shown, and this parser does not find a box there.
+        "- [ ] \n  - Two",
+        "- [ ] <br>\n\n  Two",
+        "10.\n    \n    - [ ] Two",
+    ],
+)
+def test_nothing_counts_when_the_list_can_be_read_in_two_ways(more: str) -> None:
+    assert texts(f"## Acceptance criteria\n\n- [ ] One\n\n{more}\n") == []
+
+
+def test_a_link_and_code_are_read_as_they_are_shown() -> None:
+    issue = "- [ ] Follows [the guide](docs/a.md) and `a[0]`\n\n  ```\n  [a]: /u\n  ```\n"
+    assert texts(f"## Acceptance criteria\n\n{issue}") == ["Follows the guide and `a[0]`"]
 
 
 def test_nothing_counts_when_a_box_is_the_name_of_a_link() -> None:

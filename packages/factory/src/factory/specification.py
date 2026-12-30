@@ -72,8 +72,8 @@ def no_criteria(criteria: Sequence[Criterion]) -> Outcome | None:
     text = (
         f"{reason} Nothing was started.\n\n"
         "The factory reads the items with a checkbox under the heading `Acceptance criteria` in "
-        "the issue's text, not in a comment, and none when a part of the text may be hidden: by a "
-        "footnote, a table below the heading, or HTML other than comments and plain "
+        "the issue's text, not in a comment, and none when a part of the text may be hidden, for example by a "
+        "footnote, a table or an image in the list, or HTML other than comments and plain "
         "tags such as `<details>`. At least one has to be something that a test can prove. One "
         "that only a person can check ends with `(by hand)`. For example:\n\n"
         f"{as_text(_EXAMPLE)}"

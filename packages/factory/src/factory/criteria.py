@@ -15,7 +15,7 @@ from markdown_it import MarkdownIt
 from markdown_it.token import Token
 
 _TITLE = "acceptance criteria"
-_BOX = re.compile(r"\[[ xX]\]\s+(?=\S)")
+_BOX = re.compile(r"\[[ xX]\][ \t\n]+(?=\S)")
 _BY_HAND = "(by hand)"
 # GitHub shows a heading that is written in HTML, too.
 _HTML_HEADING = re.compile(r"<h[1-6][\s>]", re.IGNORECASE)
@@ -36,6 +36,10 @@ _PLAIN_HTML = re.compile(
 )
 _TAG_BEGINS = re.compile(r"<[a-z/!?]", re.IGNORECASE)
 _LINE_BEGINS_WITH_TAG = re.compile(r"\n[ \t]*+<[a-z/!?]", re.IGNORECASE)
+_CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
+# At the beginning of a line, whatever it is in.
+_WRITTEN_BOX = re.compile(r"[ \t>]*+(?:(?:[-*+]|\d{1,9}[.)])[ \t]++)++\[[ xX]\](?![^ \t])")
+_PLAIN_LINK = re.compile(r"\]\([^\s()<>\"'\\]+\)")
 # What is nested deeper than this is left out by the parser.
 _DEEPEST = 100
 
@@ -76,8 +80,7 @@ class _Item:
 def criteria_in(text: str) -> list[Criterion]:
     """The items with a checkbox under the heading "Acceptance criteria", up to the next heading.
     Whether a box is ticked says nothing: anybody who writes the text can do that. None, when
-    GitHub may hide a part of the text."""
-    found, open_items, is_under = list[_Item](), list[_Item](), False
+    GitHub may hide a part of the text, or read the list in another way than it is read here."""
     text = text.replace("\r\n", "\n").replace("\r", "\n")  # as Markdown ends a line
     parser = MarkdownIt("commonmark", {"maxNesting": _DEEPEST}).disable("text_join")
     seen = dict[str, Any]()
@@ -85,11 +88,16 @@ def criteria_in(text: str) -> list[Criterion]:
     # A link with the name x makes another thing of a box that is ticked.
     if _may_hide(text, tokens) or "X" in seen.get("references", {}):
         return []
+    found, open_items, is_under = list[_Item](), list[_Item](), False
+    lines, section, begins = _without_code(text, tokens), list[str](), 0
     for number, token in enumerate(tokens):
+        begin = token.map[0] if token.map else 0
         match token.type:
             case "heading_open" if not open_items:
-                is_under = _is_title(tokens[number + 1])
+                section += lines[begins:begin] if is_under else []
+                is_under, begins = _is_title(tokens[number + 1]), begin
             case "html_block" if _HTML_HEADING.search(_HTML_COMMENT.sub("", token.content)):
+                section += lines[begins:begin] if is_under else []
                 is_under = False
             case "list_item_open":
                 open_items.append(_Item())
@@ -105,20 +113,54 @@ def criteria_in(text: str) -> list[Criterion]:
                     _add_to_criterion(open_items, shown)
             case _:
                 pass
+    section += lines[begins:] if is_under else []
+    if not _is_plain(section, len(found)):
+        return []
     return [
         Criterion(number, " ".join(" ".join(item.parts).split()), by_hand=_is_by_hand(item))
         for number, item in enumerate(found, 1)
     ]
 
 
-def _may_hide(text: str, tokens: Sequence[Token]) -> bool:
-    """Whether GitHub may leave out a part of the text that the parser gives."""
+def _without_code(text: str, tokens: Sequence[Token]) -> list[str]:
+    """The lines of the text, with nothing in those of a block of code between fences."""
     lines = text.split("\n")
-    begins = len(lines)
+    for token in tokens:
+        if token.type == "fence" and token.map:
+            begin, end = token.map
+            lines[begin:end] = [""] * (end - begin)
+    return lines
+
+
+def _is_plain(section: Sequence[str], found: int) -> bool:
+    """Whether the list has only what every parser of Markdown reads in the same way. `found` is
+    how many boxes this one has read."""
+    text = "\n".join(section)
+    return (
+        sum(_WRITTEN_BOX.match(line) is not None for line in section) == found
+        # The definition of a link or a footnote is not shown, nor is what an image is called.
+        and "]:" not in text
+        and "![" not in text
+        # A link can have a title.
+        and text.count("](") == len(_PLAIN_LINK.findall(text))
+        # GitHub leaves out the cells of a table that have no heading. This parser reads no table.
+        and not any(
+            "-" in line and set(":|") & set(line) and not line.strip(" \t>:|-") for line in section
+        )
+    )
+
+
+def _may_hide(text: str, tokens: Sequence[Token]) -> bool:
+    """Whether something anywhere in the text may make GitHub leave out what comes after it."""
+    if _CONTROL.search(text):
+        return True
     for token in tokens:
         if token.level >= _DEEPEST - 2:
             return True
         if token.type == "html_block" and "<" in _PLAIN_HTML.sub("", token.content):
+            return True
+        # At the beginning of a line a tag may begin a block, in which nothing is Markdown.
+        if token.type == "inline" and _LINE_BEGINS_WITH_TAG.search(token.content):
             return True
         children = token.children or []
         if any(map(_is_strange, children)):
@@ -129,31 +171,15 @@ def _may_hide(text: str, tokens: Sequence[Token]) -> bool:
             child.type == "text" and "`" in child.content for child in children
         ):
             return True
-        # At the beginning of a line a tag may begin a block, in which nothing is Markdown.
-        if token.type == "inline" and _LINE_BEGINS_WITH_TAG.search(token.content):
-            return True
-        box = _BOX.match(token.content)
-        # Behind a box GitHub takes [name]: address as the definition of a link, and shows nothing.
-        if box and token.content[box.end()] == "[" and "]:" in token.content:
-            return True
-        if token.type == "inline" and _is_title(token) and token.map:
-            begins = min(begins, token.map[0])
-        if token.type in ("fence", "code_block") and token.map:
-            begin, end = token.map
-            lines[begin:end] = [""] * (end - begin)
-    # GitHub shows a footnote, [^name]: text, only when something refers to it. Of a table it leaves
-    # out the cells that have no heading, and this parser reads none.
-    return any("]:" in line.partition("[^")[2] for line in lines) or any(
-        "-" in line and set(":|") & set(line) and not line.strip(" \t>:|-")
-        for line in lines[begins:]
-    )
+    # GitHub shows a footnote, [^name]: text, only when something refers to it.
+    return any("]:" in line.partition("[^")[2] for line in _without_code(text, tokens))
 
 
 def _is_strange(child: Token) -> bool:
     """Whether a part of a paragraph has HTML that GitHub may take for more than it is here."""
     if child.type == "html_inline":
         return not _PLAIN_HTML.fullmatch(child.content)
-    # A tag that never ends. What was written to be shown, as in \\< or &lt;, has another type.
+    # A tag that never ends. What was written to be shown, as in \< or &lt;, has another type.
     return child.type == "text" and _TAG_BEGINS.search(child.content) is not None
 
 
