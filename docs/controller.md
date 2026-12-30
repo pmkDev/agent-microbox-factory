@@ -104,11 +104,23 @@ After the [baseline](#reproducing-a-bug), the worker gets the issue and the numb
 - No test that is said to hold already is in a line of a failed check that marks a failure. Here a doubt counts against it.
 - The patch adds a line with the name of every test, in a test path. None has the name of a file or a folder in the patch.
 - Outside the test paths the patch only adds lines. So it can add a shell, for example a function without the behaviour, and cannot change what is there.
+- Every file with tests that was there and of which a line is changed or removed is named with the criterion that asks for it. No other file is named.
+- No file with tests is deleted, renamed, moved out of the test paths or turned into something else, no binary one is changed, and no test is gone from its file.
 - The patch touches no protected file and adds nothing that looks like a credential.
 
-A patch that touches a protected file, or does more than add lines to the tests that are there, goes to a person at once. When the worker says that a criterion cannot be tested, the ticket gets `needs-info` with its question at once: only a person can change a criterion, and an edit needs a new release. Everything else that proves nothing goes to the [foreman](#the-foreman), as for a bug. When it is proven, the ticket gets `ready-for-human` with a report: each criterion with its tests, the patch and what the checks printed.
+A patch that touches a protected file, or that breaks the last rule but one, goes to a person at once, also when it changes code in a way that it may not. A patch whose answer cannot be read, or that has more in `.factory/` than the answer, is refused before anybody looks at the rest. When the worker says that a criterion cannot be tested, the ticket gets `needs-info` with its question at once: only a person can change a criterion, and an edit needs a new release. Everything else that proves nothing goes to the [foreman](#the-foreman), as for a bug. When it is proven, the ticket gets `ready-for-human` with a report: each criterion with its tests, the changed tests with their criterion, the patch and what the checks printed.
 
-**What the proof does not show:** the controller knows a test by its name only. A name that two tests share, that of a class around them, or one that stands in the message of another test that fails can deceive it. Lines that are only added can still weaken a test that was there, for example with a mark that skips it, and no program notices that. Read the tests.
+**When a test is gone:** the controller compares the names of the tests in the changed parts of a file, before and after. It reads the lines that define a test for pytest and unittest (`def test…`, `class Test…` and classes of a `TestCase`), for Rust (a function below an attribute such as `#[test]`; where that would stand above what the patch shows, a renamed function counts as a test that is gone) and for Vitest and its relatives (`it("…")`, `test("…")`, `describe("…")`, also with `.each` or `.for`, where the name comes after the table; with `.skip` or `.todo` it counts as gone). A test that moves to another file is gone from its own, too. The controller does not notice:
+
+- a test whose name stays and that checks less, or something else
+- a mark that skips a test, such as `@pytest.mark.skip` or `#[ignore]`, a comment around it, or `.only` on another one
+- a definition in another form, for example a name that a program puts together, a test and its attribute on one line, an attribute over several lines, a test in a comment block, or another language
+- a test that nothing runs any more although its lines are there: a Rust file without its `mod` line, a function inside of another one, a class that no longer inherits its tests
+- a case that is taken out of a table or a list of parameters
+
+It shows every changed file with its criterion, so read these.
+
+**What the proof does not show:** the controller knows a test by its name only. A name that two tests share, that of a class around them, or one that stands in the message of another test that fails can deceive it. Lines that are only added can still weaken a test that was there, for example with a mark that skips it. No program notices that, and its file is not among the changed ones. Read the tests.
 
 **An issue with both `bug` and `enhancement`** starts nothing in any factory, and a comment says so once. When one of the two is removed, the release holds and the work starts.
 
@@ -378,11 +390,12 @@ A worker that is to write the tests for a feature writes `.factory/specification
       "question": null
     }
   ],
+  "changedTests": [{ "file": "tests/test_list.py", "criterion": 1 }],
   "summary": "The tests call the command. It knows the option now and ignores it."
 }
 ```
 
-There is one entry for each criterion that is not by hand, with tests or with a question. What it says about a test is compared with the checks. The schema is [`specification.schema.json`](../packages/factory/src/factory/schemas/specification.schema.json).
+There is one entry for each criterion that is not by hand, with tests or with a question. `changedTests` names each file with tests that was there and of which a line is changed or removed, with the criterion that asks for it, and is empty when there is none. What the file says is compared with the checks and the patch. The schema is [`specification.schema.json`](../packages/factory/src/factory/schemas/specification.schema.json).
 
 ## The fix file
 
