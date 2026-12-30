@@ -30,7 +30,7 @@ from fake_amp import FakeAmp
 from fake_github import BOT, FakeGitHub, Item, Pull, Request
 from test_fix import GIVE_UP, WEAKER, behind, by_agents, forges, has_ended, the_draft, the_record
 
-RELEASE = "bug", "ready-for-agent"
+RELEASE = "bug", "ready-for-factory"
 FINDING = {
     "file": "price.py",
     "line": 2,

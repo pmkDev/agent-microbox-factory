@@ -245,7 +245,7 @@ def test_the_missing_labels_of_a_factory_are_created_once(
         "Bug",
         "in-progress",
         "needs-info",
-        "ready-for-agent",
+        "ready-for-factory",
         "ready-for-human",
         "ready-for-review",
     ]

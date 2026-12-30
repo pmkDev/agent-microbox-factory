@@ -51,7 +51,7 @@ def test_both_factories_of_this_repository_bring_a_bug_to_a_pull_request_that_is
     github: FakeGitHub, amp: FakeAmp, start: Start, bugfix: Path, tmp_path: Path
 ) -> None:
     amp.agent = in_turn(attempts(), fixes(), leaves(FINDING), fixes(REWORKED), leaves())
-    issue = github.open_issue("bug", "ready-for-agent")
+    issue = github.open_issue("bug", "ready-for-factory")
     with start((bugfix, for_the_shop("review", tmp_path))) as controller:
         controller.wait_until(lambda: issue.said() and "in-progress" not in issue.labels)
     (pull,) = github.pulls.values()
@@ -59,14 +59,18 @@ def test_both_factories_of_this_repository_bring_a_bug_to_a_pull_request_that_is
     assert issue.labels == ["bug", "ready-for-human"]
 
 
-@pytest.mark.parametrize("label", ["bug", "ready-for-agent"])
-def test_one_of_the_two_labels_starts_nothing(
-    label: str, github: FakeGitHub, amp: FakeAmp, start: Start, bugfix: Path
+@pytest.mark.parametrize(
+    "labels", [["bug"], ["ready-for-factory"], ["bug", "ready-for-agent"]], ids=" and ".join
+)
+def test_without_both_labels_nothing_starts(
+    labels: list[str], github: FakeGitHub, amp: FakeAmp, start: Start, bugfix: Path
 ) -> None:
-    github.open_issue(label)
+    issue = github.open_issue(*labels)
     with start(bugfix) as controller:
         looks_again(github, controller)
     assert not amp.runs
+    assert issue.labels == labels
+    assert not issue.said()
 
 
 @pytest.mark.parametrize(
@@ -76,7 +80,7 @@ def test_a_fix_cannot_change_how_the_checks_run(
     name: str, github: FakeGitHub, amp: FakeAmp, start: Start, bugfix: Path
 ) -> None:
     amp.agent = in_turn(attempts(), fixes({"price.py": REWORKED["price.py"], name: "x\n"}))
-    issue = github.open_issue("bug", "ready-for-agent")
+    issue = github.open_issue("bug", "ready-for-factory")
     with start(bugfix) as controller:
         controller.wait_until(issue.said)
     assert "The fix touches" in issue.said()[0]

@@ -464,7 +464,7 @@ def test_text_from_a_file_stays_on_its_line(bugfix: Path) -> None:
         ),
         (
             AUTOMATION,
-            "      labels:\n        all: [bug, ready-for-agent]\n",
+            "      labels:\n        all: [bug, ready-for-factory]\n",
             "",
             [
                 f"{AUTOMATION}: triggers.0.filter.labels: "

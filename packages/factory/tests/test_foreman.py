@@ -25,7 +25,7 @@ from fake_amp import FakeAmp
 from fake_github import FakeGitHub
 
 FACTORY = EXAMPLES / "attempts"
-RELEASE = "bug", "ready-for-agent"
+RELEASE = "bug", "ready-for-factory"
 
 FOUND_NOTHING = attempts({}, test=None)
 AGAIN = {"decision": "stage", "stage": "reproduce", "task": "Try an empty basket."}

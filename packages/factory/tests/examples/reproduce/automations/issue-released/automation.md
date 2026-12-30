@@ -5,6 +5,6 @@ triggers:
     filter:
       repos: [acme/shop]
       labels:
-        all: [bug, ready-for-agent]
+        all: [bug, ready-for-factory]
 ---
 This issue describes the bug.
