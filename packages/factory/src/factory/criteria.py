@@ -19,12 +19,24 @@ _BY_HAND = "(by hand)"
 # GitHub shows a heading that is written in HTML, too.
 _HTML_HEADING = re.compile(r"<h[1-6][\s>]", re.IGNORECASE)
 _HTML_COMMENT = re.compile(r"<!--.*?(?:-->|\Z)", re.DOTALL)
-# What a browser takes as one piece, from its < to its >.
-_MARKUP = re.compile(
-    r"<!--(?:-?>|.*?-->)|<[!?](?!--)[^>]*>|</?[a-z](?:\"[^\"]*\"|'[^']*'|[^\"'>])*+>",
+# HTML that hides nothing after it, whoever reads it. A browser does not read the rest as Markdown
+# does, so whatever is not here counts as something that may hide a part of the text.
+_PLAIN_TAGS = (
+    "a|b|blockquote|br|code|dd|del|details|div|dl|dt|em|h[1-6]|hr|i|img|ins|kbd|li|ol|p|pre|s|samp"
+    "|span|strong|sub|summary|sup|table|tbody|td|tfoot|th|thead|tr|ul|var"
+)
+_PLAIN_ATTRIBUTES = "align|alt|colspan|height|href|id|open|rowspan|src|title|valign|width"
+_PLAIN_HTML = re.compile(
+    r"<!--(?!-?>)(?:(?!--!?>|<!--).)*+-->"
+    rf"|</(?:{_PLAIN_TAGS})\s*+>"
+    rf"|<(?:{_PLAIN_TAGS})"
+    rf"(?:\s++(?:{_PLAIN_ATTRIBUTES})(?:=(?:\"[^\"<>]*+\"|'[^'<>]*+'|[\w.%\#-]++))?)*+\s*+/?>",
     re.DOTALL | re.IGNORECASE,
 )
-_MARKUP_BEGINS = re.compile(r"<[!?/a-z]", re.IGNORECASE)
+# GitHub shows a footnote only when something refers to it.
+_FOOTNOTE = re.compile(r"(?:[ \t>]|[-*+][ \t]|\d{1,9}[.)][ \t])*+\[\^[^\]]+\]:")
+# What is nested deeper than this is left out by the parser.
+_DEEPEST = 100
 
 
 @dataclass(frozen=True)
@@ -62,11 +74,11 @@ class _Item:
 
 def criteria_in(text: str) -> list[Criterion]:
     """The items with a checkbox under the heading "Acceptance criteria", up to the next heading.
-    Whether a box is ticked says nothing: anybody who writes the text can do that. None, when HTML
-    that is not closed may hide what comes after it."""
+    Whether a box is ticked says nothing: anybody who writes the text can do that. None, when
+    GitHub may hide a part of the text."""
     found, open_items, is_under = list[_Item](), list[_Item](), False
-    tokens = MarkdownIt("commonmark", {"maxNesting": 100}).parse(text)
-    if any(one.type == "html_block" and _is_unclosed(one.content) for one in tokens[:-1]):
+    tokens = MarkdownIt("commonmark", {"maxNesting": _DEEPEST}).parse(text)
+    if _may_hide(text, tokens):
         return []
     for number, token in enumerate(tokens):
         match token.type:
@@ -95,16 +107,23 @@ def criteria_in(text: str) -> list[Criterion]:
     ]
 
 
-def _is_unclosed(html: str) -> bool:
-    """Whether a comment or a tag goes on after this block. Markdown ends most blocks at an empty
-    line, and a browser does not."""
-    place = 0
-    while begins := _MARKUP_BEGINS.search(html, place):
-        whole = _MARKUP.match(html, begins.start())
-        if whole is None:
+def _may_hide(text: str, tokens: Sequence[Token]) -> bool:
+    """Whether GitHub may leave out a part of the text that the parser gives."""
+    lines = text.split("\n")
+    for token in tokens:
+        if token.level >= _DEEPEST - 2:
             return True
-        place = whole.end()
-    return False
+        if token.type == "html_block" and "<" in _PLAIN_HTML.sub("", token.content):
+            return True
+        if any(
+            child.type == "html_inline" and not _PLAIN_HTML.fullmatch(child.content)
+            for child in token.children or []
+        ):
+            return True
+        if token.type in ("fence", "code_block") and token.map:
+            begin, end = token.map
+            lines[begin:end] = [""] * (end - begin)
+    return any(_FOOTNOTE.match(line) for line in lines)
 
 
 def _add_to_criterion(open_items: Sequence[_Item], shown: str) -> None:

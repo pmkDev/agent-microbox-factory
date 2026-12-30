@@ -46,7 +46,6 @@ def test_what_belongs_to_an_item_is_part_of_it() -> None:
         "~~~~text\n```\n- [ ] Hidden\n~~~~",
         "<!--\n## Acceptance criteria\n- [ ] Hidden\n-->",
         '<div title="\n- [ ] Hidden\n"></div>',
-        "<?\n- [ ] Hidden\n?>",
         "Text\n\n    - [ ] Hidden",
         '[link]: /url "\n2. [ ] Hidden\n"',
     ],
@@ -56,7 +55,7 @@ def test_what_is_hidden_or_only_quoted_is_no_criterion(hidden: str) -> None:
     assert texts(issue) == ["One", "Two"]
 
 
-@pytest.mark.parametrize("code", ["`<!--`", r"\<!--", "<!-->", "`` ` ``", "~~~"])
+@pytest.mark.parametrize("code", ["`<!--`", r"\<!--", "`` ` ``", "~~~"])
 def test_what_only_looks_like_markup_hides_nothing(code: str) -> None:
     issue = f"## Acceptance criteria\n\n- [ ] Strips {code} from it\n- [ ] Two\n"
     first, second = texts(issue)
@@ -94,6 +93,19 @@ def test_the_mark_in_the_middle_is_text() -> None:
         "<div title='\n\n{hidden}\n\n'></div>",
         '<div title="\n\n{hidden}\n\n"></div>',
         "<div\n\n{hidden}\n\n></div>",
+        # Closed for Markdown, and not for a browser or for GitHub.
+        '<div a"> <!-- " >\n\n{hidden}',
+        "text <![CDATA[><!--]]>\n\n{hidden}",
+        "text <?><!--?>\n\n{hidden}",
+        '<xmp a="<!--">\n\n{hidden}',
+        'text <xmp a="<!--">\n\n{hidden}',
+        "<!-- a --!>\n\n{hidden}\n\n-->",
+        "<?\n{hidden}\n?>",
+        "<!-->\n\n{hidden}",
+        "<template>\n\n{hidden}\n\n</template>",
+        "<ruby><rp>\n\n{hidden}\n\n</rp></ruby>",
+        # A placeholder is not shown either.
+        "Prints <name>\n\n{hidden}",
     ],
 )
 def test_nothing_counts_when_html_may_hide_a_part(html: str) -> None:
@@ -101,10 +113,26 @@ def test_nothing_counts_when_html_may_hide_a_part(html: str) -> None:
     assert texts(f"## Acceptance criteria\n\n- [ ] One\n\n{hidden}\n\n- [ ] Two\n") == []
 
 
-def test_html_that_is_closed_hides_nothing() -> None:
+@pytest.mark.parametrize("before", ["", "> ", "- "])
+def test_nothing_counts_when_there_is_a_footnote(before: str) -> None:
+    footnote = f"{before}[^x]: a\n    - [ ] Hidden"
+    assert texts(f"## Acceptance criteria\n\n- [ ] One\n{footnote}\n") == []
+
+
+def test_nothing_counts_when_a_part_is_nested_too_deep() -> None:
+    items = "".join(f"{'  ' * depth}- [ ] Item {depth}\n" for depth in range(80))
+    assert texts(f"## Acceptance criteria\n\n{items}") == []
+
+
+def test_code_may_have_what_would_hide_a_part() -> None:
+    code = "```\n[^x]: a\n<!--\n<name>\n```\n\nPrints `<name>`."
+    assert texts(f"{code}\n\n## Acceptance criteria\n- [ ] One\n") == ["One"]
+
+
+def test_plain_html_hides_nothing() -> None:
     issue = (
         "<details><summary>All 'n more</summary>\n\n## Acceptance criteria\n\n- [ ] One <br>\n"
-        "\n<!-- a <b -->\n<img src=\"a>b\" alt='<!--'>\n\n- [ ] Two\n\n</details>\n"
+        "\n<!-- a <b -->\n<img src=\"a.png\" alt='a b' width=50%>\n\n- [ ] Two\n\n</details>\n"
     )
     assert texts(issue) == ["One", "Two"]
 
@@ -113,8 +141,8 @@ def test_a_nested_item_that_is_empty_changes_nothing() -> None:
     assert texts("## Acceptance criteria\n- [ ] One\n  -\n- [ ] Two\n") == ["One", "Two"]
 
 
-def test_a_comment_that_never_ends_hides_the_rest() -> None:
-    assert texts("## Acceptance criteria\n- [ ] One\n\n<!--\n- [ ] Hidden\n") == ["One"]
+def test_nothing_counts_when_a_comment_never_ends() -> None:
+    assert texts("## Acceptance criteria\n- [ ] One\n\n<!--\n- [ ] Hidden\n") == []
 
 
 @pytest.mark.parametrize("issue", ["", "- [ ] One\n", "## Acceptance criteria\n\nIt works.\n"])

@@ -93,7 +93,7 @@ A ticket with `enhancement` and `ready-for-factory` gets tests that provably fai
 - A criterion is an item with a checkbox under a heading `Acceptance criteria` of any level, up to the next heading. What stands below an item is part of it, and an item with its own checkbox is a criterion of its own.
 - An item that ends with `(by hand)` is for a person. No test is asked for it, and it is never called tested.
 - Whether a box is ticked says nothing. Comments on the issue hold no criteria.
-- What GitHub shows is what counts, so a parser of Markdown reads the text: nothing in an HTML comment or a block of code is a criterion. When the text has HTML that is not closed and may hide what follows, no criterion counts.
+- What GitHub shows is what counts, so a parser of Markdown reads the text: nothing in an HTML comment or a block of code is a criterion. When something may hide a part of the text, no criterion counts at all: a footnote, very deep nesting, or HTML other than closed comments and plain tags such as `<details>` and `<br>`. That includes a placeholder such as `<name>` outside of backticks.
 - Without a criterion that is not by hand, no run starts, and the ticket gets `needs-info` with an example. That waits for no limit and not for AMP.
 
 After the [baseline](#reproducing-a-bug), the worker gets the issue and the numbered criteria. It writes the tests and says in a [file](#the-specification-file) which belong to which criterion, and whether each fails now or holds already. AMP runs the checks with its patch. All of this has to hold:
