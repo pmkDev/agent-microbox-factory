@@ -352,7 +352,7 @@ mkdir -p -m 700 "$HOME/.local/state/factory"
 docker run --rm --name factory --network host \
   --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges \
   --user "$(id -u):$(id -g)" \
-  --volume "$HOME/.config/factory/app-key.pem:/run/factory/app-key.pem:ro" \
+  --volume "$HOME/.config/agent-microbox-factory/app.pem:/run/factory/app-key.pem:ro" \
   --volume "$HOME/.local/state/factory:/var/lib/factory" \
   --volume "<factory directory>:/run/factory/directory:ro" \
   factory run /run/factory/directory --app-id <id> --key-file /run/factory/app-key.pem
@@ -384,7 +384,7 @@ This creates the labels in every target repository of a factory that are missing
 
 ```sh
 docker run --rm --user "$(id -u):$(id -g)" \
-  --volume "$HOME/.config/factory/app-key.pem:/run/factory/app-key.pem:ro" \
+  --volume "$HOME/.config/agent-microbox-factory/app.pem:/run/factory/app-key.pem:ro" \
   --volume "<factory directory>:/run/factory/directory:ro" \
   factory labels /run/factory/directory --app-id <id> --key-file /run/factory/app-key.pem
 ```
