@@ -28,7 +28,7 @@ The summary of an accepted directory has its fingerprint: one number for the sta
 - **How it is made:** for each file, in the order of the bytes of its path, the SHA-256 of its content in hex, ` x ` when its owner may execute it or else ` - `, its path from the root of the directory, and a zero byte. The fingerprint is the SHA-256 of all that.
 - **A copy can change the executable bits,** for example on a Windows drive in WSL, where every file counts as executable. Then its fingerprint is another one.
 
-What the factory does names it: [each result on GitHub](controller.md#which-version-did-it), the [evidence record](evidence-record.md#finding-the-work-of-one-version) and the [page](page.md#what-it-shows).
+What the factory does names it: [each result on GitHub](controller.md#which-version-did-it), the [evidence record](evidence-record.md#finding-the-work-of-one-fingerprint) and the [page](page.md#what-it-shows).
 
 ## Files
 

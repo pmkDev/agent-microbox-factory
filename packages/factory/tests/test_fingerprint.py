@@ -178,6 +178,18 @@ def test_the_draft_and_the_comment_for_a_rework_name_both(
         assert line(fingerprint(reviewer)) in given["body"].splitlines()
 
 
+def test_a_ticket_that_nothing_starts_for_names_them_too(
+    github: FakeGitHub, start: Start, state_dir: Path
+) -> None:
+    ours = EXAMPLES / "specify"
+    issue = github.open_issue("enhancement", "ready-for-factory", text="No criteria.")
+    with start(ours, FACTORY_COMMIT=COMMIT) as controller:
+        controller.wait_until(lambda: issue.said())
+        controller.wait_until(lambda: the_record(state_dir)["endedAt"])
+    assert line(fingerprint(ours)) in issue.said()[0].splitlines()
+    assert the_record(state_dir)["fingerprint"] == fingerprint(ours)
+
+
 def test_an_auditor_finds_the_work_of_one_fingerprint_and_not_what_only_waits(
     github: FakeGitHub, amp: FakeAmp, start: Start, review: Path, state_dir: Path, tmp_path: Path
 ) -> None:

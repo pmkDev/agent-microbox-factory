@@ -48,7 +48,7 @@ The schema, with every field, is [`record.schema.json`](../packages/factory/src/
 - **A baseline serves every issue on a commit.** So a proof can name a run that is in the record of another work item, the one it ran for.
 - **Times** are UTC. Those of the release, the merge and other people's reviews are GitHub's, the rest are the controller's.
 
-## Finding the work of one version
+## Finding the work of one fingerprint
 
 When a state of a factory turns out to be bad, its [fingerprint](factory-format.md#fingerprint) finds every work item that it took part in. `factory check` prints it for a directory, and each result on GitHub names it. In the exported records:
 

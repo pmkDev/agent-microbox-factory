@@ -354,7 +354,7 @@ It holds between two runs only: one that is going on can go beyond it, and its r
 
 ## Which version did it
 
-The draft of a pull request, the comment for each rework, each review and each result on an issue end with a line like this:
+The draft of a pull request, the comment for each rework, each review and each result on an issue have a line like this below their text:
 
 > _Factory `<fingerprint>`, controller 0.1.0 (commit `<commit>`)._
 

@@ -8,7 +8,7 @@ const OVERVIEW_SECONDS = 5;
 const LOG_SECONDS = 2;
 const PLATFORM_SECONDS = 15;
 const MOST_RUNS = 100;
-// Enough to tell two versions of a factory apart. The evidence record has the whole of it.
+// Enough to tell two states of a factory apart. The evidence record has the whole of it.
 const SHORT_FINGERPRINT = 12;
 // A longer text is folded.
 const LONG = 1200;

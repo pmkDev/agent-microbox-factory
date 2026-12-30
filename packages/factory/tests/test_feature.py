@@ -109,6 +109,8 @@ def test_a_ticket_becomes_a_pull_request_that_is_ready_after_a_rework(
     assert github.show("show", f"{pull.head}:discount.py") == BETTER["discount.py"]
     (comment,) = pull.said()
     assert "the same proof as the feature" in comment
+    for text in (pull.text, comment, said):
+        assert f"_Factory `{load_plan(factories[0]).fingerprint}`, controller " in text
     task = amp.tasks()[4]
     assert "Rework the feature after its review." in task
     assert "It rounds down." in task
