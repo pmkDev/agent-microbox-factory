@@ -40,6 +40,8 @@ class Parts:
     skills: Mapping[str, Skill]
     # Every other file: its text, or why it cannot be read.
     others: Mapping[str, str | DocumentError]
+    # Over all of them, once they are accepted.
+    fingerprint: str = ""
 
 
 def wrong_between(parts: Parts) -> Iterator[Problem]:

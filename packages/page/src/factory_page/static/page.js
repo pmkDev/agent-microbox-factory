@@ -8,6 +8,8 @@ const OVERVIEW_SECONDS = 5;
 const LOG_SECONDS = 2;
 const PLATFORM_SECONDS = 15;
 const MOST_RUNS = 100;
+// Enough to tell two states of a factory apart. The evidence record has the whole of it.
+const SHORT_FINGERPRINT = 12;
 // A longer text is folded.
 const LONG = 1200;
 
@@ -183,6 +185,8 @@ function drawFactory(factory, items) {
     make("strong", "foreign", factory.name),
     make("span", "note foreign", factory.repositories.join(", ")),
     make("div", "counts", ...counts),
+    make("div", "note foreign", `Fingerprint: ${factory.fingerprint ?? "unknown"}`),
+    make("div", "note foreign", `Controller: ${factory.controllerVersion ?? "unknown"}`),
     make("span", "note", `Limits: ${workItemsAtOnce} at once, ${workItemsPerDay} a day, ${count(runsPerWorkItem, "run", "runs")}${dollarsPerWorkItem == null ? "" : ` and ${dollars(dollarsPerWorkItem)}`} each${rounds.join("")}`),
   );
 }
@@ -193,7 +197,7 @@ function drawItem(item) {
   const [state, look] = STATES[item.state] ?? [item.state, ""];
   return make(
     "tr", "",
-    make("td", "", link(item.url, nameOf(item)), make("div", "foreign", item.title ?? ""), make("div", "note foreign", `${item.factory}, released by ${item.releasedBy}, ${time(item.releasedAt)}`)),
+    make("td", "", link(item.url, nameOf(item)), make("div", "foreign", item.title ?? ""), make("div", "note foreign", `${item.factory}, released by ${item.releasedBy}, ${time(item.releasedAt)}`), item.fingerprint ? make("div", "note foreign", `Fingerprint: ${item.fingerprint.slice(0, SHORT_FINGERPRINT)}…`) : null),
     make("td", `state ${look}`, state),
     make("td", "short foreign", item.stage ?? ""),
     make("td", "short", item.attempts),

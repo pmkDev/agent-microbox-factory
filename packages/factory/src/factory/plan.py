@@ -109,6 +109,8 @@ class Plan:
     limits: Limits
     test_paths: tuple[str, ...]
     protected_paths: tuple[str, ...]
+    # Of the directory that all of this was read from.
+    fingerprint: str
 
     @property
     def first(self) -> Stage:
@@ -575,6 +577,7 @@ def load_plan(root: Path) -> Plan:
         limits=Limits.of(extension.get("limits", {})),
         test_paths=tuple(extension.get("testPaths", [])),
         protected_paths=tuple(extension.get("protectedPaths", [])),
+        fingerprint=parts.fingerprint,
     )
 
 

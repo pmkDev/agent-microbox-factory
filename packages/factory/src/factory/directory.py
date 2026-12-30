@@ -3,10 +3,12 @@
 Nothing here starts anything, writes a file or reaches a network.
 """
 
+import hashlib
+import os
 import re
 import stat
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -43,6 +45,7 @@ class Factory:
     workers: tuple[str, ...]
     stages: tuple[Stage, ...]
     automations: tuple[str, ...]
+    fingerprint: str
 
 
 def load_factory(root: Path) -> Factory:
@@ -58,6 +61,7 @@ def load_factory(root: Path) -> Factory:
             for name, stage in parts.factory["blueprint"]["stages"].items()
         ),
         automations=tuple(parts.automations),
+        fingerprint=parts.fingerprint,
     )
 
 
@@ -75,17 +79,18 @@ def read_factory(root: Path) -> Parts:
     except OSError as error:
         raise RefusedError([Problem("", "", f"cannot be read: {error.strerror}")]) from error
     problems: list[Problem] = []
-    parts = _read(root, problems)
+    files = _files(root, problems)
+    parts = _read(root, files, problems)
     if not problems:
         problems += wrong_between(parts)
+    # Last, because by now no file is there that nothing uses, whatever its size.
+    fingerprint = "" if problems else _fingerprint(root, files, problems)
     if problems:
         raise RefusedError(problems)
-    return parts
+    return replace(parts, fingerprint=fingerprint)
 
 
-def _read(root: Path, problems: list[Problem]) -> Parts:
-    files = _files(root, problems)
-
+def _read(root: Path, files: list[str], problems: list[Problem]) -> Parts:
     def read[T](
         file: str,
         reader: Callable[[Path], T],
@@ -130,11 +135,10 @@ def _read(root: Path, problems: list[Problem]) -> Parts:
             if file.startswith(folder) and file != skill
         }
         return tuple(
-            # As git has it, which keeps nothing else of a file's mode.
             SkillFile(
                 file.removeprefix(folder),
                 content,
-                is_executable=bool((root / file).stat().st_mode & stat.S_IXUSR),
+                is_executable=_is_executable((root / file).stat().st_mode),
             )
             for file, content in contents.items()
             if content is not None
@@ -157,6 +161,26 @@ def _read(root: Path, problems: list[Problem]) -> Parts:
         skills=skills,
         others={file: _text(root / file) for file in files if file not in known},
     )
+
+
+def _fingerprint(root: Path, files: list[str], problems: list[Problem]) -> str:
+    """The same for the same files, wherever they are. How it is made: docs/factory-format.md."""
+    whole = hashlib.sha256()
+    for name, file in sorted((os.fsencode(file), file) for file in files):
+        try:
+            with (root / file).open("rb") as content:
+                digest = hashlib.file_digest(content, "sha256").hexdigest()
+                kind = "x" if _is_executable(os.fstat(content.fileno()).st_mode) else "-"
+        except OSError as error:
+            problems.append(Problem(file, "", f"cannot be read: {error.strerror}"))
+            continue
+        whole.update(f"{digest} {kind} ".encode() + name + b"\0")
+    return whole.hexdigest()
+
+
+def _is_executable(mode: int) -> bool:
+    """As git has it, which keeps nothing else of a file's mode."""
+    return bool(mode & stat.S_IXUSR)
 
 
 def _files(root: Path, problems: list[Problem]) -> list[str]:

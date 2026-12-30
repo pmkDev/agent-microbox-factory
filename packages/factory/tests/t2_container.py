@@ -10,6 +10,7 @@ pytest does not collect this file by itself, because of its name.
 
 import json
 import os
+import re
 import shutil
 import subprocess
 from collections.abc import Iterator
@@ -70,6 +71,14 @@ def test_the_container_reviews_a_pull_request_and_shows_its_key_nowhere(
     assert json.loads(record.read_text())["reviews"][0]["findings"] == {"mustFix": 0, "optional": 0}
     secrets = [*github.key.splitlines()[1:-1], *github.tokens]
     assert not [secret for secret in secrets if secret in seen]
+
+
+def test_the_image_knows_the_commit_that_it_was_built_from() -> None:
+    commit = "0123456789abcdef0123456789abcdef01234567"
+    file = REPOSITORY / "packages/factory/Dockerfile"
+    for given, said in ((["--build-arg", f"COMMIT={commit}"], commit), ([], "unknown")):
+        built = docker("build", "--quiet", "--file", str(file), *given, str(REPOSITORY)).strip()
+        assert docker("run", "--rm", built, "--version").endswith(f" (commit {said})\n")
 
 
 def test_no_key_that_lies_in_the_checkout_gets_into_the_build(tmp_path: Path) -> None:
@@ -204,6 +213,11 @@ def test_the_page_shows_a_run_and_its_log_as_text(
         assert AS_TEXT in shown
         assert "The controller answers." in shown
     assert "Example review factory" in overview
+    said = docker("run", "--rm", image(), "--version")
+    assert f"Controller: {said.strip().removeprefix('factory ')}<" in overview
+    # Of the factory, and in short of the work item that it began.
+    (fingerprint,) = re.findall(r"Fingerprint: ([0-9a-f]{64})<", overview)
+    assert f"Fingerprint: {fingerprint[:12]}…<" in overview
     assert f'href="{github.url}/acme/shop/pull/1"' in overview
     assert f'href="#run={run_id}"' in overview
     assert "Live log" in overview

@@ -47,6 +47,8 @@ class Attempt:
     agent: str | None = None
     start_commit: str | None = None
     started_at: str | None = None
+    # Of the controller that started it. An older state has none.
+    controller_version: str | None = None
 
 
 @dataclass(frozen=True)
@@ -307,6 +309,8 @@ class WorkItem:
     done: bool = False
     # Of an issue, from the moment when work on it begins.
     assignment: Assignment | None = None
+    # Of the factory whose instructions it gets, from the same moment. An older state has none.
+    fingerprint: str = ""
     # The label that says how it stands with an issue, and the last one that GitHub got.
     label: str | None = None
     labelled: str | None = None

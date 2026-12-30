@@ -352,6 +352,18 @@ AMP says [what a run used and what that cost](https://github.com/pmkDev/agent-mi
 
 It holds between two runs only: one that is going on can go beyond it, and its result is still used. So the work can cost more than the limit, by what its last run costs. An issue that is released again is another work item and begins at 0.
 
+## Which version did it
+
+The draft of a pull request, the comment for each rework, each review and each result on an issue have a line like this below their text:
+
+> _Factory `<fingerprint>`, controller 0.1.0 (commit `<commit>`)._
+
+- **The [fingerprint](factory-format.md#fingerprint)** is that of the factory's files when the work item began. An issue in work keeps the instructions that it began with, so it also keeps the fingerprint when the files change meanwhile. Work that began with a controller from before this line says "with an unknown fingerprint".
+- **The controller's version** is that of its package and the commit that its image was built from ([Running it](#running-it)). It is the controller that wrote the text. The [evidence record](evidence-record.md) names the one that started each run, because a controller can be replaced while the work goes on.
+- **Without the commit it says "commit unknown"** and guesses nothing. `-dirty` behind the commit says that the checkout had changes or new files that were not committed. The controller cannot check what was given at the build.
+
+`factory --version` says the same version.
+
 ## Restart and stop
 
 **A restart** costs nothing. The controller writes each step into its state directory before it takes it, and goes on from there: a run that was going on is awaited, a result that was not posted is posted. That holds also for the work of a factory that is no longer named at the start. A run that AMP no longer knows counts as failed. Without the state directory it still repeats no review of the same release, but an issue that was in work keeps `in-progress` until somebody releases it again, and it forgets the runs that are going on and how many work items the day has had, and the evidence records are gone. It does not start with a state that it cannot read, and it ends, with the reason, when it cannot look up whether it was stopped or whether a work item has a record.
@@ -459,7 +471,8 @@ You need:
 - **A directory for its state** that only this controller uses.
 
 ```sh
-docker build --file packages/factory/Dockerfile --tag factory .
+docker build --file packages/factory/Dockerfile --tag factory \
+  --build-arg COMMIT="$(git rev-parse HEAD)$([ -z "$(git status --porcelain)" ] || echo -dirty)" .
 mkdir -p -m 700 "$HOME/.local/state/factory"
 docker run --rm --name factory --network host \
   --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges \
@@ -470,6 +483,7 @@ docker run --rm --name factory --network host \
   factory run /run/factory/directory --app-id <id> --key-file /run/factory/app-key.pem
 ```
 
+- `COMMIT`: what the controller says about [its version](#which-version-did-it). Without it the commit is unknown.
 - `--network host`: AMP listens on the loopback address of the machine.
 - `--user`: your own user, who can read the key file and write the state.
 - Several factories: mount each directory and name them one after the other.

@@ -1,7 +1,10 @@
 # The controller's image: the `factory` command. Python on Debian slim, not root, with nothing
 # to write but /tmp and the state that is mounted. Build from the repository root:
 #
-#   docker build --file packages/factory/Dockerfile --tag factory .
+#   docker build --file packages/factory/Dockerfile --tag factory \
+#     --build-arg COMMIT="$(git rev-parse HEAD)$([ -z "$(git status --porcelain)" ] || echo -dirty)" .
+#
+# COMMIT is what the controller says about itself. Without it the commit counts as unknown.
 #
 # How to start it, and with which mounts: docs/controller.md. The App's key is mounted when it
 # starts and is no part of the image: Dockerfile.dockerignore lets in only what is named there.
@@ -25,7 +28,9 @@ RUN apt-get update \
     && apt-get install --yes --no-install-recommends git \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=build /opt/factory /opt/factory
-ENV PYTHONDONTWRITEBYTECODE=1 \
+ARG COMMIT=""
+ENV FACTORY_COMMIT=$COMMIT \
+    PYTHONDONTWRITEBYTECODE=1 \
     HOME=/tmp \
     PATH=/opt/factory/bin:$PATH
 USER 65532:65532

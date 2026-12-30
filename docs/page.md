@@ -44,8 +44,8 @@ The picture shows made-up work items and numbers.
 
 | Part | From where |
 |---|---|
-| Factories with their limits | The files that the controller was started with |
-| Work items with stage, runs, rework, reviews of the tests of a feature, duration, [cost](controller.md#cost) and why one ended without a result; all that are in work, and the newest 200 others | The [evidence records](evidence-record.md) |
+| Factories with their limits, their [fingerprint](factory-format.md#fingerprint) and the [version of the controller](controller.md#which-version-did-it) | The files that the controller was started with, and the controller itself |
+| Work items with stage, runs, the fingerprint of the factory that they began with, rework, reviews of the tests of a feature, duration, [cost](controller.md#cost) and why one ended without a result; all that are in work, and the newest 200 others | The [evidence records](evidence-record.md) |
 | The newest 100 runs of these, running ones first | The evidence records |
 | The log of a run, also while it goes on | [AMP's run log](https://github.com/pmkDev/agent-microbox-platform/blob/main/docs/run-interface.md#the-run-log), through the controller |
 | The state of AMP | AMP's Prometheus, through the controller |
