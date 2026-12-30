@@ -18,6 +18,10 @@ On 28 to 30 December 2026 both factories ran with real Claude, on the maintainer
 
 The costs are AMP's estimate from the tokens. 43 of the 61 minutes went into the platform's own checks, which ran three times.
 
+[The page](page.md) shows both attempts, their proofs, times and costs, and the state of AMP. The picture was taken after the run:
+
+![The page after the acceptance: one work item of each factory is done, one of the bugfix factory ended without a result](images/acceptance-page.png)
+
 Checked by hand afterwards: the test fails without the fix and passes with it, and it fails for the reason that the issue reports. The fix changes two lines: the reported one, and a second place in the same file with the same weakness.
 
 ## What did not work
