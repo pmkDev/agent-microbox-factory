@@ -185,6 +185,7 @@ def test_a_criterion_in_a_comment_does_not_count(
     github.comment(issue, TICKET, by="maintainer")
     with start(FACTORY) as controller:
         controller.wait_until(lambda: has_ended(issue))
+        looks_again(github, controller)
     assert issue.labels == ["enhancement", "needs-info"]
     assert amp.runs == {}
 
@@ -394,7 +395,7 @@ def test_a_changed_test_goes_to_a_person_at_once(
     files = {**FILES, "tests/test_shop.py": "import unittest\n"}
     amp.agent = in_turn(specifies(files))
     said = said_about(github, start, "ready-for-human")
-    assert "changes tests that are there" in said
+    assert "does more than add lines to the tests" in said
     assert "```text\ntests/test_shop.py\n```" in said
     assert len(amp.runs) == 2
 
@@ -406,6 +407,24 @@ def test_a_credential_is_neither_taken_nor_shown(
     said = refused(github, amp, start, specifies({**FILES, "discount.py": f"{SHELL}# {secret}\n"}))
     assert "looks like a credential" in said
     assert secret not in said
+
+
+def test_a_restart_loses_no_criterion(
+    github: FakeGitHub, amp: FakeAmp, start: Start, state_dir: Path
+) -> None:
+    amp.still_running = 1_000_000
+    issue = github.open_issue(*RELEASE, text=TICKET)
+    with start(FACTORY) as controller:
+        controller.wait_until(lambda: amp.runs)
+        next(iter(amp.runs.values())).still_running = 0
+        controller.wait_until(lambda: len(amp.runs) == 2)
+    for run in amp.runs.values():
+        run.still_running = 0
+    with start(FACTORY) as controller:
+        controller.wait_until(lambda: has_ended(issue))
+    assert len(amp.runs) == 2
+    assert "The tests for this ticket are written" in issue.said()[0]
+    assert [c["state"] for c in record(state_dir)["criteria"]] == ["failing", "holding", "byHand"]
 
 
 def test_after_a_failed_try_the_foreman_can_have_another_one(
@@ -420,33 +439,40 @@ def test_after_a_failed_try_the_foreman_can_have_another_one(
 # --- What a factory can ask for ---------------------------------------------------------------
 
 
+MORE = """\
+    more:
+      worker: implementer
+      prompt: Write a test.
+      to: end
+      x-amp:
+        proof: """
+
+
 @pytest.mark.parametrize(
-    ("old", "new", "reason"),
+    ("old", "new", "more", "reason"),
     [
         (
             '  testPaths: ["tests/**"]\n',
             "",
+            "",
             "x-amp.testPaths: is missing, and the stage specify needs it for its proof",
         ),
         (
-            "      to: end\n",
-            "      to: more\n",
+            "to: end",
+            "to: more",
+            f"{MORE}reproduced\n",
             "the proofs 'reproduced' and 'specified' do not go together",
         ),
+        ("to: end", "to: more", f"{MORE}specified\n", "'specified' can only lead to end yet"),
     ],
 )
 def test_a_factory_that_does_not_fit_is_refused(
-    old: str, new: str, reason: str, start: Start, tmp_path: Path
+    old: str, new: str, more: str, reason: str, start: Start, tmp_path: Path
 ) -> None:
     factory = shutil.copytree(FACTORY, tmp_path / "factory")
     text = (factory / "factory.yaml").read_text()
     assert old in text
-    more = (
-        "    more:\n      worker: implementer\n      prompt: Write a test.\n      to: end\n"
-        "      x-amp:\n        proof: reproduced\n"
-    )
-    text = text.replace(old, new) + (more if "more" in new else "")
-    (factory / "factory.yaml").write_text(text)
+    (factory / "factory.yaml").write_text(text.replace(old, new) + more)
     with start(factory) as controller:
         assert controller.process.wait(timeout=30) == 1
     assert reason in controller.output()

@@ -45,11 +45,46 @@ def test_what_belongs_to_an_item_is_part_of_it() -> None:
         "```\n- [ ] Hidden\n```",
         "~~~~text\n```\n- [ ] Hidden\n~~~~",
         "<!--\n## Acceptance criteria\n- [ ] Hidden\n-->",
+        '<div title="\n- [ ] Hidden\n"></div>',
+        "<?\n- [ ] Hidden\n?>",
+        "Text\n\n    - [ ] Hidden",
+        '[link]: /url "\n2. [ ] Hidden\n"',
     ],
 )
 def test_what_is_hidden_or_only_quoted_is_no_criterion(hidden: str) -> None:
     issue = f"## Acceptance criteria\n\n- [ ] One\n\n{hidden}\n\n- [ ] Two\n"
     assert texts(issue) == ["One", "Two"]
+
+
+@pytest.mark.parametrize("code", ["`<!--`", r"\<!--", "<!-->", "`` ` ``", "~~~"])
+def test_what_only_looks_like_markup_hides_nothing(code: str) -> None:
+    issue = f"## Acceptance criteria\n\n- [ ] Strips {code} from it\n- [ ] Two\n"
+    first, second = texts(issue)
+    assert (first.partition(" ")[0], second) == ("Strips", "Two")
+
+
+@pytest.mark.parametrize("heading", ["Notes\n---", "Notes\n===", "<h2>Notes</h2>", "# Notes"])
+def test_every_kind_of_heading_ends_the_list(heading: str) -> None:
+    issue = f"Acceptance criteria\n---\n- [ ] One\n\n{heading}\n\n- [ ] Two\n"
+    assert texts(issue) == ["One"]
+
+
+def test_a_criterion_inside_another_is_one_of_its_own() -> None:
+    issue = "## Acceptance criteria\n- [ ] One\n  - [ ] Two\n    - more\n  - a detail\n"
+    assert texts(issue) == ["One - a detail", "Two - more"]
+
+
+@pytest.mark.parametrize(
+    "item", ["Reads well **(by hand)**", "Reads well (by hand)\n  - on a phone", "x\n\n  (by hand)"]
+)
+def test_the_mark_counts_where_people_put_it(item: str) -> None:
+    (criterion,) = criteria_in(f"## Acceptance criteria\n- [ ] {item}\n")
+    assert criterion.by_hand
+
+
+def test_the_mark_in_the_middle_is_text() -> None:
+    (criterion,) = criteria_in("## Acceptance criteria\n- [ ] Says (by hand) in the help\n")
+    assert not criterion.by_hand
 
 
 def test_a_comment_that_never_ends_hides_the_rest() -> None:

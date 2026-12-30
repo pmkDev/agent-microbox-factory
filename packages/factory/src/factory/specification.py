@@ -21,11 +21,11 @@ from factory.proof import (
     has_ended,
     is_new,
     joined,
-    listed,
     mentions_failure,
     reports,
     shown_checks,
     shown_patch,
+    shown_paths,
 )
 
 SPECIFICATION_FILE = ".factory/specification.json"
@@ -112,7 +112,7 @@ def judge_specification(
     shown = f"**The tests, and what they need to run**\n\n{shown_patch(changes)}"
     if wrong_names := _wrong_names(entries, changes, test_paths):
         reason, names = wrong_names
-        return _unproven(reason, listed(names), said, shown)
+        return _unproven(reason, shown_paths(names), said, shown)
     if not checks:
         return _unproven("AMP ran no checks on the patch.", said, shown)
     if unfinished := [check for check in checks if not has_ended(check)]:
@@ -122,7 +122,7 @@ def judge_specification(
     results = shown_checks(checks, failed, outputs)
     if wrong_results := _wrong_results(entries, [outputs.get(c.name, "") for c in failed], changes):
         reason, names = wrong_results
-        return _unproven(reason, listed(names), results, said, shown)
+        return _unproven(reason, shown_paths(names), results, said, shown)
     states = _states(entries, criteria)
     if not any(one.state == "failing" for one in states):
         reason = (
@@ -156,14 +156,14 @@ def _wrong_files(
         return _for_a_person("The patch touches protected files.", protected)
     if own := sorted(path for path in paths if path.split("/")[0] == ".factory"):
         reason = "The patch touches .factory/, which is for the answers of agents only."
-        return _unproven(reason, listed(own))
+        return _unproven(reason, shown_paths(own))
     more = {path for change in changes if not change.only_adds for path in change.paths}
     in_tests = matching(more, test_paths)
     if elsewhere := sorted(more - set(in_tests)):
         reason = "The patch does more than add lines outside of the tests."
-        return _unproven(reason, listed(elsewhere))
+        return _unproven(reason, shown_paths(elsewhere))
     if in_tests:
-        return _for_a_person("The patch changes tests that are there.", in_tests)
+        return _for_a_person("The patch does more than add lines to the tests.", in_tests)
     return None
 
 
@@ -274,4 +274,4 @@ def _unproven(reason: str, *parts: str) -> Outcome:
 
 
 def _for_a_person(reason: str, paths: Sequence[str]) -> Outcome:
-    return replace(_unproven(reason, listed(paths)), is_final=True)
+    return replace(_unproven(reason, shown_paths(paths)), is_final=True)

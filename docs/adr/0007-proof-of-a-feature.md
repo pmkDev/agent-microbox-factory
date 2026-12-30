@@ -28,6 +28,9 @@ Rejected:
 
 - That a test shows its criterion stays a judgement. The run before the build is there for it, and nothing proves it.
 - "Holds already" rests on no check reporting the test as failed. A runner that says nothing about a test it left out looks the same.
+- The controller knows a test by its name, as in ADR-0003. A name that several tests share, or that stands only in a comment, can deceive it. What reads the tests has to look for that.
+- An existing test may change only where a criterion asks for it. Until the controller can tell, every such patch goes to a person.
+- A parser of Markdown reads the criteria, `markdown-it-py`. Patterns were tried first, and lost or invented criteria where the text was unusual.
 - A line that only adds code can still change behaviour. Nothing but a reader finds that.
 - A ticket that needs a new dependency or a protected file goes to a person.
 - Refactorings have no place here: they change no behaviour, so no test fails before them.

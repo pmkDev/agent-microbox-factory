@@ -168,11 +168,11 @@ def judge_reproduction(
 
     paths = {path for change in changes for path in change.paths}
     if protected := matching(paths, [*ALWAYS_PROTECTED, *protected_paths]):
-        outcome = _unproven("The patch touches protected files.", listed(protected), tried)
+        outcome = _unproven("The patch touches protected files.", shown_paths(protected), tried)
         return replace(outcome, is_final=True)
     if elsewhere := sorted(paths - set(matching(paths, test_paths))):
         reason = "The patch touches files that are no tests."
-        return _unproven(reason, listed(elsewhere), tried)
+        return _unproven(reason, shown_paths(elsewhere), tried)
     if test is None:
         return _not_reproduced("The bug could not be reproduced.", tried, question)
 
@@ -235,11 +235,11 @@ def judge_fix(
     forbidden = [*ALWAYS_PROTECTED, *protected_paths]
     for patterns, what in ((test_paths, "tests"), (forbidden, "protected files")):
         if touched := matching(paths, patterns):
-            outcome = _not_fixed(f"The fix touches {what}.", listed(touched), said)
+            outcome = _not_fixed(f"The fix touches {what}.", shown_paths(touched), said)
             return replace(outcome, is_final=True)
     if own := sorted(path for path in paths if path.split("/")[0] == ".factory"):
         reason = "The fix touches .factory/, which is for the answers of agents only."
-        return _not_fixed(reason, listed(own), said)
+        return _not_fixed(reason, shown_paths(own), said)
     if not changes:
         return _not_fixed("The run changed nothing.", said)
     if adds_credential(changes):
@@ -293,12 +293,12 @@ def _unproven(reason: str, *parts: str) -> Outcome:
 
 
 def is_new(test: str, changes: Sequence[Change]) -> bool:
-    return any(names(test, c.added) for c in changes) and not any(
-        names(test, c.old) for c in changes
+    return any(_names(test, c.added) for c in changes) and not any(
+        _names(test, c.old) for c in changes
     )
 
 
-def names(test: str, text: str) -> bool:
+def _names(test: str, text: str) -> bool:
     """Whether this text holds the name, and not only as a part of a longer one."""
     return re.search(rf"(?<!\w){re.escape(test)}(?!\w)", _COLORS.sub("", text)) is not None
 
@@ -315,7 +315,7 @@ def reports(test: str, output: str, changes: Sequence[Change], answer: tuple[str
         return False  # it shows the agent's answer, which may say anything
     paths = sorted((path for change in changes for path in change.paths), key=len, reverse=True)
     source = [line for change in changes for line in change.added.split("\n")]
-    known = [_words(line) for line in source if names(test, line)]
+    known = [_words(line) for line in source if _names(test, line)]
     known = [words for words in known if words != _words(test)]
     for line in output.split("\n"):
         for path in paths:  # a file may have failed as a whole, before any test
@@ -323,7 +323,7 @@ def reports(test: str, output: str, changes: Sequence[Change], answer: tuple[str
         # Linters put a name in quotes. Of the test runners only Rust's does.
         is_quoted = re.search(rf"[`'\"]{re.escape(test)}[`'\"]", line) and "panicked" not in line
         if (
-            names(test, line)
+            _names(test, line)
             and _FAILED.search(line.replace(test, ""))
             and not is_quoted
             and not any(_shows(line, words, test) for words in known)
@@ -336,7 +336,7 @@ def mentions_failure(test: str, output: str) -> bool:
     """Whether a check that failed may say so about this test. Here a doubt counts, other than in
     `reports`: it is asked about a test that is said to pass."""
     return any(
-        names(test, line) and _FAILED.search(line.replace(test, ""))
+        _names(test, line) and _FAILED.search(line.replace(test, ""))
         for line in _COLORS.sub("", output).split("\n")
     )
 
@@ -364,7 +364,7 @@ def _holds(words: list[str], part: list[str]) -> bool:
     return any(words[start : start + len(part)] == part for start in starts)
 
 
-def listed(paths: Sequence[str]) -> str:
+def shown_paths(paths: Sequence[str]) -> str:
     more = [f"and {len(paths) - _MOST_FILES} more"] if len(paths) > _MOST_FILES else []
     return as_text("\n".join([*paths[:_MOST_FILES], *more]))
 

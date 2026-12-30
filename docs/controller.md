@@ -90,9 +90,10 @@ A ticket with `enhancement` and `ready-for-factory` gets tests that provably fai
 - [ ] The help text is easy to understand (by hand)
 ```
 
-- A criterion is an item with a checkbox under a heading `Acceptance criteria` of any level, up to the next heading. Lines that belong to the item are part of it.
+- A criterion is an item with a checkbox under a heading `Acceptance criteria` of any level, up to the next heading. What stands below an item is part of it, and an item with its own checkbox is a criterion of its own.
 - An item that ends with `(by hand)` is for a person. No test is asked for it, and it is never called tested.
-- Whether a box is ticked says nothing. Comments on the issue, HTML comments and blocks of code hold no criteria.
+- Whether a box is ticked says nothing. Comments on the issue hold no criteria.
+- What GitHub shows is what counts, so a parser of Markdown reads the text: nothing in an HTML comment or a block of code is a criterion.
 - Without a criterion that is not by hand, no run starts, and the ticket gets `needs-info` with an example. That waits for no limit and not for AMP.
 
 After the [baseline](#reproducing-a-bug), the worker gets the issue and the numbered criteria. It writes the tests and says in a [file](#the-specification-file) which belong to which criterion, and whether each fails now or holds already. AMP runs the checks with its patch. All of this has to hold:
@@ -101,11 +102,13 @@ After the [baseline](#reproducing-a-bug), the worker gets the issue and the numb
 - At least one check has `failed`. None has a result other than `failed` or `passed`.
 - Every test that is said to fail is reported as failed by a check, read as strictly as for a [bug](#reproducing-a-bug). At least one criterion has such a test.
 - No test that is said to hold already is in a line of a failed check that marks a failure. Here a doubt counts against it.
-- The patch adds every test that is named, in a test path. None has the name of a file.
+- The patch adds a line with the name of every test, in a test path. None has the name of a file.
 - Outside the test paths the patch only adds lines. So it can add a shell, for example a function without the behaviour, and cannot change what is there.
 - The patch touches no protected file and adds nothing that looks like a credential.
 
-A patch that touches a protected file, or changes a test that is there, goes to a person at once. When the worker says that a criterion cannot be tested, the ticket gets `needs-info` with its question at once: only a person can change a criterion, and an edit needs a new release. Everything else that proves nothing goes to the [foreman](#the-foreman), as for a bug.
+A patch that touches a protected file, or does more than add lines to the tests that are there, goes to a person at once. When the worker says that a criterion cannot be tested, the ticket gets `needs-info` with its question at once: only a person can change a criterion, and an edit needs a new release. Everything else that proves nothing goes to the [foreman](#the-foreman), as for a bug. When it is proven, the ticket gets `ready-for-human` with a report: each criterion with its tests, the patch and what the checks printed.
+
+**What the proof does not show:** the controller knows a test by its name only. A name that two tests share, that of a class around them, or one that stands in the message of another test that fails can deceive it. Read the tests.
 
 **An issue with both `bug` and `enhancement`** starts nothing in any factory, and a comment says so once. When one of the two is removed, the release holds and the work starts.
 

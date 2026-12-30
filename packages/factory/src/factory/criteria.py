@@ -1,18 +1,24 @@
 """The acceptance criteria of a ticket, read by the controller from the text that was released
 (docs/adr/0007-proof-of-a-feature.md).
 
-Only what GitHub shows of the text counts: whoever set the label has seen nothing else.
+Whoever set the label saw what GitHub makes of the text. So a parser of Markdown reads it, and not
+a pattern: a criterion that is shown and not read would be lost, and one that is read and not shown
+would be released unseen.
 """
 
 import re
-from collections.abc import Iterator
-from dataclasses import dataclass
+from collections.abc import Sequence
+from dataclasses import dataclass, field
 
-_HEADING = re.compile(r" {0,3}#{1,6}(?:[ \t]+(?P<title>.*?))?(?:[ \t]+#+)?[ \t]*")
+from markdown_it import MarkdownIt
+from markdown_it.token import Token
+
 _TITLE = "acceptance criteria"
-_ITEM = re.compile(r"\s*(?:[-*+]|\d+[.)])\s+(?P<box>\[[ xX]\]\s+)?(?P<text>\S.*)")
-_FENCE = re.compile(r"\s*(?P<fence>`{3,}(?!.*`)|~{3,}).*")
+_BOX = re.compile(r"\[[ xX]\]\s+(?=\S)")
 _BY_HAND = "(by hand)"
+# GitHub shows a heading that is written in HTML, too.
+_HTML_HEADING = re.compile(r"<h[1-6][\s>]", re.IGNORECASE)
+_HTML_COMMENT = re.compile(r"<!--.*?(?:-->|\Z)", re.DOTALL)
 
 
 @dataclass(frozen=True)
@@ -40,57 +46,71 @@ def before_any_run(criteria: list[Criterion]) -> list[CriterionState]:
     return [CriterionState(one, "byHand" if one.by_hand else "open") for one in criteria]
 
 
+@dataclass
+class _Item:
+    """An item of a list. Its paragraphs, in the order of the text."""
+
+    has_box: bool = False
+    parts: list[str] = field(default_factory=list[str])
+
+
 def criteria_in(text: str) -> list[Criterion]:
     """The items with a checkbox under the heading "Acceptance criteria", up to the next heading.
     Whether a box is ticked says nothing: anybody who writes the text can do that."""
-    found = list[str]()
-    is_under, is_open, after_blank = False, False, False
-    for line in _shown_lines(text):
-        if heading := _HEADING.fullmatch(line):
-            title = (heading["title"] or "").strip("*_ \t").rstrip(":").strip("*_ \t")
-            is_under, is_open = title.casefold() == _TITLE, False
-        elif not is_under or not line.strip():
-            after_blank = True
-            continue
-        elif (item := _ITEM.fullmatch(line)) and item["box"]:
-            found.append(item["text"].strip())
-            is_open = True
-        elif is_open and (line[0].isspace() or not (item or after_blank)):
-            found[-1] += f" {line.strip()}"
-        else:
-            is_open = False
-        after_blank = False
+    found, open_items, is_under = list[_Item](), list[_Item](), False
+    tokens = MarkdownIt("commonmark").parse(text)
+    for number, token in enumerate(tokens):
+        match token.type:
+            case "heading_open":
+                title = _shown(tokens[number + 1]).strip().rstrip(":")
+                is_under = title.casefold() == _TITLE
+            case "html_block" if _HTML_HEADING.search(_HTML_COMMENT.sub("", token.content)):
+                is_under = False
+            case "list_item_open":
+                open_items.append(_Item())
+            case "list_item_close":
+                open_items.pop()
+            case "inline" if is_under and open_items:
+                shown, item = _shown(token), open_items[-1]
+                if not item.parts and (box := _BOX.match(shown)):
+                    item.has_box, shown = True, shown[box.end() :]
+                    found.append(item)
+                item.parts.append(shown)
+                if not item.has_box:
+                    _add_to_criterion(open_items, shown)
+            case _:
+                pass
     return [
-        Criterion(number, one, by_hand=one.rstrip(" .").casefold().endswith(_BY_HAND))
-        for number, one in enumerate(found, 1)
+        Criterion(number, " ".join(" ".join(item.parts).split()), by_hand=_is_by_hand(item))
+        for number, item in enumerate(found, 1)
     ]
+
+
+def _add_to_criterion(open_items: Sequence[_Item], shown: str) -> None:
+    """An item without a box belongs to the criterion that it is in."""
+    around = [item for item in open_items if item.has_box]
+    if around:
+        around[-1].parts.append(f"- {shown}")
+
+
+def _is_by_hand(item: _Item) -> bool:
+    """The mark counts at the end of the item, or before what stands below its first paragraph."""
+    ends = (item.parts[0], item.parts[-1])
+    return any(end.rstrip(" .").casefold().endswith(_BY_HAND) for end in ends)
 
 
 def numbered(criteria: list[Criterion]) -> str:
     return "\n".join(f"{one.number}. {one.text}" for one in criteria)
 
 
-def _shown_lines(text: str) -> Iterator[str]:
-    """Without comments and without blocks of code. Those leave an empty line."""
-    fence, in_comment = "", False
-    for line in text.replace("\r\n", "\n").split("\n"):
-        if fence:
-            end = line.strip()
-            if len(end) >= len(fence) and not end.strip(fence[0]):
-                fence = ""
-            yield ""
-            continue
-        if in_comment:
-            _, ends, line = line.partition("-->")
-            if not ends:
-                yield ""
-                continue
-            in_comment = False
-        elif begins := _FENCE.fullmatch(line):
-            fence = begins["fence"]
-            yield ""
-            continue
-        line = re.sub(r"<!--.*?-->", "", line)
-        line, begins_comment, _ = line.partition("<!--")
-        in_comment = bool(begins_comment)
-        yield line.rstrip()
+def _shown(inline: Token) -> str:
+    """The text of a paragraph or a heading, without its markup and without what HTML hides."""
+    parts = list[str]()
+    for child in inline.children or []:
+        if child.type == "code_inline":
+            parts.append(f"`{child.content}`")
+        elif child.type in ("softbreak", "hardbreak"):
+            parts.append(" ")
+        elif child.type != "html_inline":
+            parts.append(child.content)
+    return "".join(parts)

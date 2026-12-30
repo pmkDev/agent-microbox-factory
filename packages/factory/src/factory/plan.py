@@ -496,6 +496,9 @@ def _not_yet(parts: Parts) -> Iterator[Problem]:
                 "proof 'reviewed'"
             )
             yield Problem(FACTORY_FILE, f"{place}.to", reason)
+        if stage[EXTENSION]["proof"] == "specified" and ways != [END]:
+            reason = "a stage with the proof 'specified' can only lead to end yet"
+            yield Problem(FACTORY_FILE, f"{place}.to", reason)
         yield from _unasked(stage["to"], f"{place}.to")
         if name == BASELINE:
             yield Problem(FACTORY_FILE, place, "is the name of the controller's own first run")
