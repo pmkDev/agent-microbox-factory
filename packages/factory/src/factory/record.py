@@ -202,6 +202,11 @@ class Records:
         with self._change(item) as record:
             record["criteria"] = entries
 
+    def changed_tests(self, item: WorkItem, changed: Sequence[tuple[str, int]]) -> None:
+        """The files with tests that were there and are changed, each with its criterion."""
+        with self._change(item) as record:
+            record["changedTests"] = [{"file": file, "criterion": one} for file, one in changed]
+
     def judged(
         self, item: WorkItem, assignment: Assignment, proof: Proof, commit: str = ""
     ) -> None:

@@ -161,6 +161,22 @@
         }
       }
     },
+    "changedTests": {
+      "description": "The files with tests that were there before the work on a feature and that it changes, each with a criterion that asks for it, as the last proven specification has them.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["file", "criterion"],
+        "properties": {
+          "file": { "type": "string" },
+          "criterion": {
+            "description": "Its number in `criteria`.",
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      }
+    },
     "proofs": {
       "type": "array",
       "items": {

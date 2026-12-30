@@ -100,6 +100,9 @@ class Outcome:
     is_final: bool = False
     # Where each acceptance criterion stands, when that is proven.
     criteria: tuple[CriterionState, ...] = ()
+    # The files with tests that were there and are changed, when that is proven, each with the
+    # number of a criterion that asks for it.
+    changed_tests: tuple[tuple[str, int], ...] = ()
     # How many findings a review has.
     must_fix: int | None = None
     optional: int | None = None

@@ -7,6 +7,7 @@
   "required": [
     "schemaVersion",
     "criteria",
+    "changedTests",
     "summary"
   ],
   "properties": {
@@ -63,6 +64,31 @@
             ],
             "pattern": "\\S",
             "maxLength": 1200
+          }
+        }
+      }
+    },
+    "changedTests": {
+      "description": "The files with tests that were there and of which you changed or removed a line. Empty when you only added lines. Name a file once for each criterion that asks for it.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "file",
+          "criterion"
+        ],
+        "properties": {
+          "file": {
+            "description": "Its path from the root of the repository.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000
+          },
+          "criterion": {
+            "description": "The number of the criterion that asks for something else than the test said.",
+            "type": "integer",
+            "minimum": 1
           }
         }
       }
