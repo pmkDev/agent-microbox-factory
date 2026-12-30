@@ -813,6 +813,7 @@ class Controller:
             self._records.judged(item, item.assignment, outcome.proof)
         if outcome.criteria:
             self._records.criteria(item, outcome.criteria)
+            self._records.changed_tests(item, outcome.changed_tests)
         return self._after(item, item.assignment, run_id, outcome)
 
     def _judge_stage(
