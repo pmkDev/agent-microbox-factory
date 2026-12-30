@@ -11,7 +11,7 @@ On 28 to 30 December 2026 both factories ran with real Claude, on the maintainer
 | Step | Model | Time | Cost |
 |---|---|---|---|
 | Checks before anything was changed: all pass | none | 18 min | $0.00 |
-| The test: fails, and nothing else does | Sonnet 5.5 | 19 min | $0.12 |
+| The test: the tests fail and name it, every other check passes | Sonnet 5.5 | 19 min | $0.12 |
 | The fix: every check passes | Sonnet 5.5 | 19 min | $0.08 |
 | The review: no findings | Opus 5.5 | 2 min | $0.45 |
 | **From finding the label to the end** | | **61 min** | **$0.66** |
