@@ -32,8 +32,8 @@ _TABLE = re.compile(
     r"^[ \t]*(?:it|test|describe|suite)(?:\.(?!skip\b|todo\b)\w+)*\.(?:each|for)\b", re.MULTILINE
 )
 _NAME_AFTER_TABLE = re.compile(
-    r"^[ \t]*(?:(?:it|test|describe|suite)\.(?:\w+\.)*(?:each|for)\b.*?[)`]"
-    rf"|\][^\"'`\n(]*\)|\)|`)\(\s*({_STRING})",
+    r"^[ \t]*(?:(?:it|test|describe|suite)\.(?:\w+\.)*(?:each|for)\b(?!\.).*?[)`]"
+    rf"|[\[\])}}][^\"'`\n]*\)|\)|`)\(\s*({_STRING})",
     re.MULTILINE,
 )
 
@@ -99,6 +99,8 @@ def _rust(text: str, is_top: bool) -> _Names:
             is_test, is_known = False, True
         elif line.strip() and not line.lstrip().startswith("//"):
             is_test, is_known = False, True
+    if is_test:
+        names.certain["a test whose name stands below what the patch shows"] += 1
     return names
 
 

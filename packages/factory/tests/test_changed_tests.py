@@ -39,6 +39,12 @@ mod more {
     /// Three.
     #[wasm_bindgen_test]
     fn it_closes() {}
+
+    #[test]
+    #[cfg(unix)]
+    #[ignore = "slow"]
+    #[should_panic]
+    fn it_waits() {}
 }
 """
 TABLE = """\
@@ -57,6 +63,14 @@ describe("the shop", () => {
 
   it.each([1, 2])("sells %i", (n) => {
     sell(n);
+  });
+
+  it.each([
+    { days: 1 },
+    { days: 2 },
+    { days: 3 },
+  ].filter(Boolean))("rents %i", (n) => {
+    rent(n);
   });
 
   test.concurrent.for([
@@ -215,6 +229,13 @@ def test_a_file_with_tests_that_is_gone_goes_to_a_person_at_once(
         ("tests/shop.test.ts", "test.concurrent.for([", "test.skip([", "a test with .each or .for"),
         ("tests/first.rs", "#[test] // why\n", "", "it_opens"),
         ("tests/first.rs", "    #[wasm_bindgen_test]\n", "", "it_closes"),
+        ("tests/first.rs", "    #[test]\n    #[cfg", "    #[cfg", "a test whose name stands below"),
+        (
+            "tests/shop.test.ts",
+            '.filter(Boolean))("rents',
+            '.filter(Boolean))("lends',
+            '"rents %i"',
+        ),
         ("tests/shop.test.ts", "'closes at", "'shuts at", "'closes at \"eight\"'"),
     ],
 )
