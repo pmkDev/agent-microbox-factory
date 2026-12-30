@@ -1,6 +1,6 @@
 # Spec: Feature factory
 
-Status: proposed
+Status: approved (maintainer, 2026-12-30)
 Date: 2026-12-30
 
 The design comes from the grilling session of 2026-12-30 with the maintainer. What was decided while writing is under [Decided after the session](#decided-after-the-session).
@@ -260,7 +260,7 @@ With real Claude, the feature factory turns one real ticket of the platform into
 
 ### Decided after the session
 
-Not discussed in the grilling session, proposed with this spec:
+Not discussed in the grilling session, proposed with this spec and approved with it:
 
 1. `ready-for-factory` takes the place of `ready-for-agent` and is not set next to it.
 2. An issue with both `bug` and `enhancement` starts nothing.
