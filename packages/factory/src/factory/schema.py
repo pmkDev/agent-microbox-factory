@@ -57,6 +57,7 @@ def _registry() -> Registry[Any]:
         schemas / "trial.schema.json",
         schemas / "record.schema.json",
         schemas / "reproduction.schema.json",
+        schemas / "specification.schema.json",
         schemas / "step.schema.json",
     ]
     resources: list[tuple[str, Resource[Any]]] = [

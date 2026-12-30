@@ -12,6 +12,8 @@ from dataclasses import dataclass
 _HEADER = "diff --git "
 # What begins the content of a file's section. What comes before it is about the file as a whole.
 _CONTENT = ("@@ ", "GIT binary patch")
+# The lines about a file that is only added to, or that is a new and plain one.
+_ADDING = re.compile(r"new file mode 100(?:644|755)|index .*|--- .*|\+\+\+ .*|@@ .*")
 _RENAMES = ("rename from ", "rename to ", "copy from ", "copy to ")
 _QUOTED = r'"(?:[^"\\]|\\.)*"'
 _ESCAPED = re.compile(rb"\\([0-7]{3}|.)")
@@ -34,6 +36,8 @@ class Change:
     old: str
     # The part of the patch.
     text: str
+    # Whether all that it does is to add lines, to a file that is there or in a new one.
+    only_adds: bool
 
 
 def read_patch(patch: str) -> list[Change]:
@@ -46,7 +50,7 @@ def read_patch(patch: str) -> list[Change]:
 
 def _change(section: str) -> Change:
     header, added, old = list[str](), list[str](), list[str]()
-    in_content = False
+    in_content, removes = False, False
     # Not splitlines(): it also splits where git does not.
     for line in section.split("\n"):
         if not in_content:
@@ -56,7 +60,10 @@ def _change(section: str) -> Change:
             added.append(line[1:])
         elif line.startswith((" ", "-")):
             old.append(line[1:])
-    return Change(_paths(header), "\n".join(added), "\n".join(old), section)
+            removes = removes or line.startswith("-")
+    # Anything that this does not know, such as another mode, does more than add lines.
+    only_adds = not removes and all(map(_ADDING.fullmatch, filter(None, header[1:])))
+    return Change(_paths(header), "\n".join(added), "\n".join(old), section, only_adds)
 
 
 def _paths(header: list[str]) -> frozenset[str]:

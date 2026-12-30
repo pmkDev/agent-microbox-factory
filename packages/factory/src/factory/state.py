@@ -14,6 +14,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import IO, Any
 
+from factory.criteria import Criterion
 from factory.findings import file_of
 from factory.foreman import Way, allowed_ways
 from factory.patch import matching
@@ -125,13 +126,16 @@ class Assignment:
     issue: str
     test_paths: list[str]
     protected_paths: list[str]
+    # What a person released with a ticket for a feature. A bug has none.
+    criteria: list[Criterion] = field(default_factory=list[Criterion])
     # What the foreman wants of the run at this stage.
     note: str = ""
     results: list[StageResult] = field(default_factory=list[StageResult])
     # Whether the foreman is to choose what comes next, and why its last proposal was refused.
     is_asked: bool = False
     refusal: str = ""
-    # The test that fails because of the bug, and then the fix on top of it.
+    # The test that fails because of the bug, and then the fix on top of it. For a feature, the
+    # tests of its criteria.
     test: ProvenPatch | None = None
     fix: ProvenPatch | None = None
     # Each builds on the one before. The draft has this many of them.
@@ -195,6 +199,7 @@ class Assignment:
             )
         fields = dict(kept)
         fields["foreman"] = Foreman(**kept["foreman"])
+        fields["criteria"] = [Criterion(**one) for one in kept.get("criteria", [])]
         fields["results"] = [StageResult(**result) for result in kept["results"]]
         for name in ("test", "fix"):  # they came later, and an older state has none
             fields[name] = ProvenPatch(**kept[name]) if kept.get(name) else None

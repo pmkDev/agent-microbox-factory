@@ -5,7 +5,7 @@ Terms from AMP (run, run interface, run log, factory state, check, agent definit
 | Term | Meaning | Avoid |
 |---|---|---|
 | **Factory** | A directory in the Open Factory Spec format that turns one kind of work item into one kind of result ([docs/factory-format.md](docs/factory-format.md)). | pipeline, workflow |
-| **Work item** | What a factory works on: an issue for the bugfix factory, a pull request at one commit for the review factory. | job, task (the text a run gets) |
+| **Work item** | What a factory works on: an issue for a factory that fixes bugs or builds features, a pull request at one commit for the review factory. | job, task (the text a run gets) |
 | **Controller** | The program that carries out what the factories describe. The only part with rights. | orchestrator |
 | **Foreman** | The agent that chooses the next step. Its proposal is input to the controller, never a command. | orchestrator, manager |
 | **Worker** | An agent with one role, such as implementer or reviewer. The foreman is one too. | bot |
@@ -17,11 +17,15 @@ Terms from AMP (run, run interface, run log, factory state, check, agent definit
 | **Findings** | What a reviewer says about a pull request, each with file, line, problem, consequence and whether it must be fixed. They leave the box in one file, `.factory/findings.json` ([docs/controller.md](docs/controller.md)). | comments, issues |
 | **Release** | The label by which a person with the right to do so allows the work, and with it its cost. | trigger |
 | **Baseline** | The checks of the target repository on the start commit, before anything is changed. They must pass, or a later failure proves nothing. | |
+| **Acceptance criterion** | One item with a checkbox under the heading "Acceptance criteria" in an issue. The release approves it ([docs/controller.md](docs/controller.md#writing-the-tests-for-a-feature)). | requirement |
+| **By hand** | The mark `(by hand)` at the end of a criterion that no test can prove in a box. A person checks it. | manual |
+| **Specification** | The patch of the run that writes the tests for a feature: tests, and shells where they are needed. | spec (the document under `docs/spec/`) |
+| **Shell** | Code outside the test paths that only makes a test run: a function, type or option without behaviour. | stub, mock |
 | **Rework** | A new fix after a review with must-fix findings. | retry (the same stage again after it failed) |
 | **Evidence record** | The file that ties together all that happened to one work item ([docs/evidence-record.md](docs/evidence-record.md)). | audit log |
 | **Trial set** | Pull requests with planted bugs, as folders in `trials/`, by which a review factory is measured ([trials/review/README.md](trials/review/README.md)). | benchmark (the Open Factory Spec's own format, refused so far) |
 | **Target repository** | A repository that a factory works on, named in its `factory.yaml`. | |
-| **Test path** | A place in a target repository where its tests are. A reproduction touches nothing else, a fix never touches it. | |
+| **Test path** | A place in a target repository where its tests are. A reproduction touches nothing else, a fix never touches it, a specification only adds lines elsewhere. | |
 | **Protected path** | A file that no patch of an agent may touch. A person has to take over. | |
 | **Operator** | Who runs the factory, with their own access to GitHub and AMP. The operator's limits hold over a factory's. | admin |
 | **Page** | The read-only web page that shows factories, runs and the state of AMP ([docs/page.md](docs/page.md)). | dashboard (Grafana's) |

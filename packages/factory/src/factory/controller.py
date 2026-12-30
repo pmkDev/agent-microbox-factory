@@ -16,6 +16,7 @@ from typing import NoReturn
 
 from factory.amp import KILLED, Amp, Run, UnansweredStartError
 from factory.answer import NoAnswerError
+from factory.criteria import before_any_run, criteria_in
 from factory.draft import commits_of, text_of
 from factory.findings import (
     as_text,
@@ -38,7 +39,15 @@ from factory.github import (
 )
 from factory.handover import UnusablePatchError, bundle_commit, rewritten
 from factory.judge import wrong_model
-from factory.labels import IN_PROGRESS, NEEDS_INFO, READY_FOR_HUMAN, RELEASED, STATES
+from factory.labels import (
+    BUG,
+    FEATURE,
+    IN_PROGRESS,
+    NEEDS_INFO,
+    READY_FOR_HUMAN,
+    RELEASED,
+    STATES,
+)
 from factory.limits import Allowed, Limits
 from factory.plan import RULES_FILES, SCRIPTED, Plan, Trigger, Work, next_run, stage_task
 from factory.proof import (
@@ -53,6 +62,7 @@ from factory.proof import (
 from factory.record import Outputs, Records
 from factory.release import NoRelease, release_of, release_of_draft
 from factory.service import AnswerTooLargeError, RefusedRequestError, ServiceError
+from factory.specification import judge_specification, no_criteria
 from factory.state import (
     BASELINE,
     FOREMAN,
@@ -229,6 +239,8 @@ class Controller:
 
     def _consider(self, plan: Plan, trigger: Trigger, listed: Listed) -> _Candidate | None:
         subject = self._github.subject(listed)
+        if self._is_bug_and_feature(listed, subject):
+            return None
         if trigger.labels:
             known = dict(self._state.released_commits)
             release = release_of(
@@ -276,6 +288,20 @@ class Controller:
         if self._is_other_release_in_work(item):
             return None
         return _Candidate(plan, trigger, listed, subject, item)
+
+    def _is_bug_and_feature(self, listed: Listed, subject: Subject) -> bool:
+        """Whether two factories would work on this issue. Then none does, and it is told so."""
+        both = frozenset({BUG, FEATURE, RELEASED})
+        if listed.kind != "issue" or not both <= subject.labels:
+            return False
+        last = [event.id for event in subject.labelled if event.label in both][-1:]
+        text = (
+            f"This issue has both `{BUG}` and `{FEATURE}`, so nothing was started: a bug and a "
+            "feature are proven in different ways. The work can start when one of the two is "
+            "removed."
+        )
+        self._comment_once(listed, f"bug and feature {''.join(last)}", text)
+        return True
 
     def _is_begun(self, factory: str, listed: Listed, release: str, commit: str) -> bool:
         """Whether this very thing was released before it was changed, and is done or in work."""
@@ -352,6 +378,8 @@ class Controller:
 
     def _begin(self, candidate: _Candidate) -> None:
         plan, item = candidate.plan, candidate.item
+        if plan.needs_criteria and self._lacks_criteria(candidate):
+            return
         if self._are_runs_used_up(item, plan.first.name) or self._are_dollars_used_up(item):
             return
         wait = self._no_room(plan, item) or self._amp_not_ready()
@@ -378,6 +406,19 @@ class Controller:
             return
         self._start(item, work)
 
+    def _lacks_criteria(self, candidate: _Candidate) -> bool:
+        """Whether no test could prove anything about this ticket. Then it gets a question at once:
+        that needs no run, and so no limit and no AMP."""
+        item, criteria = candidate.item, criteria_in(candidate.subject.text)
+        outcome = no_criteria(criteria)
+        if outcome is None:
+            return False
+        item.commit = item.commit or self._github.newest_commit(item.repository)
+        self._records.criteria(item, before_any_run(criteria))
+        self._say(f"{item}: no run: {outcome.aborted}")
+        self._finish(item, outcome)
+        return True
+
     def _assign(self, candidate: _Candidate) -> None:
         """Writes down what is to be done about an issue, and begins with it."""
         plan, item = candidate.plan, candidate.item
@@ -393,6 +434,8 @@ class Controller:
         if item.assignment is None:
             self._without_run(item, "the issue is too large for one task")
             return
+        if item.assignment.criteria:
+            self._records.criteria(item, before_any_run(item.assignment.criteria))
         item.day, item.label = today(), IN_PROGRESS
         self._keep(item)
         self._advance(item)
@@ -768,6 +811,8 @@ class Controller:
         outcome = self._judge_stage(item, item.assignment, run_id, run, outputs)
         if outcome.proof is not None:
             self._records.judged(item, item.assignment, outcome.proof)
+        if outcome.criteria:
+            self._records.criteria(item, outcome.criteria)
         return self._after(item, item.assignment, run_id, outcome)
 
     def _judge_stage(
@@ -793,15 +838,12 @@ class Controller:
             # Without its repository there is nothing to judge, and nobody to wait for.
             gone = _nothing(item, "The patch of the run cannot be judged.", str(error))
             return replace(gone, is_final=True)
-        is_fix = assignment.stages[assignment.stage].is_fix
-        judge = judge_fix if is_fix else judge_reproduction
-        outcome = judge(
-            patch,
-            run.checks,
-            printed,
-            assignment.test_paths,
-            assignment.protected_paths,
-        )
+        work, ran = assignment.stages[assignment.stage], (patch, run.checks, printed)
+        is_fix, paths = work.is_fix, (assignment.test_paths, assignment.protected_paths)
+        if work.proof == "specified":
+            outcome = judge_specification(*ran, assignment.criteria, *paths)
+        else:
+            outcome = (judge_fix if is_fix else judge_reproduction)(*ran, *paths)
         baseline = self._state.baseline(item)
         # What it builds on.
         before = [proven.run_id for proven in assignment.proven_patches] if is_fix else []
@@ -1309,9 +1351,10 @@ class Controller:
         run_id = result.run_id if result else item.last and item.last.run_id
         run = f", run `{run_id}`" if run_id else ""
         what = _REVIEW if item.kind == "pull" else "The factory's run"
+        # Without any run it is the controller's own question.
+        by = " Written by an agent: advice, not an approval." if item.attempts else ""
         text = (
-            f"{_mark(item.key)}\n## {what}\n\n{item.result}\n\n"
-            f"_Commit {item.commit}{run}. Written by an agent: advice, not an approval._\n"
+            f"{_mark(item.key)}\n## {what}\n\n{item.result}\n\n_Commit {item.commit}{run}.{by}_\n"
         )
         if item.kind == "issue":
             text += _HOW_TO_GO_ON

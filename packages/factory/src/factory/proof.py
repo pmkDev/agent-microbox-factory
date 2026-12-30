@@ -10,12 +10,14 @@ from dataclasses import dataclass, replace
 
 from factory.amp import Check
 from factory.answer import NoAnswerError, read_answer, schema_text
+from factory.criteria import CriterionState
 from factory.findings import as_text, holds_credential, without_credentials
 from factory.labels import NEEDS_INFO, READY_FOR_HUMAN
 from factory.patch import Change, UnreadablePatchError, matching, read_patch
 
 REPRODUCTION_FILE = ".factory/reproduction.json"
 _SCHEMA = "reproduction.schema.json"
+_ANSWER = (REPRODUCTION_FILE, '"tried"')
 FIX_FILE = ".factory/fix.json"
 _FIX_SCHEMA = "fix.schema.json"
 # AMP runs the checks on a patch only, so the baseline needs one. No check should mind this file.
@@ -24,7 +26,7 @@ BASELINE_TASK = f"mkdir -p .factory && echo 'Only the checks matter.' > {_BASELI
 
 # Never touched by an agent's patch: what configures CI and AMP, and what names dependencies. The
 # list for people is in docs/factory-format.md.
-_ALWAYS_PROTECTED = (
+ALWAYS_PROTECTED = (
     ".github/**",
     ".amp.toml",
     ".microbox.toml",
@@ -63,7 +65,7 @@ _LONGEST_OUTPUT = 4000
 _LONGEST_PATCH = 20_000
 _MOST_OUTPUTS = 3
 _MOST_FILES = 20
-_CREDENTIAL_ADDED = "The patch adds something that looks like a credential, so it is not shown."
+CREDENTIAL_ADDED = "The patch adds something that looks like a credential, so it is not shown."
 
 
 @dataclass(frozen=True)
@@ -96,6 +98,8 @@ class Outcome:
     is_fixed: bool = False
     # Nothing that another run could change: a person has to take over.
     is_final: bool = False
+    # Where each acceptance criterion stands, when that is proven.
+    criteria: tuple[CriterionState, ...] = ()
     # How many findings a review has.
     must_fix: int | None = None
     optional: int | None = None
@@ -123,19 +127,19 @@ def broken_baseline(checks: Sequence[Check], outputs: Mapping[str, str] | None) 
     if not checks:
         return (
             "This repository has no checks in its `.amp.toml`. Without them nothing shows that a "
-            "test fails because of the bug, so a bugfix factory cannot work here."
+            "test fails for want of a change, so no factory can work on an issue here."
         )
     if outputs is None:
         return (
             "What the repository's checks printed is too large to be read, so it could not show "
-            f"that a test fails because of the bug.\n\n{_shown_checks(checks, [], {})}"
+            f"that a new test fails.\n\n{shown_checks(checks, [], {})}"
         )
     wrong = [check for check in checks if check.result != "passed"]
     if not wrong:
         return None
     return (
         "The repository's own checks do not pass on this commit, before anything was changed. A "
-        f"check that is red already proves nothing.\n\n{_shown_checks(checks, wrong, outputs)}"
+        f"check that is red already proves nothing.\n\n{shown_checks(checks, wrong, outputs)}"
     )
 
 
@@ -163,19 +167,19 @@ def judge_reproduction(
     question = f"**The question**\n\n{as_text(answer['question'])}"
 
     paths = {path for change in changes for path in change.paths}
-    if protected := matching(paths, [*_ALWAYS_PROTECTED, *protected_paths]):
-        outcome = _unproven("The patch touches protected files.", _listed(protected), tried)
+    if protected := matching(paths, [*ALWAYS_PROTECTED, *protected_paths]):
+        outcome = _unproven("The patch touches protected files.", listed(protected), tried)
         return replace(outcome, is_final=True)
     if elsewhere := sorted(paths - set(matching(paths, test_paths))):
         reason = "The patch touches files that are no tests."
-        return _unproven(reason, _listed(elsewhere), tried)
+        return _unproven(reason, listed(elsewhere), tried)
     if test is None:
         return _not_reproduced("The bug could not be reproduced.", tried, question)
 
-    if _adds_credential(changes):
-        return _unproven(_CREDENTIAL_ADDED, tried)
-    shown = f"**The test**\n\n{_shown_patch(changes)}"
-    if not _is_new(test, changes):
+    if adds_credential(changes):
+        return _unproven(CREDENTIAL_ADDED, tried)
+    shown = f"**The test**\n\n{shown_patch(changes)}"
+    if not is_new(test, changes):
         reason = "The patch adds no test with the name that the agent gave."
         return _unproven(reason, as_text(test), tried, shown)
     if any(test in (part, part.partition(".")[0]) for path in paths for part in path.split("/")):
@@ -185,7 +189,7 @@ def judge_reproduction(
         return _unproven("AMP ran no checks on the patch.", tried, shown)
     if wrong := [check for check in checks if not has_ended(check)]:
         reason = "A check did not come to an end, so nothing is proven."
-        return _unproven(reason, _shown_checks(checks, wrong, outputs), tried, shown)
+        return _unproven(reason, shown_checks(checks, wrong, outputs), tried, shown)
     failed = [check for check in checks if check.result == "failed"]
     if not failed:
         text = (
@@ -193,8 +197,8 @@ def judge_reproduction(
             "commit."
         )
         return _not_reproduced(text, tried, shown, question)
-    naming = [c for c in failed if _reports(test, outputs.get(c.name, ""), changes)]
-    results = _shown_checks(checks, naming or failed, outputs)
+    naming = [c for c in failed if reports(test, outputs.get(c.name, ""), changes, _ANSWER)]
+    results = shown_checks(checks, naming or failed, outputs)
     if not naming:
         reason = "A check fails, but what it prints does not say that the new test failed."
         return _unproven(reason, as_text(test), results, tried, shown)
@@ -206,7 +210,7 @@ def judge_reproduction(
     return Outcome(
         "\n\n".join([proven, tried, shown, results]),
         proof=Proof(True),
-        patch=_joined(changes),
+        patch=joined(changes),
         test_name=test,
     )
 
@@ -228,31 +232,31 @@ def judge_fix(
     said = f"**What the agent says about it**\n\n{_explanation(patch)}"
 
     paths = {path for change in changes for path in change.paths}
-    forbidden = [*_ALWAYS_PROTECTED, *protected_paths]
+    forbidden = [*ALWAYS_PROTECTED, *protected_paths]
     for patterns, what in ((test_paths, "tests"), (forbidden, "protected files")):
         if touched := matching(paths, patterns):
-            outcome = _not_fixed(f"The fix touches {what}.", _listed(touched), said)
+            outcome = _not_fixed(f"The fix touches {what}.", listed(touched), said)
             return replace(outcome, is_final=True)
     if own := sorted(path for path in paths if path.split("/")[0] == ".factory"):
         reason = "The fix touches .factory/, which is for the answers of agents only."
-        return _not_fixed(reason, _listed(own), said)
+        return _not_fixed(reason, listed(own), said)
     if not changes:
         return _not_fixed("The run changed nothing.", said)
-    if _adds_credential(changes):
-        return _not_fixed(_CREDENTIAL_ADDED, said)
-    shown = f"**The patch**\n\n{_shown_patch(changes)}"
+    if adds_credential(changes):
+        return _not_fixed(CREDENTIAL_ADDED, said)
+    shown = f"**The patch**\n\n{shown_patch(changes)}"
     if not checks:
         return _not_fixed("AMP ran no checks on the patch.", said, shown)
     if wrong := [check for check in checks if check.result != "passed"]:
-        results = _shown_checks(checks, wrong, outputs)
+        results = shown_checks(checks, wrong, outputs)
         return _not_fixed("Not every check passes with the fix.", results, said, shown)
     # Without the patch: whoever reads this has it next to it, in the pull request.
     fixed = (
         "The bug is fixed: every check passes, also what failed with the test alone, and the fix "
         "touches no test and no protected file. Whether it is a good fix is for people to judge."
     )
-    text = "\n\n".join([fixed, said, _shown_checks(checks, [], outputs)])
-    return Outcome(text, proof=Proof(True), patch=_joined(changes))
+    text = "\n\n".join([fixed, said, shown_checks(checks, [], outputs)])
+    return Outcome(text, proof=Proof(True), patch=joined(changes))
 
 
 def _explanation(patch: bytes) -> str:
@@ -269,12 +273,12 @@ def _not_fixed(reason: str, *parts: str) -> Outcome:
     return Outcome(text, aborted=reason, proof=Proof(False, reason))
 
 
-def _adds_credential(changes: Sequence[Change]) -> bool:
+def adds_credential(changes: Sequence[Change]) -> bool:
     """Whether the patch would put one into the repository, where everybody may read it."""
     return any(holds_credential("\n".join([*c.paths, c.added])) for c in changes)
 
 
-def _joined(changes: Sequence[Change]) -> str:
+def joined(changes: Sequence[Change]) -> str:
     return "".join(change.text for change in changes)
 
 
@@ -288,30 +292,30 @@ def _unproven(reason: str, *parts: str) -> Outcome:
     return Outcome(text, aborted=reason, proof=Proof(False, reason))
 
 
-def _is_new(test: str, changes: Sequence[Change]) -> bool:
-    return any(_names(test, c.added) for c in changes) and not any(
-        _names(test, c.old) for c in changes
+def is_new(test: str, changes: Sequence[Change]) -> bool:
+    return any(names(test, c.added) for c in changes) and not any(
+        names(test, c.old) for c in changes
     )
 
 
-def _names(test: str, text: str) -> bool:
+def names(test: str, text: str) -> bool:
     """Whether this text holds the name, and not only as a part of a longer one."""
     return re.search(rf"(?<!\w){re.escape(test)}(?!\w)", _COLORS.sub("", text)) is not None
 
 
-def _reports(test: str, output: str, changes: Sequence[Change]) -> bool:
+def reports(test: str, output: str, changes: Sequence[Change], answer: tuple[str, ...]) -> bool:
     """Whether a check that failed says so about this test.
 
     Its name alone does not say it: a formatter shows the lines of a file, a linter names what it
     does not like, and some runners list every test. In doubt a line does not count, and a person
-    looks at the issue.
+    looks at the issue. `answer` is by what the file with the agent's answer is known.
     """
     output = _COLORS.sub("", output)
-    if REPRODUCTION_FILE in output or '"tried"' in output:
+    if any(mark in output for mark in answer):
         return False  # it shows the agent's answer, which may say anything
     paths = sorted((path for change in changes for path in change.paths), key=len, reverse=True)
     source = [line for change in changes for line in change.added.split("\n")]
-    known = [_words(line) for line in source if _names(test, line)]
+    known = [_words(line) for line in source if names(test, line)]
     known = [words for words in known if words != _words(test)]
     for line in output.split("\n"):
         for path in paths:  # a file may have failed as a whole, before any test
@@ -319,13 +323,22 @@ def _reports(test: str, output: str, changes: Sequence[Change]) -> bool:
         # Linters put a name in quotes. Of the test runners only Rust's does.
         is_quoted = re.search(rf"[`'\"]{re.escape(test)}[`'\"]", line) and "panicked" not in line
         if (
-            _names(test, line)
+            names(test, line)
             and _FAILED.search(line.replace(test, ""))
             and not is_quoted
             and not any(_shows(line, words, test) for words in known)
         ):
             return True
     return False
+
+
+def mentions_failure(test: str, output: str) -> bool:
+    """Whether a check that failed may say so about this test. Here a doubt counts, other than in
+    `reports`: it is asked about a test that is said to pass."""
+    return any(
+        names(test, line) and _FAILED.search(line.replace(test, ""))
+        for line in _COLORS.sub("", output).split("\n")
+    )
 
 
 def _shows(line: str, source: list[str], test: str) -> bool:
@@ -351,13 +364,13 @@ def _holds(words: list[str], part: list[str]) -> bool:
     return any(words[start : start + len(part)] == part for start in starts)
 
 
-def _listed(paths: Sequence[str]) -> str:
+def listed(paths: Sequence[str]) -> str:
     more = [f"and {len(paths) - _MOST_FILES} more"] if len(paths) > _MOST_FILES else []
     return as_text("\n".join([*paths[:_MOST_FILES], *more]))
 
 
-def _shown_patch(changes: Sequence[Change]) -> str:
-    text = _joined(changes)
+def shown_patch(changes: Sequence[Change]) -> str:
+    text = joined(changes)
     if holds_credential(text):
         return "It is not shown: around it is something that looks like a credential."
     if len(text) > _LONGEST_PATCH:
@@ -365,7 +378,7 @@ def _shown_patch(changes: Sequence[Change]) -> str:
     return as_text(text)
 
 
-def _shown_checks(
+def shown_checks(
     checks: Sequence[Check], of_interest: Sequence[Check], outputs: Mapping[str, str]
 ) -> str:
     """The result of each check, and the end of what the interesting ones printed."""

@@ -1,0 +1,21 @@
+schemaVersion: "0.2.0"
+name: Example specification factory
+description: Writes the tests of a feature before there is one.
+repositories:
+  - owner: acme
+    name: shop
+workerDefaults: {}
+x-amp:
+  testPaths: ["tests/**"]
+  protectedPaths: ["deploy/**"]
+blueprint:
+  worker: foreman
+  start:
+    to: specify
+  stages:
+    specify:
+      worker: implementer
+      prompt: Write the tests that the criteria ask for.
+      to: end
+      x-amp:
+        proof: specified

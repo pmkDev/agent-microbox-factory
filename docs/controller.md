@@ -4,7 +4,7 @@ The controller is the program that carries out a factory: it finds work on GitHu
 
 **A review is a text by an agent, not a check.** Nothing that the author of the pull request wrote runs while it is made ([below](#what-an-author-can-do)), but what the author wrote is what the agent reads, and it can be talked into missing something.
 
-**So far it can carry out two kinds of factories, for trying them out:** one that reviews pull requests, and one that [reproduces a bug](#reproducing-a-bug) with a test and, if its blueprint says so, [fixes it](#fixing-a-bug) and [reworks the fix after its review](#rework-after-a-review). They are in [`factories/`](../factories).
+**So far it can carry out three kinds of factories, for trying them out:** one that reviews pull requests, and one that [reproduces a bug](#reproducing-a-bug) with a test and, if its blueprint says so, [fixes it](#fixing-a-bug) and [reworks the fix after its review](#rework-after-a-review). These two are in [`factories/`](../factories). The third [writes the tests for a feature](#writing-the-tests-for-a-feature) before there is one, and is not shipped yet.
 
 ## What it does
 
@@ -75,6 +75,39 @@ The controller itself judges the proof, by what its own git makes of the patch. 
 That a test fails for the reported reason stays a judgement: read it. The controller goes by what a check prints, and a program can print anything: a test that prints another one's name can deceive it. In doubt it says that nothing is proven.
 
 **When there is no proof,** the [foreman](#the-foreman) chooses how to go on, unless it is the one who wrote the test.
+
+## Writing the tests for a feature
+
+A ticket with `enhancement` and `ready-for-factory` gets tests that provably fail before the feature exists, or a question ([ADR-0007](adr/0007-proof-of-a-feature.md)). Nothing builds the feature yet: the work ends with a report for a person.
+
+**The controller reads the acceptance criteria itself,** from the text that was released:
+
+```markdown
+## Acceptance criteria
+
+- [ ] `shop list --sold` shows only what is sold
+- [ ] Without the option the list stays as it is
+- [ ] The help text is easy to understand (by hand)
+```
+
+- A criterion is an item with a checkbox under a heading `Acceptance criteria` of any level, up to the next heading. Lines that belong to the item are part of it.
+- An item that ends with `(by hand)` is for a person. No test is asked for it, and it is never called tested.
+- Whether a box is ticked says nothing. Comments on the issue, HTML comments and blocks of code hold no criteria.
+- Without a criterion that is not by hand, no run starts, and the ticket gets `needs-info` with an example. That waits for no limit and not for AMP.
+
+After the [baseline](#reproducing-a-bug), the worker gets the issue and the numbered criteria. It writes the tests and says in a [file](#the-specification-file) which belong to which criterion, and whether each fails now or holds already. AMP runs the checks with its patch. All of this has to hold:
+
+- Every criterion that is not by hand has at least one test, and there is nothing about any other.
+- At least one check has `failed`. None has a result other than `failed` or `passed`.
+- Every test that is said to fail is reported as failed by a check, read as strictly as for a [bug](#reproducing-a-bug). At least one criterion has such a test.
+- No test that is said to hold already is in a line of a failed check that marks a failure. Here a doubt counts against it.
+- The patch adds every test that is named, in a test path. None has the name of a file.
+- Outside the test paths the patch only adds lines. So it can add a shell, for example a function without the behaviour, and cannot change what is there.
+- The patch touches no protected file and adds nothing that looks like a credential.
+
+A patch that touches a protected file, or changes a test that is there, goes to a person at once. When the worker says that a criterion cannot be tested, the ticket gets `needs-info` with its question at once: only a person can change a criterion, and an edit needs a new release. Everything else that proves nothing goes to the [foreman](#the-foreman), as for a bug.
+
+**An issue with both `bug` and `enhancement`** starts nothing in any factory, and a comment says so once. When one of the two is removed, the release holds and the work starts.
 
 ## Fixing a bug
 
@@ -322,6 +355,31 @@ A worker that is to reproduce a bug writes `.factory/reproduction.json`, also wh
 `test` is the name of the new test as the test run prints it, or `null` when there is none. The question is asked only when there is no test or the test passes. The schema is [`reproduction.schema.json`](../packages/factory/src/factory/schemas/reproduction.schema.json).
 
 A repository whose `.gitignore` hides `.factory/` cannot be worked on.
+
+## The specification file
+
+A worker that is to write the tests for a feature writes `.factory/specification.json`:
+
+```json
+{
+  "schemaVersion": 1,
+  "criteria": [
+    {
+      "criterion": 1,
+      "tests": [{ "name": "test_list_sold_shows_only_what_is_sold", "failsNow": true }],
+      "question": null
+    },
+    {
+      "criterion": 2,
+      "tests": [{ "name": "test_list_stays_without_the_option", "failsNow": false }],
+      "question": null
+    }
+  ],
+  "summary": "The tests call the command. It knows the option now and ignores it."
+}
+```
+
+There is one entry for each criterion that is not by hand, with tests or with a question. What it says about a test is compared with the checks. The schema is [`specification.schema.json`](../packages/factory/src/factory/schemas/specification.schema.json).
 
 ## The fix file
 

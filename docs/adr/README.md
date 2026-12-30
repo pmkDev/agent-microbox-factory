@@ -10,3 +10,4 @@ One file per decision, `NNNN-short-title.md`, with status, date, context, decisi
 | [0004](0004-github-app-and-its-key.md) | A private GitHub App, its key as a mounted file; a deliberate exception to AMP's ADR-0006 |
 | [0005](0005-page-behind-the-controller.md) | The page reads only from the controller; Prometheus is read past the run interface |
 | [0006](0006-a-reviewer-only-reads.md) | Nothing that the author of a pull request wrote runs in its review |
+| [0007](0007-proof-of-a-feature.md) | A feature is proven by its acceptance criteria: tests that exist and fail before it, then a build that cannot touch them |
