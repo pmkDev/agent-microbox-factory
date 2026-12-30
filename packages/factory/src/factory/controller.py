@@ -633,8 +633,13 @@ class Controller:
                 self._without_run(item, str(error))
                 return
             # An issue's run starts from what is on the default branch: people let that in. The
-            # foreman changes nothing that a check could judge.
-            trusted = item.kind == "issue" and work.stage != FOREMAN
+            # foreman and a reviewer change nothing that a check could judge.
+            only_reads = work.stage == FOREMAN or (
+                item.assignment is not None
+                and work.stage in item.assignment.stages
+                and item.assignment.stages[work.stage].is_test_review
+            )
+            trusted = item.kind == "issue" and not only_reads
             patches = item.assignment.patches_before(work.stage) if item.assignment else []
             try:
                 bundle = bundle_commit(
@@ -814,12 +819,17 @@ class Controller:
         if outcome.criteria:
             self._records.criteria(item, outcome.criteria)
             self._records.changed_tests(item, outcome.changed_tests)
+        if outcome.must_fix is not None:
+            optional = outcome.optional or 0
+            self._records.tests_reviewed(item, run_id, outcome.must_fix, optional)
         return self._after(item, item.assignment, run_id, outcome)
 
     def _judge_stage(
         self, item: WorkItem, assignment: Assignment, run_id: str, run: Run, outputs: Outputs
     ) -> Outcome:
         """What a run at a stage of the blueprint came to."""
+        if assignment.stages[assignment.stage].is_test_review:
+            return self._judge_test_review(item, assignment, run_id, run, outputs)
         answered = self._answered(item, run, outputs)
         if isinstance(answered, Outcome):
             return answered
@@ -847,12 +857,30 @@ class Controller:
             outcome = (judge_fix if is_fix else judge_reproduction)(*ran, *paths)
         baseline = self._state.baseline(item)
         # What it builds on.
-        before = [proven.run_id for proven in assignment.proven_patches] if is_fix else []
+        builds_on = is_fix or assignment.is_correction(assignment.stage)
+        before = [proven.run_id for proven in assignment.proven_patches] if builds_on else []
         runs = _known(baseline.run_id if baseline else None, *before, run_id)
         return replace(
             outcome,
             text=f"{outcome.text}\n\n{answered}",
             proof=replace(outcome.proof, runs=runs) if outcome.proof else None,
+        )
+
+    def _judge_test_review(
+        self, item: WorkItem, assignment: Assignment, run_id: str, run: Run, outputs: Outputs
+    ) -> Outcome:
+        """What a review of the tests came to. Its findings decide, not what the reviewer thinks of
+        them. Without findings that can be read it is no review."""
+        found = self._review(item, run, outputs)
+        if found.must_fix is None:
+            return found
+        reason = f"The test review found {_count(found.must_fix)} that must be fixed."
+        runs = _known(assignment.test.run_id if assignment.test else None, run_id)
+        holds = found.must_fix == 0
+        return replace(
+            found,
+            aborted="" if holds else reason,
+            proof=Proof(holds, None if holds else reason, runs),
         )
 
     def _rewritten(self, item: WorkItem, assignment: Assignment, patch: bytes) -> bytes:
@@ -866,6 +894,7 @@ class Controller:
                 Path(scratch),
                 patch,
                 before=assignment.patches_before(assignment.stage),
+                whole=assignment.is_correction(assignment.stage),
             )
 
     # --- The way through the blueprint ----------------------------------------------------------
@@ -889,7 +918,22 @@ class Controller:
             )
         )
         if proven:
-            assignment.prove(ProvenPatch(run_id, outcome.patch, outcome.test_name))
+            assignment.prove(
+                ProvenPatch(
+                    run_id,
+                    outcome.patch,
+                    outcome.test_name,
+                    list(outcome.criteria),
+                    list(outcome.changed_tests),
+                )
+            )
+            if assignment.stages[stage].proof == "specified":
+                assignment.findings = []  # they were about the tests before these
+        if assignment.stages[stage].is_test_review and outcome.must_fix is not None:
+            findings = must_fix_in(outcome.text) or []
+            if outcome.must_fix and not findings:  # never agreed because they got lost
+                findings = [f"{_count(outcome.must_fix)}, which cannot be read from the review."]
+            return self._after_test_review(item, assignment, findings)
         ways = assignment.allowed_ways
         if proven and len(ways) == 1 and ways[0].stage != END:
             assignment.go_to(ways[0].stage)
@@ -901,6 +945,27 @@ class Controller:
         if self._runs_left(item, FOREMAN) < _RUNS_OF_A_CHOICE:
             return self._out_of_runs(item, assignment)
         assignment.is_asked = True
+        return None
+
+    def _after_test_review(
+        self, item: WorkItem, assignment: Assignment, findings: list[str]
+    ) -> Outcome | None:
+        """What must be fixed goes back to the worker who wrote the tests, as often as the factory
+        allows. Nobody is asked about that."""
+        assignment.findings = findings
+        if not findings:
+            return _ended(assignment)
+        allowed, found = self._limits_of(item).correction_rounds, _count(len(findings))
+        if assignment.correction_rounds >= allowed:
+            if allowed:
+                self._records.waits(item, "correctionRounds", allowed)
+            what = f"The test review found {found}, and the factory allows no more corrections."
+            return _instead(assignment, READY_FOR_HUMAN, what)
+        assignment.correction_rounds += 1
+        ways = assignment.stages[assignment.stage].ways
+        proof_of = {name: work.proof for name, work in assignment.stages.items()}
+        assignment.go_to(next(w.stage for w in ways if proof_of.get(w.stage) == "specified"))
+        self._say(f"{item}: {found} in the tests, correction {assignment.correction_rounds}")
         return None
 
     def _judge_proposal(
@@ -1496,20 +1561,65 @@ def _nothing(item: WorkItem, what: str, reason: str) -> Outcome:
 def _ended(assignment: Assignment, *more: str, aborted: str = "") -> Outcome:
     """The work ends with what its runs came to. `aborted` says why there."""
     last, result = assignment.results[-1], assignment.shown or assignment.results[-1]
+    if last is not result and last.label == NEEDS_INFO and assignment.is_correction(last.stage):
+        # Only a person can answer, and another correction would lack the answer as well.
+        earlier = _unless_unfit(
+            "**The tests so far, which the review found wanting**", result.text, len(last.text)
+        )
+        asked = last.text
+        if holds_credential(asked):
+            asked = (
+                "The question of the run is not shown: around it is something that looks like a "
+                "credential."
+            )
+        return Outcome(
+            "\n\n".join([asked, *more, earlier]),
+            NEEDS_INFO,
+            aborted=f"{last.aborted} {aborted}".strip(),
+        )
     parts = [result.text]
-    if result is not last:
+    if last.judged and assignment.stages[last.stage].is_test_review:
+        parts += [_test_review(assignment, last, len(result.text))]
+    elif result is not last:
         what = "That was proven at an earlier stage. The last run proved nothing more:"
         parts += [what, _quoted(f"{last.stage}: {last.aborted}")]
         is_fix = assignment.stages[last.stage].is_fix
         fits = len(result.text) + len(last.text) < _LONGEST_REVIEW // 2
         if is_fix and last.judged and fits and not holds_credential(last.text):
             parts += [last.text]
+        if assignment.findings and assignment.fix is None:
+            open_ones = "\n\n".join(map(as_text, assignment.findings))
+            parts += [_unless_unfit("**What must be fixed**", open_ones, len(result.text))]
+    elif assignment.stages[last.stage].proof == "specified" and assignment.awaits_test_review:
+        parts += ["Another worker was to compare these tests with the ticket. That did not happen."]
     return Outcome(
         "\n\n".join([*parts, *more]),
         result.label,
         aborted=f"{last.aborted} {aborted}".strip(),
         is_fixed=assignment.fix is not None,
     )
+
+
+def _test_review(assignment: Assignment, review: StageResult, taken: int) -> str:
+    """What another worker said about the tests that are shown above it."""
+    rounds = assignment.correction_rounds
+    after = f", after {rounds} correction{'s' * (rounds > 1)}," if rounds else ""
+    found = "nothing" if review.proven else "something"
+    what = (
+        f"**The review of the tests**\n\nAnother worker compared them with the ticket and{after} "
+        f"found {found} that must be fixed."
+    )
+    return _unless_unfit(what, review.text, taken)
+
+
+def _unless_unfit(what: str, text: str, taken: int) -> str:
+    """Findings, which may not keep the result next to them from being shown. That one has `taken`
+    this many characters."""
+    if holds_credential(text):
+        return f"{what}\n\nThe text holds something that looks like a credential: it is not shown."
+    if taken + len(text) > _LONGEST_REVIEW - 5000:
+        return f"{what}\n\nThe text is too long for GitHub. AMP has it as the patch of the run."
+    return f"{what}\n\n{text}"
 
 
 def _instead(assignment: Assignment, label: str, what: str, *more: str) -> Outcome:

@@ -14,12 +14,14 @@ Terms from AMP (run, run interface, run log, factory state, check, agent definit
 | **Step** | What the foreman can propose: a stage, the end, a question to a person, or giving up. The controller says which of them are allowed now ([docs/controller.md](docs/controller.md#the-foreman)). | action |
 | **Automation** | The file that says which event on GitHub starts the blueprint. | |
 | **Proof** | Facts about runs, or about the review of a draft, that the controller checks itself before a stage counts as done. | |
-| **Findings** | What a reviewer says about a pull request, each with file, line, problem, consequence and whether it must be fixed. They leave the box in one file, `.factory/findings.json` ([docs/controller.md](docs/controller.md)). | comments, issues |
+| **Findings** | What a reviewer says about a pull request or a specification, each with file, line, problem, consequence and whether it must be fixed. They leave the box in one file, `.factory/findings.json` ([docs/controller.md](docs/controller.md)). | comments, issues |
 | **Release** | The label by which a person with the right to do so allows the work, and with it its cost. | trigger |
 | **Baseline** | The checks of the target repository on the start commit, before anything is changed. They must pass, or a later failure proves nothing. | |
 | **Acceptance criterion** | One item with a checkbox under the heading "Acceptance criteria" in an issue. The release approves it ([docs/controller.md](docs/controller.md#writing-the-tests-for-a-feature)). | requirement |
 | **By hand** | The mark `(by hand)` at the end of a criterion that no test can prove in a box. A person checks it. | manual |
 | **Specification** | The patch of the run that writes the tests for a feature: tests, and shells where they are needed. | spec (the document under `docs/spec/`) |
+| **Test review** | The comparison of a specification with the acceptance criteria by another worker, before anything is built. | review (that of a pull request) |
+| **Correction** | A new specification after a test review with must-fix findings. | rework (that of a fix) |
 | **Shell** | Code outside the test paths that only makes a test run: a function, type or option without behaviour. | stub, mock |
 | **Rework** | A new fix after a review with must-fix findings. | retry (the same stage again after it failed) |
 | **Evidence record** | The file that ties together all that happened to one work item ([docs/evidence-record.md](docs/evidence-record.md)). | audit log |

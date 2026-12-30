@@ -4,10 +4,10 @@ the open. No test gets lost that way (docs/controller.md)."""
 from pathlib import Path
 
 import pytest
-from factories import SHOP, Agent, Start, in_turn
+from factories import FEATURE_FILES, SHOP, Agent, Start, in_turn, specifies
 from fake_amp import FakeAmp
 from fake_github import FakeGitHub
-from test_specification import FILES, record, refused, said_about, specifies
+from test_specification import record, refused, said_about
 
 SHOP_TESTS = SHOP["tests/test_shop.py"]
 CHANGED = SHOP_TESTS.replace("        pass\n", "        self.assertTrue(True)\n")
@@ -120,7 +120,7 @@ def shop(github: FakeGitHub) -> None:
 
 
 def changes(file: str, text: str) -> Agent:
-    return specifies({**FILES, file: text}, changed=((file, 2),))
+    return specifies({**FEATURE_FILES, file: text}, changed=((file, 2),))
 
 
 def test_a_changed_test_is_shown_with_the_criterion_that_asks_for_it(
@@ -156,7 +156,7 @@ def test_what_is_said_about_changed_tests_has_to_be_true(
     start: Start,
     state_dir: Path,
 ) -> None:
-    said = refused(github, amp, start, specifies({**FILES, **files}, changed=changed))
+    said = refused(github, amp, start, specifies({**FEATURE_FILES, **files}, changed=changed))
     assert reason in said
     assert "changedTests" not in record(state_dir)
 
