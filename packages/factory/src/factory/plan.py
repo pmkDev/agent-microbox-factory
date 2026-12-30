@@ -26,6 +26,7 @@ from factory.limits import Limits
 from factory.patch import read_patch
 from factory.problem import Problem, RefusedError
 from factory.proof import (
+    BASELINE_TASK,
     BUILD_FILE,
     FIX_FILE,
     REPRODUCTION_FILE,
@@ -81,6 +82,10 @@ class Work:
     # The one that has to answer, or None when none is asked.
     model: str | None
     task: str
+
+
+# Before anything else: what the repository's own checks say about the commit as it is.
+CHECKS = Work(BASELINE, None, SCRIPTED, None, BASELINE_TASK)
 
 
 @dataclass(frozen=True)

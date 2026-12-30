@@ -17,14 +17,16 @@ from factory.interrupt import interrupted_by_signals
 from factory.labels import create_missing_labels
 from factory.limits import Allowed, Limits
 from factory.monitoring import Links, Monitoring
-from factory.plan import load_plan
+from factory.plan import Plan, load_plan
 from factory.problem import Problem, RefusedError
 from factory.record import Records, export
 from factory.rules import FACTORY_FILE
 from factory.service import ServiceError
 from factory.state import State, StateError, StopMark
-from factory.trial import Trial, TrialError, Verdict, read_set
+from factory.trial import Case, Trial, TrialError, Verdict, read_set
+from factory.trial_bug import BugTrial
 from factory.trial_result import TrialResult, last_of_each, place_for_result
+from factory.trial_review import ReviewTrial
 from factory.version import controller_version
 
 # In the state directory.
@@ -91,10 +93,10 @@ def main(arguments: list[str] | None = None) -> int:
 
     trial = commands.add_parser(
         "trial",
-        help="have a review factory review pull requests with planted bugs, and say if it passed",
-        description="Starts one run in AMP for each case, one after the other. With a real model "
-        "each costs money. Exits with 0 when every case of the set passed, and with 1 otherwise "
-        "(trials/review/README.md).",
+        help="have a factory find or fix planted bugs, and say if it passed",
+        description="Has a review factory review pull requests, or a bugfix factory fix bugs, one "
+        "case after the other. With a real model that costs money. Exits with 0 when every case "
+        "of the set passed, and with 1 otherwise (trials/README.md).",
         formatter_class=formatter,
     )
     trial.add_argument("directory", type=Path, help="the factory directory")
@@ -108,7 +110,7 @@ def main(arguments: list[str] | None = None) -> int:
     trial.add_argument(
         "--repeat-failed",
         action="store_true",
-        help="try a failed case once more, which costs another run; the result says so",
+        help="try a failed case once more, which costs as much again; the result says so",
     )
     trial.add_argument(
         "--without-skills",
@@ -349,10 +351,18 @@ def _trial(options: argparse.Namespace) -> int:
     (plan,) = _each(
         [options.directory], lambda folder: load_plan(folder, without_skills=without_skills)
     )
-    (trial_set,) = _each([options.cases], lambda folder: read_set(folder, options.case))
-    file = place_for_result(options.result)
+    if plan.first.proof == "reproduced":
+        return _try_all(BugTrial, plan, options)
+    return _try_all(ReviewTrial, plan, options)
+
+
+def _try_all[C: Case](kind: type[Trial[C]], plan: Plan, options: argparse.Namespace) -> int:
     amp = Amp(options.amp_url)
-    trial = Trial(plan, amp, mock_model=options.allow_mock_model, poll_seconds=options.poll_seconds)
+    trial = kind(plan, amp, mock_model=options.allow_mock_model, poll_seconds=options.poll_seconds)
+    (trial_set,) = _each(
+        [options.cases], lambda folder: read_set(folder, trial.read_case, options.case)
+    )
+    file = place_for_result(options.result)
     trial.check_model()
     verdicts: list[Verdict] = []
     try:
@@ -366,7 +376,12 @@ def _trial(options: argparse.Namespace) -> int:
         _say("stopped")
     finally:  # also when nobody reads the output any more: the runs are paid for
         result = TrialResult(
-            plan, trial_set, last_of_each(verdicts), without_skills, trial.model, trial.cost
+            plan,
+            trial_set,
+            last_of_each(verdicts),
+            without_skills=options.without_skills,
+            model=trial.model,
+            cost=trial.cost,
         )
         result.write(file)
         _say(f"the result is in {file}")

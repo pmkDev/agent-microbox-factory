@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "A pull request with planted bugs, version 1",
-  "description": "The case.yaml of a trial set (trials/review/README.md).",
+  "description": "The case.yaml of a trial set for a review factory (trials/review/README.md).",
   "type": "object",
   "additionalProperties": false,
   "required": ["title", "planted"],

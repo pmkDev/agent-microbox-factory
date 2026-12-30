@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "A repository with one bug, version 1",
+  "description": "The case.yaml of a trial set for a bugfix factory (trials/bugfix/README.md).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["issue"],
+  "properties": {
+    "issue": {
+      "description": "What reports the bug. The worker gets it, and nothing else of this file.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["title", "text"],
+      "properties": {
+        "title": { "type": "string", "pattern": "\\S" },
+        "text": { "type": "string", "pattern": "\\S" }
+      }
+    }
+  }
+}

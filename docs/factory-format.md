@@ -32,7 +32,7 @@ What the factory does names it: [each result on GitHub](controller.md#which-vers
 
 ## Behaviour digest
 
-A second number stands for what the agents get. [`factory trial`](../trials/review/README.md#the-result) writes it into its result, so that a trial holds for as long as the behaviour stays the same.
+A second number stands for what the agents get. [`factory trial`](../trials/README.md#the-result) writes it into its result, so that a trial holds for as long as the behaviour stays the same.
 
 - **In it:** the prompts of workers, stages and enabled automations, each worker's model and agent definition, the stages with their proofs and the ways between them, and every skill with its further files.
 - **Not in it:** limits, paths, repositories, whom an automation listens to, and what only a person reads, such as descriptions and the `README.md`. To change those needs no new trial.

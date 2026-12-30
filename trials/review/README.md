@@ -23,30 +23,15 @@ cost: $…
 the trial passed
 ```
 
-## When it passes
+## When a case passes
 
-- **A case passes** when each of its planted bugs is found. Further findings are shown and fail nothing. In a case with nothing planted, no finding may say that it must be fixed.
-- **A trial passes** when every case of the set does. One with `--case` that leaves cases out never does.
-- **A failed case can be tried once more** with `--repeat-failed`, which costs another run. The result says so.
-- **The command ends with 0** when the trial passed, and with 1 otherwise.
-
-## What to know
+A case passes when each of its planted bugs is found. Further findings are shown and fail nothing. In a case with nothing planted, no finding may say that it must be fixed.
 
 - **Found** means that a finding names a line of the place where the bug is. The command cannot tell whether the finding says the right thing, so it shows the text: read it.
 - **Other** findings are not wrong by themselves. Many of them mean false alarms.
-- A model answers differently each time. One trial is a sample, not a rate.
-- It knows no limits but its own order: neither the limits of the factory and the operator nor `factory stop` hold for it. Ctrl-C stops the run that is going on, also one that is just being started, and so does closing the terminal, unless it was started with `nohup`. When that fails, the command says that a run may go on: look for it with `amp runs`.
 - The reviewer gets the prompt of an automation with a label, as for a pull request of a person.
 
-## The result
-
-The file is `trial-<time>.json` where the command was called, or the one that `--result` names. The command refuses to start when that file is there already. A trial that was interrupted writes one too, with the cases that it did not try. Its format is [`trial-result.schema.json`](../../packages/factory/src/factory/schemas/trial-result.schema.json).
-
-It names what was tried: the factory's [behaviour digest](../../docs/factory-format.md#behaviour-digest), the set with a digest over all files of its cases, the controller's version, each case with its outcome in its last try and whether it was repeated, the cost of all runs, and the date.
-
-`countsForVersion` says whether a version of the factory can rest on it. It cannot when the trial did not pass, when the mock model answered or AMP does not say what did, or when `--without-skills` left the skills out. That option is for a comparison: does the reviewer find more with them?
-
-The file is not signed. Whoever takes it over trusts who made it.
+When the trial passes, how a case is repeated and what the result file says is the same for [every trial](../README.md).
 
 ## The cases
 

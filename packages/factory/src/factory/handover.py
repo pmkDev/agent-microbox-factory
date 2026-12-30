@@ -96,7 +96,7 @@ def fetched(url: str, token: str | None, commit: str, folder: Path) -> Path:
 
 def rewritten(
     url: str,
-    token: str,
+    token: str | None,
     commit: str,
     folder: Path,
     patch: bytes,

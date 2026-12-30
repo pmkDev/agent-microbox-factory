@@ -1,5 +1,5 @@
 """What came of a trial, for a person and as a file for whoever approves a version of the factory
-(trials/review/README.md)."""
+(trials/README.md)."""
 
 import os
 from collections.abc import Sequence
@@ -10,14 +10,14 @@ from typing import Any
 from factory.cost import Cost
 from factory.plan import Plan
 from factory.state import is_there, now, write_json
-from factory.trial import Model, TrialError, TrialSet, Verdict, summary
+from factory.trial import Case, Model, TrialError, TrialSet, Verdict, summary
 from factory.version import controller_version
 
 
 @dataclass(frozen=True)
-class TrialResult:
+class TrialResult[C: Case]:
     plan: Plan
-    trial_set: TrialSet
+    trial_set: TrialSet[C]
     # The last one of each case that was tried, in the order of the set.
     verdicts: tuple[Verdict, ...]
     without_skills: bool

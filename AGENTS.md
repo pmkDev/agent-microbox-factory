@@ -48,7 +48,7 @@ uv run --locked pyright                       # types (strict)
 uv run --locked pytest                        # tests, the files side by side (-n 0: one after the other)
 uv run --locked python scripts/ofs_schemas.py check   # the copied schemas are the pinned commit's (needs github.com)
 uv run --locked factory check <directory>     # is this a factory that can be used? Prints its fingerprint
-uv run --locked factory trial factories/review trials/review   # does it find the planted bugs? Writes trial-<time>.json. Needs AMP; costs money with a real model
+uv run --locked factory trial factories/review trials/review   # does it find the planted bugs? Also factories/bugfix trials/bugfix (trials/README.md). Needs AMP; costs money with a real model
 uv run --locked zizmor .                      # security holes in the workflows (with GH_TOKEN also advisories)
 
 # T2: files named t2_*.py, which pytest runs only when they are named.

@@ -1,0 +1,8 @@
+issue:
+  title: A customer with a comma in the name shifts the columns
+  text: |
+    The customer "Miller, Sons and Co" from Bonn stands in the exported list of customers with the
+    city "Sons and Co". A spreadsheet that opens the file shows Bonn one column too far to the right.
+
+    Whoever reads one of our exports with an ordinary CSV reader has to get back exactly the texts
+    that we have, whatever characters they hold.

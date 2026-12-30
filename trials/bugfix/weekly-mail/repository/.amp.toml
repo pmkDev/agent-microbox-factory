@@ -1,0 +1,5 @@
+[toolchains]
+node = "22.24.0"
+
+[checks]
+tests = "node --test workers/sandbox/test/*.test.mjs"

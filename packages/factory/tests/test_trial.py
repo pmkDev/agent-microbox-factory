@@ -17,8 +17,8 @@ from factory.amp import Amp
 from factory.cli import main
 from factory.plan import load_plan
 from factory.service import Service, ServiceError
-from factory.trial import Trial as ReviewTrial
 from factory.trial import read_cases
+from factory.trial_review import ReviewTrial
 from fake_amp import FakeAmp
 from program import SIGNAL_IN_A_DESTRUCTOR
 
@@ -343,7 +343,7 @@ def test_a_trial_that_is_interrupted_right_after_the_start_stops_its_run(
             raise KeyboardInterrupt
 
     with pytest.raises(KeyboardInterrupt):
-        trial.review(read_cases(cases)[0], say)
+        trial.attempt(read_cases(cases, trial.read_case)[0], say)
     assert len(amp.runs) == 1
     assert amp.stopped == list(amp.runs)
 
@@ -358,7 +358,7 @@ def test_a_trial_that_is_interrupted_before_amp_lists_the_run_says_that_one_may_
     trial = ReviewTrial(load_plan(FACTORY), Amp(amp.url), mock_model=False, poll_seconds=0.01)
     said: list[str] = []
     with pytest.raises(KeyboardInterrupt):
-        trial.review(read_cases(cases)[0], said.append)
+        trial.attempt(read_cases(cases, trial.read_case)[0], said.append)
     assert len(said) == 1
     assert said[0].startswith("raise-price: a run may go on: ")
 
@@ -471,6 +471,6 @@ def test_one_case_can_be_chosen(cases: Path, amp: FakeAmp, trial: Trial) -> None
 
 
 def test_the_trial_set_of_the_review_factory_can_be_read() -> None:
-    cases = read_cases(CASES)
+    cases = read_cases(CASES, ReviewTrial.read_case)
     assert sum(len(case.planted) for case in cases) >= 8
     assert any(not case.planted for case in cases), "one without a bug shows false alarms"

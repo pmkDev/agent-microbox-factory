@@ -16,7 +16,7 @@ dev = [
 
 [tool.ruff]
 line-length = 100
-# Pull requests with planted bugs.
+# Code with planted bugs.
 extend-exclude = ["trials"]
 target-version = "py313"
 

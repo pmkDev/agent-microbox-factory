@@ -1,0 +1,8 @@
+issue:
+  title: Customers get no weekly mail although they never switched it off
+  text: |
+    1. Customer A switches the weekly mail off.
+    2. Customer B, who has never changed a setting, gets no weekly mail from then on either. After a
+       restart it works again, until the next customer switches it off.
+
+    What one customer has set or follows must never show up for another one.

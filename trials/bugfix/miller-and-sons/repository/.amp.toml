@@ -1,0 +1,5 @@
+[toolchains]
+python = "3.13.18"
+
+[checks]
+tests = "PYTHONPATH=packages/exports/src python3 -m unittest discover -s packages/exports/tests"
