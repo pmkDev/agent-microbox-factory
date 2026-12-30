@@ -4,7 +4,7 @@ The controller is the program that carries out a factory: it finds work on GitHu
 
 **A review is a text by an agent, not a check.** Nothing that the author of the pull request wrote runs while it is made ([below](#what-an-author-can-do)), but what the author wrote is what the agent reads, and it can be talked into missing something.
 
-**So far it can carry out three kinds of factories, for trying them out:** one that reviews pull requests, and one that [reproduces a bug](#reproducing-a-bug) with a test and, if its blueprint says so, [fixes it](#fixing-a-bug) and [reworks the fix after its review](#rework-after-a-review). These two are in [`factories/`](../factories). The third [writes the tests for a feature](#writing-the-tests-for-a-feature) before there is one, has them [reviewed](#reviewing-the-tests-of-a-feature), and is not shipped yet.
+**So far it can carry out three kinds of factories, for trying them out:** one that reviews pull requests, and one that [reproduces a bug](#reproducing-a-bug) with a test and, if its blueprint says so, [fixes it](#fixing-a-bug) and [reworks the fix after its review](#rework-after-a-review). These two are in [`factories/`](../factories). The third [writes the tests for a feature](#writing-the-tests-for-a-feature) before there is one, has them [reviewed](#reviewing-the-tests-of-a-feature), [builds it](#building-a-feature), and is not shipped yet.
 
 ## What it does
 
@@ -78,7 +78,7 @@ That a test fails for the reported reason stays a judgement: read it. The contro
 
 ## Writing the tests for a feature
 
-A ticket with `enhancement` and `ready-for-factory` gets tests that provably fail before the feature exists, or a question ([ADR-0007](adr/0007-proof-of-a-feature.md)). Nothing builds the feature yet: the work ends with a report for a person.
+A ticket with `enhancement` and `ready-for-factory` gets tests that provably fail before the feature exists, or a question ([ADR-0007](adr/0007-proof-of-a-feature.md)). Then the tests are [reviewed](#reviewing-the-tests-of-a-feature) and the feature is [built](#building-a-feature), if the blueprint has stages for that. Otherwise the work ends with a report for a person.
 
 **The controller reads the acceptance criteria itself,** from the text that was released:
 
@@ -130,11 +130,31 @@ A stage with the proof `agreed` comes after one with `specified`. Another worker
 
 1. **The reviewer only reads** ([ADR-0006](adr/0006-a-reviewer-only-reads.md)). It gets the files with the tests on top, without what configures a run in AMP, and can start no program. Its task has the issue, the criteria with their states and tests, the changed tests with their criterion, and the patch.
 2. **It is asked** whether each test shows its criterion, whether a wrong feature would pass it, whether a shell is more than a shell, and whether a change to a test that was there follows from a criterion and leaves it its force.
-3. **Its findings decide,** in the [same file](#the-findings-file) as those of a pull request. Without any that must be fixed, the tests are agreed. The foreman is not asked, and nothing that an issue says leaves the review out.
+3. **Its findings decide,** in the [same file](#the-findings-file) as those of a pull request. Without any that must be fixed, the tests are agreed, and [the feature is built](#building-a-feature) if the blueprint has a stage for that. The foreman is not asked, and nothing that an issue says leaves the review out.
 4. **A finding that must be fixed starts a correction:** a new run at the stage with the proof `specified` that the review leads to. It starts from the tests that were reviewed, with the findings in its task, and may change what the earlier run added. Both together are judged by [all the rules](#writing-the-tests-for-a-feature) as one patch for the start commit. Then comes the next review. When the worker finds only now that a criterion cannot be tested, the ticket gets `needs-info` with its question.
 5. **After two corrections** with something still to be fixed the ticket gets `ready-for-human` with the open findings. A factory can set another number (`correctionRounds`); 0 hands the first findings to a person.
 
 A review without a findings file that can be read is none, and a correction that proves nothing changes nothing about the tests before it. Except for a question, the [foreman](#the-foreman) can then ask for another attempt.
+
+## Building a feature
+
+A stage with the proof `built` comes after one with `agreed`. Its worker starts from the start commit plus the tests and shells that were agreed, and builds the feature. The rules are those of a [fix](#fixing-a-bug): no test path and no protected file is touched, no dependency is added, and every check has `passed`. So what failed before now passes. A failed attempt goes on as after a failed fix, from the same tests.
+
+**The state of each criterion** follows from that, and not from what an agent says:
+
+| In the draft | When |
+|---|---|
+| proven | At least one of its tests failed before the feature, and every check passes with it |
+| held before | None of its tests failed before, and every check passes with the feature |
+| by hand | It ends with `(by hand)` in the ticket. Nothing shows it, and nobody claims it |
+
+**The draft** is like [that of a fix](#fixing-a-bug), with these differences:
+
+- Its first commit is the specification, its second the feature.
+- Its text begins with `Closes #<number>` and has a table of the criteria with state and tests, the criteria by hand as an open list, the changed tests with the criterion that asks for them, and the files with shells.
+- A long text is cut in the table. The ticket has the whole one. When the draft would be too long for GitHub, it leaves out what the agents say, then cuts the criteria further and gives only the number of their tests.
+
+**What the proof does not show** is what no test looks at: a feature can pass every test and do something else besides. It is also not shown that a test which the specification names was run again. As with a fix, a change to how the tests are run can leave it out, so name such files in `protectedPaths`.
 
 ## Fixing a bug
 
@@ -422,6 +442,10 @@ A worker that is to fix a bug writes `.factory/fix.json`, also when it could not
 ```
 
 It is for the people who read the draft, and no part of the proof: without it a fix counts all the same. The schema is [`fix.schema.json`](../packages/factory/src/factory/schemas/fix.schema.json).
+
+## The build file
+
+A worker that is to build a feature writes `.factory/build.json`, also when it could not. It has the same form and the same weight as the [fix file](#the-fix-file). The schema is [`build.schema.json`](../packages/factory/src/factory/schemas/build.schema.json).
 
 ## Running it
 

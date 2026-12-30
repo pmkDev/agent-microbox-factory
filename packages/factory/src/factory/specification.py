@@ -8,7 +8,7 @@ from typing import Any
 
 from factory.amp import Check
 from factory.answer import NoAnswerError, read_answer, schema_text
-from factory.criteria import Criterion, CriterionState
+from factory.criteria import Criterion, CriterionState, changes_in_words
 from factory.definitions import lost_tests
 from factory.findings import as_text
 from factory.labels import NEEDS_INFO
@@ -298,12 +298,6 @@ def in_words(states: Sequence[CriterionState]) -> str:
             for name, fails in one.tests
         ]
     return "\n".join(lines)
-
-
-def changes_in_words(changed: Sequence[tuple[str, int]], criteria: Sequence[Criterion]) -> str:
-    """Each file with tests that were there and are changed, with its criterion."""
-    texts = {one.number: one.text for one in criteria}
-    return "\n".join(f"{file}\n   for {number}. {texts[number]}" for file, number in changed)
 
 
 def _shown_changes(changed: Sequence[tuple[str, int]], criteria: Sequence[Criterion]) -> str:

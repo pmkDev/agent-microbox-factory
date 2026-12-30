@@ -145,8 +145,8 @@
           "number": { "type": "integer", "minimum": 1 },
           "text": { "type": "string" },
           "state": {
-            "enum": ["open", "failing", "holding", "byHand"],
-            "description": "open: nothing is proven. failing: at least one of its tests fails without the feature. holding: its tests do not fail without it. byHand: a person checks it."
+            "enum": ["open", "failing", "holding", "proven", "heldBefore", "byHand"],
+            "description": "open: nothing is proven. failing: at least one of its tests fails without the feature. holding: its tests do not fail without it. byHand: a person checks it. Once the feature is built and every check passes, failing becomes proven, and holding becomes heldBefore."
           },
           "tests": {
             "type": "array",

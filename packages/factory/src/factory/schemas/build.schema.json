@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "What a worker says about the feature that it built, version 1",
+  "description": "What a worker leaves in .factory/build.json (docs/controller.md).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "explanation"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "explanation": {
+      "description": "How the feature works and what your change does for it, for whoever reads the pull request. Without the feature: what keeps you from it.",
+      "type": "string",
+      "pattern": "\\S",
+      "maxLength": 3000
+    }
+  }
+}
