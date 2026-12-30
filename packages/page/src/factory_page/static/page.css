@@ -27,6 +27,7 @@ a:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px solid
 /* Text of strangers keeps its direction to itself. */
 .foreign { unicode-bidi: isolate; white-space: pre-wrap; overflow-wrap: anywhere; }
 
+#mode { color: var(--bad); font-weight: 600; }
 #health.trouble { color: var(--bad); font-weight: 600; }
 #factories { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 12px; }
 #factories > div { background: var(--field); padding: 14px 16px; border-radius: 6px; }

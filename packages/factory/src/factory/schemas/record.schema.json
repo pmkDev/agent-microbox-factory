@@ -30,6 +30,10 @@
       "pattern": "^[0-9a-f]{64}$",
       "description": "Of the factory's files whose instructions the work got (docs/factory-format.md). Missing until the work begins, and in older records."
     },
+    "mode": {
+      "enum": ["safe", "free"],
+      "description": "Of the controller (docs/versions.md): in safe mode the factory matched its version file. `free` when free mode had a part in the work at any time. Missing until the work begins, when the controller was started without a mode, and in older records."
+    },
     "foreignSkills": {
       "type": "array",
       "description": "The skills from elsewhere that a worker of the factory got (docs/skills.md). Empty when there were none. Missing until the work begins, and in older records.",

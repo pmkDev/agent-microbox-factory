@@ -1,7 +1,7 @@
 """How much work may be done at once, on one day and for one work item."""
 
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
 
 from factory.cost import Cost, dollars
 
@@ -57,6 +57,10 @@ class Limits:
         return None
 
 
+# Whether each factory had to match its version file (docs/versions.md). None: nobody said.
+type Mode = Literal["safe", "free"] | None
+
+
 @dataclass(frozen=True)
 class Allowed:
     """What the operator allows, whatever a factory's files say."""
@@ -67,3 +71,4 @@ class Allowed:
     mock_model: bool = False
     # How long a draft may wait for its review.
     review_hours: float = 24
+    mode: Mode = None

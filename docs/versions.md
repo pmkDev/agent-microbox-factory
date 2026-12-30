@@ -2,7 +2,7 @@
 
 A **version** is a state of a factory that somebody approved. A **version file** says what it consists of: the fingerprint, the foreign skills with their sources, and the trials that it passed. `factory version` writes the file, a person commits it, and **merging it is the approval.** So your rules on GitHub decide who may approve and how many people it takes.
 
-The controller does not read the file yet. Until [#99](https://github.com/pmkDev/agent-microbox-factory/issues/99) it only documents what was approved.
+In [safe mode](#safe-mode-and-free-mode) the controller starts only what such a file approves.
 
 ## Making a version
 
@@ -37,6 +37,41 @@ It leaves the old file as it is. A factory that `factory check` refuses, or that
 - **A foreign skill that a reviewer shares with a worker whose work it reads.** One bad text could mislead both. The command looks for the same source and path, at any commit, and for the same files from another source. It cannot see that a skill was renamed, or changed in a copy of its repository.
 
 **Between two factories the last rule is yours to keep:** the command sees one factory at a time. The review factory reads the drafts of the bugfix and the feature factory, so give its reviewer no foreign skill that the workers there have.
+
+## Safe mode and free mode
+
+The operator chooses at each start of the controller, with an option of [`factory run`](controller.md#running-it). It holds for all factories of that start.
+
+| | `--safe-mode` | `--free-mode` |
+|---|---|---|
+| Version file | has to be there and to match | not looked at |
+| Trial | passed, with this behaviour | not needed |
+| Something differs | no factory starts | everything starts |
+| Warning | none | at the start, on the page, and in each pull request, each review, each comment for a rework and each result on an issue |
+
+- **Without either option nothing is checked,** and the start says so. Safe mode becomes the default when the shipped factories have version files ([#101](https://github.com/pmkDev/agent-microbox-factory/issues/101)).
+- **Free mode is for trying things out:** any skill, from any source, at any state. Nothing in a factory or a version file can switch it on, so no pull request can take the protection away.
+- **Safe mode names every factory that does not match,** what differs and what to do. After a change of a limit or a path it asks for a new version file and says that no new trial is needed.
+- **What no trial covers,** such as the stages of the feature factory, is named at the start and keeps nothing from starting.
+- **It trusts the version file,** because whoever merged it approved it. It does not look at the list of allowed sources again.
+- **The fingerprint is recorded in each mode.** The [evidence record](evidence-record.md) names the mode too, and [the page](page.md) shows free mode.
+- **Work that free mode had a part in keeps the warning,** also when a controller in safe mode ends it. Safe mode names at its start the work that began without it; that ends with the instructions it began with.
+
+In the container, mount the folder with the factory and its version file, not only the factory's directory:
+
+```sh
+  --volume "$PWD/factories:/run/factory/factories:ro" \
+  factory run /run/factory/factories/review --safe-mode …
+```
+
+## Going back
+
+1. **Check out the version before,** the factory's directory and its version file from the same commit: `git checkout <commit> -- factories/bugfix factories/bugfix.version.json`. Or keep a second checkout.
+2. **Start the controller with it.** It needs no new trial, because the file has the old one.
+
+**Issues that are in work end with the instructions they began with,** and their record keeps that fingerprint. New work gets the old version. To stop the bad version at once, use [`factory stop`](controller.md#restart-and-stop) and take the issues out of the factory's hands yourself.
+
+**An older controller is something else.** It may refuse to start with the state directory of a newer one (`is not a state of the factory`), because it does not know a field in it, and it may refuse a factory or a record with something newer. So go back with the factory and keep the controller. If the controller itself is the problem, let the work end first, then give the older one an empty state directory and keep the other one, which has the evidence records.
 
 ## Allowed sources
 

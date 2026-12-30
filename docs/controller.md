@@ -358,6 +358,8 @@ The draft of a pull request, the comment for each rework, each review and each r
 
 > _Factory `<fingerprint>`, controller 0.1.0 (commit `<commit>`)._
 
+In [free mode](versions.md#safe-mode-and-free-mode) a warning stands above it.
+
 - **The [fingerprint](factory-format.md#fingerprint)** is that of the factory's files when the work item began. An issue in work keeps the instructions that it began with, so it also keeps the fingerprint when the files change meanwhile. Work that began with a controller from before this line says "with an unknown fingerprint".
 - **The controller's version** is that of its package and the commit that its image was built from ([Running it](#running-it)). It is the controller that wrote the text. The [evidence record](evidence-record.md) names the one that started each run, because a controller can be replaced while the work goes on.
 - **Without the commit it says "commit unknown"** and guesses nothing. `-dirty` behind the commit says that the checkout had changes or new files that were not committed. The controller cannot check what was given at the build.
@@ -487,6 +489,7 @@ docker run --rm --name factory --network host \
 - `--network host`: AMP listens on the loopback address of the machine.
 - `--user`: your own user, who can read the key file and write the state.
 - Several factories: mount each directory and name them one after the other.
+- For safe mode: mount the folder that also holds the version file ([versions.md](versions.md#safe-mode-and-free-mode)).
 - For the page: one more folder and one more option ([page.md](page.md)).
 - `docker stop factory` ends it. A run that is going on goes on in AMP, and the next start picks it up.
 
@@ -496,6 +499,7 @@ docker run --rm --name factory --network host \
 | `--key-file` | required | The App's private key. It is read once, at the start. |
 | `--amp-url` | `http://127.0.0.1:8080` | |
 | `--github-api-url`, `--github-url` | GitHub's | For the tests, and for a GitHub of your own. |
+| `--safe-mode`, `--free-mode` | neither | Whether each factory has to match its [version file](versions.md#safe-mode-and-free-mode). Without either nothing is checked, and the start says so. |
 | `--interface` | none | The socket to make for [the page](page.md). Without it there is no page. |
 | `--prometheus-url` | none | AMP's Prometheus, for [the state of AMP](page.md#the-state-of-amp) on the page. |
 | `--grafana-url`, `--langfuse-url` | with `--prometheus-url`: `http://localhost:3001`, `http://localhost:3000`; else none | Where the page's links to them lead. The controller asks neither. |
@@ -517,7 +521,7 @@ docker run --rm --user "$(id -u):$(id -g)" \
 
 ### When it does not start
 
-An address that is not on this machine must begin with `https://`. The controller logs what it does to standard error. A directory that `factory check` accepts can still be refused, with the part that the controller [cannot carry out yet](factory-format.md#what-the-controller-carries-out-so-far).
+An address that is not on this machine must begin with `https://`. The controller logs what it does to standard error. A directory that `factory check` accepts can still be refused, with the part that the controller [cannot carry out yet](factory-format.md#what-the-controller-carries-out-so-far). In safe mode a factory without a matching version file is refused, and with it all others of that start.
 
 ## The key and the tokens
 

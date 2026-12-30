@@ -157,6 +157,7 @@ function draw() {
   if (news === drawn) return;
   drawn = news;
   const items = overview.workItems;
+  at("mode").hidden = overview.mode !== "free";
   at("factories").replaceChildren(...overview.factories.map((factory) => drawFactory(factory, items)));
   at("items").replaceChildren(...items.map(drawItem));
   const notes = [];
@@ -197,7 +198,7 @@ function drawItem(item) {
   const [state, look] = STATES[item.state] ?? [item.state, ""];
   return make(
     "tr", "",
-    make("td", "", link(item.url, nameOf(item)), make("div", "foreign", item.title ?? ""), make("div", "note foreign", `${item.factory}, released by ${item.releasedBy}, ${time(item.releasedAt)}`), item.fingerprint ? make("div", "note foreign", `Fingerprint: ${item.fingerprint.slice(0, SHORT_FINGERPRINT)}…`) : null),
+    make("td", "", link(item.url, nameOf(item)), make("div", "foreign", item.title ?? ""), make("div", "note foreign", `${item.factory}, released by ${item.releasedBy}, ${time(item.releasedAt)}`), item.fingerprint ? make("div", "note foreign", `Fingerprint: ${item.fingerprint.slice(0, SHORT_FINGERPRINT)}…`) : null, item.mode === "free" ? make("div", "bad", "Free mode") : null),
     make("td", `state ${look}`, state),
     make("td", "short foreign", item.stage ?? ""),
     make("td", "short", item.attempts),

@@ -11,3 +11,4 @@ One file per decision, `NNNN-short-title.md`, with status, date, context, decisi
 | [0005](0005-page-behind-the-controller.md) | The page reads only from the controller; Prometheus is read past the run interface |
 | [0006](0006-a-reviewer-only-reads.md) | Nothing that the author of a pull request wrote runs in its review |
 | [0007](0007-proof-of-a-feature.md) | A feature is proven by its acceptance criteria: tests that exist and fail before it, then a build that cannot touch them |
+| [0008](0008-versions-and-two-modes.md) | A version is approved by merging its version file; safe mode starts nothing else, free mode says so with each result |

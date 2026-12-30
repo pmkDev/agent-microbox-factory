@@ -84,6 +84,11 @@ _LONGEST_REVIEW = 60_000
 _LONGEST_REASON = 1000
 # The heading of a review. The bugfix factory finds the findings below it.
 _REVIEW = "Review by the factory"
+_FREE_MODE = (
+    "> [!WARNING]\n"
+    "> **Free mode:** nobody checked whether this version of the factory was approved or tried. "
+    "Its skills can hold hidden instructions, so read the result with more care."
+)
 _NO_RUNS_LEFT = "The factory allows no more runs for this issue."
 # The foreman's own, and the one that it chooses.
 _RUNS_OF_A_CHOICE = 2
@@ -169,6 +174,15 @@ class Controller:
         self._since: dict[tuple[str, str], float] = {}
 
     def work(self, poll_seconds: float) -> NoReturn:
+        if self._allowed.mode == "free":
+            for item in self._state.items.values():
+                if item.in_work:
+                    item.mode = "free"
+            self._state.save()
+        if self._allowed.mode == "safe":
+            for item in self._state.items.values():
+                if item.in_work and item.mode != "safe":
+                    self._say(f"{item}: began without safe mode, and ends as it began")
         for item in self._state.items.values():
             if item.in_work and item.last is not None:  # the record may have missed its last step
                 self._records.run(item, item.last)
@@ -388,7 +402,7 @@ class Controller:
             self._wait(item, wait)
             return
         self._waiting.pop(item.key, None)
-        item.fingerprint = plan.fingerprint
+        self._takes_up(item, plan)
         self._records.begins(item, plan.foreign_skills)
         if item.kind == "issue":
             self._assign(candidate)
@@ -409,6 +423,12 @@ class Controller:
             return
         self._start(item, work)
 
+    def _takes_up(self, item: WorkItem, plan: Plan) -> None:
+        """From now on this factory's instructions hold for it, whatever is started later."""
+        item.fingerprint = plan.fingerprint
+        if item.mode != "free":
+            item.mode = self._allowed.mode or ""
+
     def _lacks_criteria(self, candidate: _Candidate) -> bool:
         """Whether no test could prove anything about this ticket. Then it gets a question at once:
         that needs no run, and so no limit and no AMP."""
@@ -417,7 +437,7 @@ class Controller:
         if outcome is None:
             return False
         item.commit = item.commit or self._github.newest_commit(item.repository)
-        item.fingerprint = candidate.plan.fingerprint
+        self._takes_up(item, candidate.plan)
         self._records.criteria(item, before_any_run(criteria))
         self._say(f"{item}: no run: {outcome.aborted}")
         self._finish(item, outcome)
@@ -767,6 +787,8 @@ class Controller:
     def _close(self, item: WorkItem, outcome: Outcome) -> None:
         """As `_finish`, for an outcome that says itself what is with the draft."""
         fitting = _fit_to_post(item, outcome)
+        if self._allowed.mode == "free":  # also when it had to begin again, and could not
+            item.mode = "free"
         self._records.result(item, fitting)
         item.result = fitting.text
         if item.kind == "issue":
@@ -1524,7 +1546,8 @@ def _mark(key: str) -> str:
 def _made_by(item: WorkItem) -> str:
     """Which state of the factory did it, and which controller says so."""
     known = f"`{item.fingerprint}`" if item.fingerprint else "with an unknown fingerprint"
-    return f"_Factory {known}, controller {controller_version()}._"
+    line = f"_Factory {known}, controller {controller_version()}._"
+    return f"{_FREE_MODE}\n\n{line}" if item.mode == "free" else line
 
 
 def _hash(key: str) -> str:

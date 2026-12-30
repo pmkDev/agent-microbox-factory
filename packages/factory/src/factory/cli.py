@@ -29,10 +29,18 @@ from factory.trial_bug import BugTrial
 from factory.trial_result import TrialResult, last_of_each, place_for_result
 from factory.trial_review import ReviewTrial
 from factory.version import controller_version
-from factory.version_file import ALLOWED_FILE, write_version_file
+from factory.version_file import ALLOWED_FILE, approved_plan, write_version_file
 
 # In the state directory.
 _RECORDS = "records"
+_FREE_MODE = (
+    "WARNING: free mode. Nobody checked whether the version of a factory was approved or tried. "
+    "Its skills can hold hidden instructions, so read the results with more care (docs/versions.md)"
+)
+_NO_MODE = (
+    "no version was checked, because neither --safe-mode nor --free-mode was given "
+    "(docs/versions.md)"
+)
 # Where docs/page.md makes them reachable.
 _DETAILS = {"grafana": "http://localhost:3001", "langfuse": "http://localhost:3000"}
 
@@ -173,9 +181,10 @@ def main(arguments: list[str] | None = None) -> int:
     try:
         return options.do(options)
     except _RefusedDirectoryError as refused:
-        print(_one_line(f"{refused.directory}: refused"), file=sys.stderr)
-        for problem in refused.problems:
-            print(f"  {_one_line(str(problem))}", file=sys.stderr)
+        _print_refused(refused)
+    except _RefusedDirectoriesError as error:
+        for refused in error.refused:
+            _print_refused(refused)
     except (StateError, KeyFileError, ServiceError, TakeError, TrialError) as error:
         _say(str(error))
     return 1
@@ -252,6 +261,21 @@ def _describe_run(run: argparse.ArgumentParser) -> None:
     _with_github(run)
     _with_amp(run)
     _with_state(run)
+    modes = run.add_mutually_exclusive_group()
+    modes.add_argument(
+        "--safe-mode",
+        dest="mode",
+        action="store_const",
+        const="safe",
+        help="start only factories that match their version files (docs/versions.md)",
+    )
+    modes.add_argument(
+        "--free-mode",
+        dest="mode",
+        action="store_const",
+        const="free",
+        help="check no version, and say so in every pull request, every review and on the page",
+    )
     run.add_argument("--github-url", type=_url, default="https://github.com", help="git on GitHub")
     run.add_argument(
         "--interface",
@@ -344,8 +368,29 @@ class _RefusedDirectoryError(Exception):
         self.problems = problems
 
 
+class _RefusedDirectoriesError(Exception):
+    def __init__(self, refused: list[_RefusedDirectoryError]) -> None:
+        super().__init__(", ".join(map(str, refused)))
+        self.refused = refused
+
+
+def _print_refused(refused: _RefusedDirectoryError) -> None:
+    print(_one_line(f"{refused.directory}: refused"), file=sys.stderr)
+    for problem in refused.problems:
+        print(f"  {_one_line(str(problem))}", file=sys.stderr)
+
+
 def _run(options: argparse.Namespace) -> int:
-    plans = _each(options.directory, load_plan)
+    if options.mode == "safe":
+        approved = _all(options.directory, approved_plan)
+        plans = [one.plan for one in approved]
+        checked = [
+            f"{one.plan.name}: safe mode, approved by {one.file}; {one.not_tried}"
+            for one in approved
+        ]
+    else:
+        plans = _each(options.directory, load_plan)
+        checked = [_FREE_MODE if options.mode == "free" else _NO_MODE]
     names = [plan.name for plan in plans]
     for directory, name in zip(options.directory, names, strict=True):
         if names.count(name) > 1:
@@ -363,7 +408,10 @@ def _run(options: argparse.Namespace) -> int:
         amp_runs=options.max_amp_runs,
         mock_model=options.allow_mock_model,
         review_hours=options.max_review_hours,
+        mode=options.mode,
     )
+    for line in checked:
+        _say(line)
     for plan in plans:
         where = ", ".join(plan.repositories)
         _say(f"{plan.name}: looking for work in {where} every {options.poll_seconds:g} s")
@@ -460,6 +508,20 @@ def _try_all[C: Case](kind: type[Trial[C]], plan: Plan, options: argparse.Namesp
     for line in ("", *result.lines()):
         _print(line)
     return 0 if result.has_passed else 1
+
+
+def _all[T](directories: list[Path], use: Callable[[Path], T]) -> list[T]:
+    """As `_each`, but looks at every directory before it refuses."""
+    done: list[T] = []
+    refused: list[_RefusedDirectoryError] = []
+    for directory in directories:
+        try:
+            done += _each([directory], use)
+        except _RefusedDirectoryError as error:
+            refused.append(error)
+    if refused:
+        raise _RefusedDirectoriesError(refused)
+    return done
 
 
 def _each[T](directories: list[Path], use: Callable[[Path], T]) -> list[T]:

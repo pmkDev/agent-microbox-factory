@@ -58,6 +58,7 @@ class Interface:
         monitoring: Monitoring,
         say: Callable[[str], None],
     ) -> None:
+        self._mode = allowed.mode
         self._factories = [_factory(plan, allowed) for plan in plans]
         self._state_dir = state_dir
         self._stop = StopMark(state_dir)
@@ -103,6 +104,8 @@ class Interface:
             "interfaceVersion": INTERFACE_VERSION,
             "now": now(),
             "stopped": self._stop.is_set,
+            # `safe`, `free`, or None when the controller was started without a mode.
+            "mode": self._mode,
             "factories": self._factories,
             "workItems": sorted(shown, key=_age, reverse=True),
             "workItemsTotal": len(items),
@@ -195,6 +198,7 @@ def _in_short(name: str, record: Json, github_url: str) -> Json:
         "factory": record["factory"],
         # Older records have none, nor a version for each run.
         "fingerprint": record.get("fingerprint"),
+        "mode": record.get("mode"),
         "kind": what["kind"],
         "repository": what["repository"],
         "number": what["number"],

@@ -311,6 +311,9 @@ class WorkItem:
     assignment: Assignment | None = None
     # Of the factory whose instructions it gets, from the same moment. An older state has none.
     fingerprint: str = ""
+    # Of the controller, from the same moment: `safe`, `free`, or empty when nobody said. Once free
+    # mode had a part in it, it stays `free`.
+    mode: str = ""
     # The label that says how it stands with an issue, and the last one that GitHub got.
     label: str | None = None
     labelled: str | None = None
