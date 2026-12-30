@@ -193,7 +193,9 @@ The foreman writes one file, `.factory/step.json`, and the controller discards t
 
 ## Release
 
-The label is the release: it says that the work may cost money. For an issue that is `ready-for-factory`, next to the label that says which factory. `ready-for-agent` starts none: it stands for work that a person gives to a Claude session. The controller asks GitHub who set each label that a trigger needs, and what right that account has now.
+The label is the release: it says that the work may cost money. An issue is released by `ready-for-factory`, together with the label that says which factory, such as `bug`. `ready-for-agent` starts no work on an issue: it hands the issue to a Claude session. The factory leaves that label alone, so do not set both.
+
+The controller asks GitHub who set each label that a trigger needs, and what right that account has now.
 
 | | Starts | Otherwise |
 |---|---|---|
