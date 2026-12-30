@@ -29,7 +29,14 @@ class Shelf:
         self._capsys = capsys
 
     def factory(self, kind: Path) -> Path:
-        return shutil.copytree(kind, self.folder / kind.name)
+        """A copy, without the foreign skills that a shipped factory may have."""
+        factory = shutil.copytree(kind, self.folder / kind.name)
+        sources = factory / "skill-sources.yaml"
+        if sources.exists():
+            for folder in yaml.safe_load(sources.read_text())["skills"]:
+                shutil.rmtree(factory / folder)
+            sources.unlink()
+        return factory
 
     def result(self, factory: Path, **changed: Any) -> Path:
         """What a passed trial of this factory leaves."""
