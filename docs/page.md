@@ -50,6 +50,7 @@ The picture shows made-up work items and numbers.
 | The log of a run, also while it goes on | [AMP's run log](https://github.com/pmkDev/agent-microbox-platform/blob/main/docs/run-interface.md#the-run-log), through the controller |
 | The state of AMP | AMP's Prometheus, through the controller |
 
+- **Free mode** is said at the top of the page and at each work item that it had a part in ([versions.md](versions.md#safe-mode-and-free-mode)).
 - **"Not started"** is work that waits, or whose release was overtaken by a new commit, an edit or a removed label: the record does not say which.
 - **The stage** is that of the last run. A draft that waits for its [review](controller.md#rework-after-a-review) is shown at the stage before it, as in work.
 - **A log is gone** when AMP has restarted, or 90 days after the run. The page says so.

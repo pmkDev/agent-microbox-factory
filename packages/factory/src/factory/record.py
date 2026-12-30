@@ -376,6 +376,8 @@ class Records:
             record["workItem"]["commit"] = item.commit
         if item is not None and item.fingerprint:
             record["fingerprint"] = item.fingerprint
+        if item is not None and item.mode:
+            record["mode"] = item.mode
         yield record
         _sum_up(record)
         write_json(file, _clean(record))

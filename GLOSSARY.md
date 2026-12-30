@@ -8,6 +8,8 @@ Terms from AMP (run, run interface, run log, factory state, check, agent definit
 | **Fingerprint** | SHA-256 over all files of a factory directory: their paths, their contents and whether they can be executed ([docs/factory-format.md](docs/factory-format.md#fingerprint)). The same fingerprint always means the same factory. | version, hash |
 | **Behaviour digest** | SHA-256 over what the agents get from a factory: prompts, skills, models and agent definitions, without limits, paths and repositories ([docs/factory-format.md](docs/factory-format.md#behaviour-digest)). | |
 | **Version file** | A file next to a factory directory that says what an approved version of the factory consists of ([docs/versions.md](docs/versions.md)). Merging it is the approval. | lock file, release (a label) |
+| **Safe mode** | The controller starts only factories that match their version files ([docs/versions.md](docs/versions.md#safe-mode-and-free-mode)). Not the safe mode of Claude Code, in which every worker runs in both modes. | strict mode |
+| **Free mode** | The controller checks no version file and says so wherever a person reads a result. | unsafe mode |
 | **Foreign skill** | A skill that was taken from a source outside of the repository ([docs/skills.md](docs/skills.md)). The others are its own. | plugin (what a source calls a set of skills, hooks and more) |
 | **Source** | A git repository or a marketplace that foreign skills come from. A version takes them only from [allowed ones](docs/versions.md#allowed-sources). | registry |
 | **Work item** | What a factory works on: an issue for a factory that fixes bugs or builds features, a pull request at one commit for the review factory. | job, task (the text a run gets) |

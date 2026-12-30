@@ -178,7 +178,7 @@ def test_the_page_shows_a_run_and_its_log_as_text(
     alert = {"labels": {"alertname": ATTACK}, "annotations": {"summary": f"It says {ATTACK}"}}
     prometheus.alerts = [{**alert, "state": "firing", "activeAt": "2026-12-27T10:00:00Z"}]
     log = tmp_path / "container.log"
-    options = "--prometheus-url", prometheus.url
+    options = "--prometheus-url", prometheus.url, "--free-mode"
     name, controller = container(
         EXAMPLES / "review", key_file, github, amp.url, log, *options, page=page.folder
     )
@@ -213,6 +213,8 @@ def test_the_page_shows_a_run_and_its_log_as_text(
         assert AS_TEXT in shown
         assert "The controller answers." in shown
     assert "Example review factory" in overview
+    assert '<p id="mode">Free mode' in overview
+    assert ">Free mode</div>" in overview
     said = docker("run", "--rm", image(), "--version")
     assert f"Controller: {said.strip().removeprefix('factory ')}<" in overview
     # Of the factory, and in short of the work item that it began.

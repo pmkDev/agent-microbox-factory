@@ -27,6 +27,8 @@ from factory.trial import stages_with_a_trial
 ALLOWED_FILE = "allowed-skill-sources.yaml"
 _SUFFIX = ".version.json"
 _ALLOWED_SCHEMA = "allowed-skill-sources.schema.json"
+_SCHEMA = "version-file.schema.json"
+_WRITE_IT = "Write it with `factory version` (docs/versions.md)"
 _RESULT_SCHEMA = "trial-result.schema.json"
 _LONGEST_NUMBER = 20
 
@@ -40,7 +42,6 @@ class VersionFile:
     allowed: Path
 
     def lines(self) -> list[str]:
-        stages = [f"the stage {name}" for name in self.document["notTried"]["stages"]]
         skills = [f"foreign skill: {skill}" for skill in self.foreign_skills]
         return [
             f"name: {self.document['factory']}",
@@ -48,7 +49,7 @@ class VersionFile:
             *skills,
             *([f"sources allowed by: {self.allowed}"] if skills else []),
             *(f"trial: {_in_words(trial)}" for trial in self.document["trials"]),
-            f"not tried: {', '.join([*stages, "the foreman's choices"])}",
+            _not_tried(self.document),
         ]
 
 
@@ -59,9 +60,7 @@ def write_version_file(
     it and leaves what is there."""
     parts = read_factory(root)
     plan = plan_of(parts)
-    # Of a link to the directory: next to the link. `.` and `..` have no name of their own.
-    has_name = root.name not in ("", "..")
-    place = root.parent.resolve() / root.name if has_name else root.resolve()
+    place = _place_of(root)
     allowed = allowed_sources or place.parent / ALLOWED_FILE
     trials, problems = _trials(plan, results)
     if allowed_sources and not allowed_sources.is_file():
@@ -71,8 +70,16 @@ def write_version_file(
     problems += _shared_with_a_reviewer(plan)
     if problems:
         raise RefusedError(problems)
+    document = {**_contents(plan, parts.foreign), "trials": trials}
+    file = _file_of(place)
+    write_json(file, document)
+    return VersionFile(file, document, parts.foreign, allowed)
+
+
+def _contents(plan: Plan, foreign: Sequence[ForeignSkill]) -> dict[str, Any]:
+    """What the version file of this factory says, but for its trials."""
     tried = stages_with_a_trial(plan)
-    document = {
+    return {
         "schemaVersion": 1,
         "factory": plan.name,
         "fingerprint": plan.fingerprint,
@@ -85,9 +92,8 @@ def write_version_file(
                 "path": skill.source.path,
                 "license": skill.source.license,
             }
-            for skill in parts.foreign
+            for skill in foreign
         ],
-        "trials": trials,
         "notTried": {
             # In one that waits for a review no agent works.
             "stages": [
@@ -98,9 +104,109 @@ def write_version_file(
             "foreman": plan.foreman.worker,
         },
     }
-    file = place.with_name(f"{place.name}{_SUFFIX}")
-    write_json(file, document)
-    return VersionFile(file, document, parts.foreign, allowed)
+
+
+def _not_tried(document: dict[str, Any]) -> str:
+    stages = [f"the stage {name}" for name in document["notTried"]["stages"]]
+    return f"not tried: {', '.join([*stages, "the foreman's choices"])}"
+
+
+def _place_of(root: Path) -> Path:
+    """Of a link to the directory: next to the link. `.` and `..` have no name of their own."""
+    has_name = root.name not in ("", "..")
+    return root.parent.resolve() / root.name if has_name else root.resolve()
+
+
+def _file_of(place: Path) -> Path:
+    return place.with_name(f"{place.name}{_SUFFIX}")
+
+
+# --- Safe mode ----------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class ApprovedPlan:
+    plan: Plan
+    # The version file, and what no trial covers.
+    file: Path
+    not_tried: str
+
+
+def approved_plan(root: Path) -> ApprovedPlan:
+    """The plan of the factory in `root`, when its version file approves exactly this state of it.
+    Raises `RefusedError` with all that differs and what to do."""
+    parts = read_factory(root)
+    plan = plan_of(parts)
+    file = _file_of(_place_of(root))
+
+    def refuse(*reasons: str) -> NoReturn:
+        raise RefusedError([Problem(file.name, "", reason) for reason in reasons])
+
+    if not os.path.lexists(file):
+        refuse(
+            f"is missing next to the factory, so nobody approved it. {_WRITE_IT}, or start with "
+            "--free-mode, which checks nothing"
+        )
+    try:
+        document = _read_json(file)
+    except DocumentError as error:
+        refuse(str(error))
+    if wrong := [*violations(document, _SCHEMA)]:
+        # An address there can hold a password.
+        hidden = "is not as `factory version` writes it"
+        raise RefusedError(
+            [
+                Problem(file.name, _place(at), hidden if at[:1] == ("foreignSkills",) else reason)
+                for at, reason in wrong
+            ]
+        )
+    if reasons := [
+        *_differences(document, _contents(plan, parts.foreign), bool(stages_with_a_trial(plan))),
+        *_untried(document, plan),
+    ]:
+        refuse(*reasons)
+    return ApprovedPlan(plan, file, _not_tried(document))
+
+
+def _differences(
+    document: dict[str, Any], expected: dict[str, Any], has_trials: bool
+) -> Iterator[str]:
+    """`has_trials`: whether there is a kind of trial for this factory."""
+    if document["fingerprint"] != expected["fingerprint"]:
+        reason = (
+            f"approves the fingerprint {document['fingerprint']}, and the directory has "
+            f"{expected['fingerprint']}"
+        )
+        back = "or go back to the approved files"
+        if not has_trials:
+            yield f"{reason}. {_WRITE_IT}, {back}"
+        elif document["behaviour"] != expected["behaviour"]:
+            yield (
+                f"{reason}. What the agents get is different, such as a prompt, a skill, a model "
+                f"or the stages: that needs a new trial. {_WRITE_IT}, {back}"
+            )
+        else:
+            yield (
+                f"{reason}. The agents get the same, so that needs no new trial. {_WRITE_IT} and "
+                f"the result of the last one, {back}"
+            )
+        return
+    # The files are the same, so somebody edited the version file.
+    if wrong := [name for name, value in expected.items() if document[name] != value]:
+        yield f"says something else than the directory about: {', '.join(wrong)}. {_WRITE_IT}"
+
+
+def _untried(document: dict[str, Any], plan: Plan) -> Iterator[str]:
+    if document["behaviour"] != plan.behaviour:
+        return  # said already, and no trial can be of this behaviour
+    if stages_with_a_trial(plan) and not document["trials"]:
+        yield f"names no passed trial. {_WRITE_IT}"
+    sets = [trial["set"]["digest"] for trial in document["trials"]]
+    if len(set(sets)) < len(sets):
+        yield f"has two trials with the same set. {_WRITE_IT}"
+    for trial in document["trials"]:
+        for reason in why_it_does_not_count(trial, plan):
+            yield f"the trial with the set {trial['set']['name']!r} {reason}"
 
 
 # --- Trials -------------------------------------------------------------------------------------
@@ -120,7 +226,7 @@ def _trials(plan: Plan, files: Sequence[Path]) -> tuple[list[dict[str, Any]], li
         problems.append(Problem("", "", reason))
     for file in files:
         try:
-            result = _read_result(file)
+            result = _read_json(file)
         except DocumentError as error:
             problems.append(Problem(str(file), "", str(error)))
             continue
@@ -174,7 +280,7 @@ def _is_time(text: str) -> bool:
     return True
 
 
-def _read_result(file: Path) -> dict[str, Any]:
+def _read_json(file: Path) -> dict[str, Any]:
     """Nothing that another program could read in another way."""
 
     def refuse(number: str) -> NoReturn:
@@ -196,7 +302,7 @@ def _read_result(file: Path) -> dict[str, Any]:
         return found
 
     try:
-        result: Any = json.loads(
+        document: Any = json.loads(
             read_text(file),
             parse_constant=refuse,
             parse_float=finite,
@@ -205,9 +311,9 @@ def _read_result(file: Path) -> dict[str, Any]:
         )
     except (ValueError, RecursionError) as error:
         raise DocumentError(f"not valid JSON: {error}") from error
-    if not isinstance(result, dict):
+    if not isinstance(document, dict):
         raise DocumentError("must be a JSON object")
-    return cast("dict[str, Any]", result)
+    return cast("dict[str, Any]", document)
 
 
 def _in_words(trial: dict[str, Any]) -> str:
