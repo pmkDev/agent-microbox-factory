@@ -63,4 +63,4 @@ For the command that takes skills over into a factory ([#97](https://github.com/
 
 ## Decision
 
-**Yes:** APM 1.0.2 does what the spec asks for. #97 can be built on it.
+**Yes:** APM 1.0.2 does what the spec asks for. [`factory take-skills`](skills.md) is built on it.

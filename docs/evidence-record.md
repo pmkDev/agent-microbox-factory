@@ -26,6 +26,7 @@ The schema, with every field, is [`record.schema.json`](../packages/factory/src/
 |---|---|
 | What was it about? | `factory`, `workItem`: an issue with its title and text as they were released, or a pull request at one commit with the title that its reviewer got |
 | By which factory? | `fingerprint`: the state of [its files](factory-format.md#fingerprint) whose instructions the work got. It is missing until the work begins and in a record from before this field |
+| With which foreign skills? | `foreignSkills`: each [skill from elsewhere](skills.md) that a worker of the factory got, with its source, commit, path there and licence, whether it was changed by hand, and the workers whose tasks it stands in. Whether one of these had a run is in `runs`. Empty when there was none; missing until the work begins and in a record from before this field |
 | Who allowed it, and when? | `release`, by a label or, for a draft that the factory opened itself, by its App without one; `approvalsRequired` is always 1 so far |
 | What was done? | `runs`, each with its stage, worker, agent definition, commit, times, status and error, and `controllerVersion`, the [controller](controller.md#which-version-did-it) that started it. A run from before this field has none |
 | With what? | `factoryState` of a run: versions, image, models and more, [as AMP says it](https://github.com/pmkDev/agent-microbox-platform/blob/main/docs/run-interface.md#factory-state) |
@@ -59,6 +60,20 @@ grep --files-with-matches '"fingerprint": "<fingerprint>"' records/*.json
 `"controllerVersion": "0.1.0 (commit <commit>)"` finds in the same way the runs that one controller started. Records without these fields are found by neither: `grep --files-without-match '"fingerprint":' records/*.json` lists them, and those of work that never began.
 
 When the start of a review came to nothing and the factory changed before the next one, the record names the later state.
+
+## Finding the work of one skill
+
+When a foreign skill turns out to be bad, this names the records of all work items in which it stood in the tasks of a worker that had a run:
+
+```sh
+jq --raw-output --arg source github.com/acme/skills --arg path skills/tdd '
+  [.runs[].worker] as $had
+  | select(any(.foreignSkills[]?; .source == $source and .path == $path
+      and any(.workers[]; IN($had[]))))
+  | input_filename' records/*.json
+```
+
+With `and .commit == "<commit>"` it is only the work with that state of the skill. Records without the field are not found; [the fingerprint](#finding-the-work-of-one-fingerprint) leads to the factory's files.
 
 ## What it does not hold
 

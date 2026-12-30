@@ -389,6 +389,7 @@ class Controller:
             return
         self._waiting.pop(item.key, None)
         item.fingerprint = plan.fingerprint
+        self._records.begins(item, plan.foreign_skills)
         if item.kind == "issue":
             self._assign(candidate)
             return

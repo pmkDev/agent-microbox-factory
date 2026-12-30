@@ -45,9 +45,10 @@ uv sync --locked --all-packages               # install the workspace and dev to
 uv run --locked ruff check                    # lint
 uv run --locked ruff format --check           # format check (ruff format to fix)
 uv run --locked pyright                       # types (strict)
-uv run --locked pytest                        # tests, the files side by side (-n 0: one after the other)
+uv run --locked pytest                        # tests, the files side by side (-n 0: one after the other). Needs git and jq
 uv run --locked python scripts/ofs_schemas.py check   # the copied schemas are the pinned commit's (needs github.com)
 uv run --locked factory check <directory>     # is this a factory that can be used? Prints its fingerprint
+uv run --locked factory take-skills <directory> <folder> --skill <name>   # copy a skill that APM fetched into a factory (docs/skills.md)
 uv run --locked factory trial factories/review trials/review   # does it find the planted bugs? Also factories/bugfix trials/bugfix (trials/README.md). Needs AMP; costs money with a real model
 uv run --locked zizmor .                      # security holes in the workflows (with GH_TOKEN also advisories)
 
@@ -58,7 +59,7 @@ FACTORY_IMAGE=factory uv run --locked pytest packages/factory/tests/t2_container
 FACTORY_IMAGE=factory uv run --locked pytest packages/factory/tests/t2_amp.py         # needs AMP too, with the mock model
 ```
 
-CI runs all but `factory check` and `factory trial` on every pull request and on every push to `main`: `.github/workflows/ci.yml` what needs nothing, `.github/workflows/code-scanning.yml` zizmor and CodeQL (its findings are on the Security tab and, for a pull request, in the check `CodeQL`), `.github/workflows/t2.yml` the T2 tests, with an AMP in full mode that it installs on a runner with KVM.
+CI runs all but `factory check`, `factory take-skills` and `factory trial` on every pull request and on every push to `main`: `.github/workflows/ci.yml` what needs nothing, `.github/workflows/code-scanning.yml` zizmor and CodeQL (its findings are on the Security tab and, for a pull request, in the check `CodeQL`), `.github/workflows/t2.yml` the T2 tests, with an AMP in full mode that it installs on a runner with KVM.
 
 ## Pins
 

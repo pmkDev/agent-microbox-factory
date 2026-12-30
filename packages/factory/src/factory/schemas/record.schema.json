@@ -30,6 +30,31 @@
       "pattern": "^[0-9a-f]{64}$",
       "description": "Of the factory's files whose instructions the work got (docs/factory-format.md). Missing until the work begins, and in older records."
     },
+    "foreignSkills": {
+      "type": "array",
+      "description": "The skills from elsewhere that a worker of the factory got (docs/skills.md). Empty when there were none. Missing until the work begins, and in older records.",
+      "items": {
+        "type": "object",
+        "required": ["folder", "source", "commit", "path", "license", "changedByHand", "workers"],
+        "properties": {
+          "folder": { "type": "string", "description": "In the factory." },
+          "source": { "type": "string", "description": "The host and the repository there." },
+          "commit": { "type": "string", "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$" },
+          "path": { "type": "string", "description": "In that repository." },
+          "license": { "type": ["string", "null"], "description": "Null when none was named." },
+          "changedByHand": {
+            "type": "boolean",
+            "description": "Whether its files are others than those that were fetched."
+          },
+          "workers": {
+            "type": "array",
+            "items": { "type": "string" },
+            "minItems": 1,
+            "description": "Whose tasks it stands in."
+          }
+        }
+      }
+    },
     "workItem": {
       "type": "object",
       "required": ["kind", "repository", "number", "commit", "title", "text"],

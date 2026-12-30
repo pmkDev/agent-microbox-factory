@@ -147,7 +147,7 @@ One command writes it from the directory, and a person commits it. It holds:
 | Behaviour | a second digest, over what the agents get: the prompts of workers, stages and automations, all skills, models and agent definitions |
 | Trials | for each: the set with its digest, the behaviour it was run with, the controller's version, each case with its result and whether it was repeated, the cost, the date |
 
-- **It lies next to the directory,** because a fingerprint cannot contain itself and because the Open Factory Spec has no such file. The format of a factory stays as it is.
+- **It lies next to the directory,** because a fingerprint cannot contain itself and because the Open Factory Spec has no such file. The format of a factory gets nothing of it.
 - **The command refuses** a foreign skill whose source is not on the list of allowed sources, and one whose files differ from what was fetched. Who changes a foreign skill makes it their own and says so.
 - **The list of allowed sources** is a file of its own, so that a rule on GitHub can ask for a certain reviewer when it changes.
 - **`main` may be ahead of the version file.** A version is made when somebody wants one, not with each change of a prompt. Until then safe mode refuses that state. A git tag gives a version its name for people; the controller does not look at it.
@@ -174,6 +174,7 @@ One command writes it from the directory, and a person commits it. It holds:
 
 - **APM fetches, a command of ours takes over.** APM resolves a source to a commit and keeps it with a hash of each file in its lock file. Our command copies the chosen skills from there into the factory, for all workers or for one, with their licence, and lists what else the plugin had.
 - **Both run on a person's machine or in their CI, before the start.** They use that machine's own access to private sources. The controller's image does not contain APM, and the controller never fetches a skill.
+- **`skill-sources.yaml` in the factory** keeps source, commit, path, licence and a digest for each foreign skill ([guide](../skills.md)). It is written before there is a version, so it cannot wait for the version file, which takes these facts from it.
 - **The files are committed.** So the start needs no source, and a review shows the text.
 - **In free mode the guide fetches first and starts then.** "Latest" is what was fetched; it does not change until the next start.
 - **APM has to prove itself first.** A trial with a private test marketplace shows that it fetches one skill from it, holds it at a commit, repeats that commit after the source has moved on, and leaves hooks and MCP servers out of what we take. If it does not, the maintainer decides anew; the rest of this spec does not depend on it.

@@ -19,6 +19,7 @@ from factory.behaviour import behaviour_digest
 from factory.criteria import changes_in_words, criteria_in, numbered
 from factory.directory import read_factory
 from factory.findings import FINDINGS_FILE, as_text, findings_schema
+from factory.foreign import ForeignSkill
 from factory.foreman import END, Way, explained
 from factory.github import LinkedIssue, Listed, Subject
 from factory.labels import RELEASED
@@ -35,8 +36,8 @@ from factory.proof import (
     reproduction_schema,
 )
 from factory.rules import FACTORY_FILE, SOLUTIONS, Parts, prompt_of
+from factory.skills import SKILL_FILE, packed, skills_of, unpacking
 from factory.skills import as_text as skills_as_text
-from factory.skills import packed, skills_of, unpacking
 from factory.specification import (
     SPECIFICATION_FILE,
     in_words,
@@ -118,6 +119,8 @@ class Plan:
     fingerprint: str
     # Of what the agents get from it.
     behaviour: str
+    # The foreign skills that they get, each with its workers.
+    foreign_skills: tuple[tuple[ForeignSkill, tuple[str, ...]], ...]
 
     @property
     def first(self) -> Stage:
@@ -588,7 +591,17 @@ def load_plan(root: Path, *, without_skills: bool = False) -> Plan:
         protected_paths=tuple(extension.get("protectedPaths", [])),
         fingerprint=parts.fingerprint,
         behaviour=behaviour_digest(parts),
+        foreign_skills=tuple(_foreign_skills(parts)),
     )
+
+
+def _foreign_skills(parts: Parts) -> Iterator[tuple[ForeignSkill, tuple[str, ...]]]:
+    """Without one that no worker gets, because each has its own of the same name."""
+    files = {name: {one.file for one in skills_of(name, parts.skills)} for name in parts.workers}
+    for skill in parts.foreign:
+        file = f"{skill.folder}/{SKILL_FILE}"
+        if workers := tuple(name for name, those in files.items() if file in those):
+            yield skill, workers
 
 
 def _stage(parts: Parts, name: str, stage: dict[str, Any]) -> Stage:

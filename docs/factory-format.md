@@ -35,7 +35,7 @@ What the factory does names it: [each result on GitHub](controller.md#which-vers
 A second number stands for what the agents get. [`factory trial`](../trials/README.md#the-result) writes it into its result, so that a trial holds for as long as the behaviour stays the same.
 
 - **In it:** the prompts of workers, stages and enabled automations, each worker's model and agent definition, the stages with their proofs and the ways between them, and every skill with its further files.
-- **Not in it:** limits, paths, repositories, whom an automation listens to, and what only a person reads, such as descriptions and the `README.md`. To change those needs no new trial.
+- **Not in it:** limits, paths, repositories, whom an automation listens to, and what only a person reads, such as descriptions, the `README.md` and where skills came from. To change those needs no new trial.
 - **How it is made:** SHA-256 over these parts as JSON with sorted keys, see [`behaviour.py`](../packages/factory/src/factory/behaviour.py). Another version of the controller can make another one, which only means a new trial.
 
 ## Files
@@ -43,6 +43,7 @@ A second number stands for what the agents get. [`factory trial`](../trials/READ
 ```text
 factory.yaml                               # required, with a blueprint
 README.md                                  # optional, for people; only counts for the fingerprint
+skill-sources.yaml                         # optional, where foreign skills came from (skills.md)
 workers/<name>/worker.md                   # exactly one worker is the foreman
 workers/<name>/skills/<skill>/SKILL.md     # only for this worker; wins over a shared skill of the same name
 skills/<skill>/SKILL.md                    # for all workers
@@ -65,6 +66,7 @@ The text of every skill of a worker stands in its tasks, after the worker's prom
 - A worker's own skill replaces a shared one of the same name with all its files.
 - The files are there for every worker. A reviewer and the foreman have no tool that starts a program, so for them a script is a text.
 - An issue in work keeps the skills and files that it began with.
+- [Skills from elsewhere](skills.md) are taken over by a command, which notes their source in `skill-sources.yaml`. The Open Factory Spec has no such file; other tools can ignore it.
 
 ## Supported and refused
 
