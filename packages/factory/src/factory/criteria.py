@@ -19,6 +19,12 @@ _BY_HAND = "(by hand)"
 # GitHub shows a heading that is written in HTML, too.
 _HTML_HEADING = re.compile(r"<h[1-6][\s>]", re.IGNORECASE)
 _HTML_COMMENT = re.compile(r"<!--.*?(?:-->|\Z)", re.DOTALL)
+# What a browser takes as one piece, from its < to its >.
+_MARKUP = re.compile(
+    r"<!--(?:-?>|.*?-->)|<[!?](?!--)[^>]*>|</?[a-z](?:\"[^\"]*\"|'[^']*'|[^\"'>])*+>",
+    re.DOTALL | re.IGNORECASE,
+)
+_MARKUP_BEGINS = re.compile(r"<[!?/a-z]", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -56,12 +62,15 @@ class _Item:
 
 def criteria_in(text: str) -> list[Criterion]:
     """The items with a checkbox under the heading "Acceptance criteria", up to the next heading.
-    Whether a box is ticked says nothing: anybody who writes the text can do that."""
+    Whether a box is ticked says nothing: anybody who writes the text can do that. None, when HTML
+    that is not closed may hide what comes after it."""
     found, open_items, is_under = list[_Item](), list[_Item](), False
-    tokens = MarkdownIt("commonmark").parse(text)
+    tokens = MarkdownIt("commonmark", {"maxNesting": 100}).parse(text)
+    if any(one.type == "html_block" and _is_unclosed(one.content) for one in tokens[:-1]):
+        return []
     for number, token in enumerate(tokens):
         match token.type:
-            case "heading_open":
+            case "heading_open" if not open_items:
                 title = _shown(tokens[number + 1]).strip().rstrip(":")
                 is_under = title.casefold() == _TITLE
             case "html_block" if _HTML_HEADING.search(_HTML_COMMENT.sub("", token.content)):
@@ -84,6 +93,18 @@ def criteria_in(text: str) -> list[Criterion]:
         Criterion(number, " ".join(" ".join(item.parts).split()), by_hand=_is_by_hand(item))
         for number, item in enumerate(found, 1)
     ]
+
+
+def _is_unclosed(html: str) -> bool:
+    """Whether a comment or a tag goes on after this block. Markdown ends most blocks at an empty
+    line, and a browser does not."""
+    place = 0
+    while begins := _MARKUP_BEGINS.search(html, place):
+        whole = _MARKUP.match(html, begins.start())
+        if whole is None:
+            return True
+        place = whole.end()
+    return False
 
 
 def _add_to_criterion(open_items: Sequence[_Item], shown: str) -> None:

@@ -87,6 +87,32 @@ def test_the_mark_in_the_middle_is_text() -> None:
     assert not criterion.by_hand
 
 
+@pytest.mark.parametrize(
+    "html",
+    [
+        "<details>\n<!--\n\n{hidden}\n\n-->\n</details>",
+        "<div title='\n\n{hidden}\n\n'></div>",
+        '<div title="\n\n{hidden}\n\n"></div>',
+        "<div\n\n{hidden}\n\n></div>",
+    ],
+)
+def test_nothing_counts_when_html_may_hide_a_part(html: str) -> None:
+    hidden = html.format(hidden="## Acceptance criteria\n\n- [ ] Hidden")
+    assert texts(f"## Acceptance criteria\n\n- [ ] One\n\n{hidden}\n\n- [ ] Two\n") == []
+
+
+def test_html_that_is_closed_hides_nothing() -> None:
+    issue = (
+        "<details><summary>All 'n more</summary>\n\n## Acceptance criteria\n\n- [ ] One <br>\n"
+        "\n<!-- a <b -->\n<img src=\"a>b\" alt='<!--'>\n\n- [ ] Two\n\n</details>\n"
+    )
+    assert texts(issue) == ["One", "Two"]
+
+
+def test_a_nested_item_that_is_empty_changes_nothing() -> None:
+    assert texts("## Acceptance criteria\n- [ ] One\n  -\n- [ ] Two\n") == ["One", "Two"]
+
+
 def test_a_comment_that_never_ends_hides_the_rest() -> None:
     assert texts("## Acceptance criteria\n- [ ] One\n\n<!--\n- [ ] Hidden\n") == ["One"]
 
