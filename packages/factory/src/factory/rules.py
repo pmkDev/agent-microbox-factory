@@ -10,6 +10,8 @@ from factory.problem import Problem
 from factory.subset import EXTENSION
 
 FACTORY_FILE = "factory.yaml"
+# The proofs of what makes the tests pass that were proven before it.
+SOLUTIONS = "fixed", "built"
 # AMP refuses a longer task (its run interface, "Starting a run").
 _LONGEST_TASK = 64 * 1024
 # For people. The only file that may be there without a meaning for the factory.
@@ -115,9 +117,14 @@ def _order(ways: Mapping[str, Mapping[str, str]], proofs: Mapping[str, str]) -> 
         yield Problem(FACTORY_FILE, "blueprint", "end cannot be reached from start")
         return
     # What has to be proven before, for each proof that builds on another one.
-    before = {"fixed": "reproduced", "reviewed": "fixed", "agreed": "specified", "built": "agreed"}
+    before = {
+        "fixed": ("reproduced",),
+        "reviewed": SOLUTIONS,
+        "agreed": ("specified",),
+        "built": ("agreed",),
+    }
     without = {
-        proof: _reachable(ways, without={name for name, one in proofs.items() if one == needed})
+        proof: _reachable(ways, without={name for name, one in proofs.items() if one in needed})
         for proof, needed in before.items()
     }
     for name, proof in proofs.items():
@@ -125,7 +132,8 @@ def _order(ways: Mapping[str, Mapping[str, str]], proofs: Mapping[str, str]) -> 
             reason = "cannot be reached from start"
             yield Problem(FACTORY_FILE, f"blueprint.stages.{name}", reason)
         elif name in without.get(proof, ()):
-            reason = f"{proof!r} needs a stage with the proof {before[proof]!r} on every way to it"
+            needed = " or ".join(map(repr, before[proof]))
+            reason = f"{proof!r} needs a stage with the proof {needed} on every way to it"
             yield Problem(FACTORY_FILE, f"blueprint.stages.{name}.{EXTENSION}.proof", reason)
 
 
@@ -139,11 +147,11 @@ def _reviews(
         place = f"blueprint.stages.{name}"
         yield from _must_be_foreman(parts, FACTORY_FILE, f"{place}.worker", stages[name]["worker"])
         targets = list(ways[name].values())
-        reworks = [target for target in targets if proofs.get(target) == "fixed"]
+        reworks = [target for target in targets if proofs.get(target) in SOLUTIONS]
         if len(targets) != 2 or "end" not in targets or len(reworks) != 1:
             reason = (
                 "a stage with the proof 'reviewed' must lead to end and to one stage with the "
-                "proof 'fixed', and to nothing else"
+                "proof 'fixed' or 'built', and to nothing else"
             )
             yield Problem(FACTORY_FILE, f"{place}.to", reason)
         for rework in reworks:

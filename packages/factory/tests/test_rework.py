@@ -628,7 +628,7 @@ TO_REVIEW = "Fix what the review found.\n      to: review"
         ),
         (
             replaced("      to: fix\n", "      to: review\n"),
-            f"{REVIEW}.x-amp.proof: 'reviewed' needs a stage with the proof 'fixed' on every way",
+            f"{REVIEW}.x-amp.proof: 'reviewed' needs a stage with the proof 'fixed' or 'built' on ",
         ),
     ],
 )

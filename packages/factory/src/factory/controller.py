@@ -325,10 +325,11 @@ class Controller:
         )
 
     def _is_other_release_in_work(self, item: WorkItem) -> bool:
-        """An issue is worked on once at a time. Its new release waits until the work has ended."""
+        """An issue is worked on once at a time, by whichever factory. Its new release waits until
+        the work has ended."""
         return item.kind == "issue" and any(
-            (other.factory, other.kind, other.repository, other.number)
-            == (item.factory, item.kind, item.repository, item.number)
+            (other.kind, other.repository, other.number)
+            == (item.kind, item.repository, item.number)
             and other.in_work
             for other in self._state.items.values()
         )
@@ -1265,7 +1266,10 @@ class Controller:
         commit, files = there
         if commit == item.draft_commit:
             if assignment.next_commit is None:
-                what = f"Rework the fix of issue {item.number}, round {assignment.rework_rounds}"
+                thing = "feature" if assignment.criteria else "fix"
+                what = (
+                    f"Rework the {thing} of issue {item.number}, round {assignment.rework_rounds}"
+                )
                 made_commit = self._github.commit(where, commit, before.tree, what, after)
                 # Written down first. GitHub may show the branch as it was for a while after it was
                 # moved, and moving it to the same commit again changes nothing.
@@ -1297,7 +1301,8 @@ class Controller:
             return
         text = (
             f"{mark}\n## Rework by the factory\n\nCommit {commit} answers the review of "
-            f"{item.draft_commit}. It has the same proof as the fix, by the run "
+            f"{item.draft_commit}. It has the same proof as the "
+            f"{'feature' if assignment.criteria else 'fix'}, by the run "
             f"`{rework.run_id}`."
         )
         if in_tests := len(assignment.findings) - len(assignment.findings_for_rework):
@@ -1531,8 +1536,13 @@ def _without_heading(review: str) -> str:
 def _ready(item: WorkItem, assignment: Assignment, number: int) -> Outcome:
     rounds = assignment.rework_rounds
     after = f", after {rounds} round{'s' * (rounds > 1)} of rework," if rounds else ""
+    shown = (
+        "New tests fail without the feature"
+        if assignment.criteria
+        else "A new test fails without the fix"
+    )
     return Outcome(
-        f"The pull request #{number} is ready. A new test fails without the fix, with it every "
+        f"The pull request #{number} is ready. {shown}, with it every "
         f"check passes, and{after} the review of {item.draft_commit} found nothing that must be "
         "fixed. The proof and the review are there. Whether it is merged is for people to decide."
     )

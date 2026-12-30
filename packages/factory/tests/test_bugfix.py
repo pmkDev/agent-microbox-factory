@@ -103,6 +103,8 @@ def test_the_paths_fit_the_files_of_the_platform() -> None:
         "packages/amp-eval/src/amp_eval/baselines/pii.json",
         "packages/amp-pii-service/src/amp_pii_service/spacy-models.env",
         "workers/sandbox/tsconfig.json",
+        ".gitignore",
+        "crates/key-proxy/build.rs",
         "deploy/pins.env",
     ]
     free = [

@@ -208,6 +208,7 @@ function outcome(item) {
   const lines = [];
   if (item.abortReason) lines.push(make("div", "reason foreign", item.abortReason));
   if (item.findings) lines.push(make("div", "", `Findings: ${item.findings.mustFix} must fix, ${item.findings.optional} optional`));
+  item.testReviews.forEach((found, i) => lines.push(make("div", "", `Review ${i + 1} of the tests: ${found.mustFix} must fix, ${found.optional} optional`)));
   for (const proof of item.proofs) lines.push(make("div", "foreign", `Proof “${proof.proof}” ${proof.holds ? "holds" : "does not hold"}`));
   if (item.mergedAt) lines.push(make("div", "", `Merged ${time(item.mergedAt)}`));
   if (!item.endedAt) {

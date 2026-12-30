@@ -29,6 +29,9 @@ x-amp:
     - "**/rustfmt.toml"
     - "**/.rustfmt.toml"
     - "**/tsconfig.json"
+    - "**/.gitignore"
+    - "**/.ignore"
+    - "**/build.rs"
     - .shellcheckrc
     # Tests that a package ships for others.
     - packages/*/src/*/testing/**
@@ -39,6 +42,7 @@ x-amp:
     - docs/evidence/**
     # Versions, and what may be used at all.
     - rust-toolchain.toml
+    - rust-toolchain
     - .python-version
     - workers/sandbox/.node-version
     - deploy/pins.env

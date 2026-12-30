@@ -4,7 +4,7 @@ The controller is the program that carries out a factory: it finds work on GitHu
 
 **A review is a text by an agent, not a check.** Nothing that the author of the pull request wrote runs while it is made ([below](#what-an-author-can-do)), but what the author wrote is what the agent reads, and it can be talked into missing something.
 
-**So far it can carry out three kinds of factories, for trying them out:** one that reviews pull requests, and one that [reproduces a bug](#reproducing-a-bug) with a test and, if its blueprint says so, [fixes it](#fixing-a-bug) and [reworks the fix after its review](#rework-after-a-review). These two are in [`factories/`](../factories). The third [writes the tests for a feature](#writing-the-tests-for-a-feature) before there is one, has them [reviewed](#reviewing-the-tests-of-a-feature), [builds it](#building-a-feature), and is not shipped yet.
+**It carries out three kinds of factories:** one that reviews pull requests, one that [reproduces a bug](#reproducing-a-bug) with a test and, if its blueprint says so, [fixes it](#fixing-a-bug) and [reworks the fix after its review](#rework-after-a-review), and one that [writes the tests for a feature](#writing-the-tests-for-a-feature) before there is one, has them [reviewed](#reviewing-the-tests-of-a-feature), [builds it](#building-a-feature) and reworks it in the same way. This repository has one of each in [`factories/`](../factories).
 
 ## What it does
 
@@ -70,7 +70,7 @@ The controller itself judges the proof, by what its own git makes of the patch. 
 | `ready-for-human` | Everything else: the pull request is ready to be merged, or a draft needs a person, the bug is reproduced and the blueprint has no fix for it, a fix touches a file that it must not, a check is red already, the repository has no checks, the patch touches other files, a check did not come to an end, or the run failed. | A report, with the test and the end of what the checks printed. |
 | none of them | A person merged the pull request before the work on it was over. | That the factory does nothing more. |
 
-**To let the factory work on it again,** say in a comment or in the issue's text what is new, and set `ready-for-factory` again. The comments of people without write access are not read, so repeat what matters in them. A release while the work is going on is taken up after it.
+**To let the factory work on it again,** say in a comment or in the issue's text what is new, and set `ready-for-factory` again. The comments of people without write access are not read, so repeat what matters in them. A release while the work is going on is taken up after it, also when it is for another factory.
 
 That a test fails for the reported reason stays a judgement: read it. The controller goes by what a check prints, and a program can print anything: a test that prints another one's name can deceive it. In doubt it says that nothing is proven.
 
@@ -187,7 +187,7 @@ A fix that touches a test or a protected file goes to a person at once. After an
 
 ## Rework after a review
 
-When the stage with the fix leads to one with the proof `reviewed`, the work goes on after the draft is open:
+When the stage with the fix leads to one with the proof `reviewed`, the work goes on after the draft is open. The same holds for a [feature](#building-a-feature), whose rework is a stage with the proof `built`: what is said here of the fix is true of the feature.
 
 ```mermaid
 flowchart TD
@@ -325,6 +325,7 @@ What remains is the text: a title, a patch, a file or an issue can try to talk t
 | Hours that a draft waits for its review | 24 | | `--max-review-hours` |
 
 - **The lower one of the two holds.** The operator's options have the same defaults, so a factory's file alone can lower a limit but not raise it. Corrections and rounds of rework are the exception: the runs and dollars of the work item bound them.
+- **For the feature factory raise one of them:** `--max-runs-per-work-item 30`. A ticket needs 9 runs at worst without a single retry, and with 10 the work can end before the draft. The bugfix factory keeps its own 10. The feature factory brings its limit in dollars itself.
 - **What is over a limit waits,** the oldest release first. The log says why, and nothing is said on GitHub. Only a work item whose own runs, dollars, rounds or hours are used up ends, with a review or comment that says so.
 - **A run counts** from its start, also when AMP did not answer and does not know it later. A start that AMP refuses does not count.
 - **The baseline** counts as a run in AMP, but not as one of the work item: it costs no model call.
@@ -453,7 +454,7 @@ You need:
 
 - **A factory directory** whose worker names an agent definition that your AMP has (`x-amp.agent`).
 - **AMP** in full mode on the same machine, [reachable](https://github.com/pmkDev/agent-microbox-platform/blob/main/docs/run-interface.md#reaching-it) on its loopback address.
-- **A GitHub App** ([how to create it](github-app.md), [ADR-0004](adr/0004-github-app-and-its-key.md)), installed in the target repositories, with the rights `Contents: read`, or `Contents: write` for a factory that fixes bugs, and `Pull requests: write`, `Issues: read` for the issues that a pull request closes, and `Issues: write` for a factory that works on issues and for creating labels. The controller asks for tokens with only what each use needs, for one repository, also when the App has more.
+- **A GitHub App** ([how to create it](github-app.md), [ADR-0004](adr/0004-github-app-and-its-key.md)), installed in the target repositories, with the rights `Contents: read`, or `Contents: write` for a factory that fixes bugs or builds features, and `Pull requests: write`, `Issues: read` for the issues that a pull request closes, and `Issues: write` for a factory that works on issues and for creating labels. The controller asks for tokens with only what each use needs, for one repository, also when the App has more.
 - **The App's private key** as a file that only you can read.
 - **A directory for its state** that only this controller uses.
 

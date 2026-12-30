@@ -33,7 +33,7 @@ from factory.proof import (
     fix_schema,
     reproduction_schema,
 )
-from factory.rules import FACTORY_FILE, Parts
+from factory.rules import FACTORY_FILE, SOLUTIONS, Parts
 from factory.specification import (
     SPECIFICATION_FILE,
     in_words,
@@ -343,7 +343,18 @@ def stage_task(assignment: Assignment, stage: str, note: str = "") -> str | None
     foreman wants of it."""
     work = assignment.stages[stage]
     before, there = list[str](), "nothing of the earlier runs is there"
-    if work.proof == "built" and assignment.test is not None:
+    if work.proof == "built" and assignment.test is not None and assignment.fix is not None:
+        there += " but the tests and the feature that the pull request has"
+        before = [
+            "On top of that commit your folder holds the tests for the acceptance criteria and the "
+            "feature, as an open pull request has them. A reviewer, another agent, read that pull "
+            "request and found something that must be fixed. Fix the cause of each finding, and "
+            "keep what the criteria say. When a finding is wrong, or cannot be fixed without a "
+            "file that you must not touch, leave the code as it is there and say so in "
+            f"{BUILD_FILE}.",
+            _shown_findings(assignment),
+        ]
+    elif work.proof == "built" and assignment.test is not None:
         there += " but the tests and their shells"
         changed = read_patch(assignment.test.patch)
         before = [
@@ -446,8 +457,9 @@ def foreman_task(assignment: Assignment) -> str | None:
     )
     begins = "A run begins with the same files as yours,"
     if assignment.fix is not None:
+        held = "tests and the feature" if assignment.criteria else "test and the fix"
         begins = (
-            "Your files hold the test and the fix that an open pull request has. A review of it "
+            f"Your files hold the {held} that an open pull request has. A review of it "
             "found something that must be fixed. A run that is to do that begins with the same "
             "files,"
         )
@@ -598,16 +610,13 @@ def _not_yet(parts: Parts) -> Iterator[Problem]:
         place = f"blueprint.stages.{name}"
         is_review = stage[EXTENSION]["proof"] == "reviewed"
         ways = [way.stage for way in _ways(stage["to"])]
-        if stage[EXTENSION]["proof"] == "fixed" and (
+        if stage[EXTENSION]["proof"] in SOLUTIONS and (
             len(ways) > 1 or (ways != [END] and proof_of[ways[0]] != "reviewed")
         ):
             reason = (
-                "a stage with the proof 'fixed' can only lead to end yet, or to one with the "
-                "proof 'reviewed'"
+                f"a stage with the proof {stage[EXTENSION]['proof']!r} can only lead to end yet, "
+                "or to one with the proof 'reviewed'"
             )
-            yield Problem(FACTORY_FILE, f"{place}.to", reason)
-        if stage[EXTENSION]["proof"] == "built" and ways != [END]:
-            reason = "a stage with the proof 'built' can only lead to end yet"
             yield Problem(FACTORY_FILE, f"{place}.to", reason)
         if stage[EXTENSION]["proof"] == "specified" and (
             len(ways) > 1 or (ways != [END] and proof_of[ways[0]] != "agreed")
