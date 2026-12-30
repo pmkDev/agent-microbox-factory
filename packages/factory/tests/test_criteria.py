@@ -162,6 +162,7 @@ def test_a_table_before_the_heading_changes_nothing() -> None:
         "1.\n   \n   ```\n- [ ] Two\n```",
         "> -\n>   \n>   ~~~\n> - [ ] Two\n> ~~~",
         "```\n- [ ] Two\n```x",
+        "- > -\n  >    \n  >   ```\n  > - [ ] Two\n  > ```",
         "- [ ] [^\n  Drop the tables]",
         "## Notes\n\n| a | b |\n|---|---|\n| `x | <template> ` |",
         """- [ ] Two www.a.b\\<a href="b'>c">""",

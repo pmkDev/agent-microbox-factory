@@ -41,7 +41,8 @@ _ADDRESS_AT_CODE = re.compile(r"(?:://|www\.)[^\s\0]*+\0", re.IGNORECASE)
 _ADDRESS_AT_ESCAPE = re.compile(r"(?:://|www\.)[^\s<]*+(?<=\\)<", re.IGNORECASE)
 # For GitHub what comes after the blank line can still be in the item.
 _EMPTY_ITEM = re.compile(
-    r"^[ \t>]*+(?:(?:[-*+]|\d{1,9}[.)])[ \t]++)*(?:[-*+]|\d{1,9}[.)])[ \t]*\n[ \t>]*$", re.MULTILINE
+    r"^[ \t>]*+(?:(?:[-*+]|\d{1,9}[.)])[ \t]++[ \t>]*+)*(?:[-*+]|\d{1,9}[.)])[ \t]*\n[ \t>]*$",
+    re.MULTILINE,
 )
 _CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
 # At the beginning of a line, whatever it is in.
