@@ -86,7 +86,7 @@ def test_an_issue_is_shown_without_its_text(
     github.push_main(SHOP)
     amp.agent = attempts()
     text = "A text that only GitHub needs to show."
-    issue = github.open_issue("bug", "ready-for-agent", text=text)
+    issue = github.open_issue("bug", "ready-for-factory", text=text)
     with start(EXAMPLES / "reproduce", "--interface", str(interface.path)) as controller:
         controller.wait_until(lambda: any(i["endedAt"] for i in interface.items()))
         overview = interface.overview()

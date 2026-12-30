@@ -211,7 +211,7 @@ def test_a_bug_is_proven_by_checks_in_boxes(
     factory = shutil.copytree(EXAMPLES / "reproduce", tmp_path / "factory")
     (factory / "workers/implementer/worker.md").write_text(worker("scripted", "none", REPRODUCE))
     github.push_main({**SHOP, "price": price})
-    issue = github.open_issue("bug", "ready-for-agent")
+    issue = github.open_issue("bug", "ready-for-factory")
     work_until(lambda: label in issue.labels, factory, github, key_file, tmp_path)
     (comment,) = issue.said()
     assert said in comment, comment
@@ -253,7 +253,7 @@ def test_a_bug_is_fixed_in_boxes_and_the_foreman_chooses_the_way(
     )
     (factory / "workers/foreman/worker.md").write_text(worker("scripted", "none", CHOOSE))
     github.push_main(SHOP)
-    issue = github.open_issue("bug", "ready-for-agent")
+    issue = github.open_issue("bug", "ready-for-factory")
     work_until(lambda: "ready-for-human" in issue.labels, factory, github, key_file, tmp_path)
     (comment,) = issue.said()
     assert "The bug is fixed in the draft #2" in comment, comment

@@ -6,7 +6,7 @@ Every agent works in a microVM of [agent-microbox](https://github.com/pmkDev/age
 
 ```mermaid
 flowchart LR
-  I[Issue with the labels<br>bug and ready-for-agent] --> R[A test that fails]
+  I[Issue with the labels<br>bug and ready-for-factory] --> R[A test that fails]
   R --> F[The fix: every check passes]
   F --> D[Draft pull request]
   D --> V[Review]
@@ -45,7 +45,7 @@ cd agent-microbox-factory
 5. **The controller:** [build it, create the labels and start it](docs/controller.md#running-it) with both factories. Set a limit, for example `--max-dollars-per-work-item 5`. If you want the page of step 6, do [step 1 of its guide](docs/page.md#starting-it) first: it makes a folder and adds two lines to this command.
 6. **The page,** if you want it: [start it](docs/page.md#starting-it) and open <http://127.0.0.1:8090>.
 
-Then set `bug` and `ready-for-agent` on an issue. The first of these commands ends all work and keeps it stopped, also after a restart. The second lets work start again ([restart and stop](docs/controller.md#restart-and-stop)):
+Then set `bug` and `ready-for-factory` on an issue. The first of these commands ends all work and keeps it stopped, also after a restart. The second lets work start again ([restart and stop](docs/controller.md#restart-and-stop)):
 
 ```sh
 docker exec factory factory stop
@@ -74,7 +74,7 @@ What a directory may hold is in [docs/factory-format.md](docs/factory-format.md)
 | | [Review factory](factories/review) | [Bugfix factory](factories/bugfix) |
 |---|---|---|
 | **Works on** | pull requests | issues |
-| **Starts** | with the label `ready-for-review`; on the factory's own drafts by itself | with the labels `bug` and `ready-for-agent` |
+| **Starts** | with the label `ready-for-review`; on the factory's own drafts by itself | with the labels `bug` and `ready-for-factory` |
 | **Result** | its findings as a comment, never an approval | a draft pull request with the test and the fix, which becomes ready once a review finds nothing that must be fixed |
 | **Model** | Opus 5.6 | Opus 5.6 chooses the next step, Sonnet 5.6 writes test and fix |
 
@@ -91,7 +91,7 @@ What a directory may hold is in [docs/factory-format.md](docs/factory-format.md)
 
 ## Documentation
 
-[Acceptance run](docs/acceptance.md) · [Controller](docs/controller.md) · [Factory format](docs/factory-format.md) · [GitHub App](docs/github-app.md) · [Page](docs/page.md) · [Evidence record](docs/evidence-record.md) · [Trial set](trials/review/README.md) · [Spec](docs/spec/review-and-bugfix-factory.md) · [Decisions](docs/adr/) · [Glossary](GLOSSARY.md)
+[Acceptance run](docs/acceptance.md) · [Controller](docs/controller.md) · [Factory format](docs/factory-format.md) · [GitHub App](docs/github-app.md) · [Page](docs/page.md) · [Evidence record](docs/evidence-record.md) · [Trial set](trials/review/README.md) · [Specs](docs/spec/) · [Decisions](docs/adr/) · [Glossary](GLOSSARY.md)
 
 ## Contributing
 
