@@ -5,6 +5,8 @@ Date: 2026-12-27
 
 The design comes from the grilling session of 2026-12-27 with the maintainer. What was decided while writing is under [Decided after the session](#decided-after-the-session).
 
+**Changed since:** issues are released with `ready-for-factory` instead of `ready-for-agent`, which now stands for a Claude session ([spec of the feature factory](feature-factory.md#github)).
+
 Terms are those of [AMP's glossary](https://github.com/pmkDev/agent-microbox-platform/blob/main/GLOSSARY.md); new ones are in [GLOSSARY.md](../../GLOSSARY.md) and under [Terms](#terms).
 
 ## Problem Statement

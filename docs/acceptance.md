@@ -44,5 +44,5 @@ You need what [Running it](controller.md#running-it) lists, and AMP with agent-m
 1. Switch AMP to real Claude, in the folder of the platform: `deploy/upstream.sh claude` ([its guide](https://github.com/pmkDev/agent-microbox-platform/blob/main/docs/real-claude.md)).
 2. The trial set: `uv run --locked factory trial factories/review trials/review`. Each review may cost $2 at most.
 3. Start [the page](page.md#starting-it), and the controller with both factories. `--max-dollars-per-work-item 5` limits each work item; the last run may exceed it.
-4. Set `bug` and `ready-for-agent` on one issue of the platform. The factory comments there when it has ended, and moves the issue to `ready-for-human` or `needs-info`.
+4. Set `bug` and `ready-for-factory` on one issue of the platform. The factory comments there when it has ended, and moves the issue to `ready-for-human` or `needs-info`.
 5. Export the [records](evidence-record.md), stop the controller, and switch the model off: `deploy/upstream.sh mock`.

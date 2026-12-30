@@ -9,7 +9,7 @@ from factory.github import GitHub
 
 _COLOR = "1D76DB"
 # The states of an issue (docs/spec/review-and-bugfix-factory.md, "GitHub").
-RELEASED = "ready-for-agent"
+RELEASED = "ready-for-factory"
 IN_PROGRESS = "in-progress"
 NEEDS_INFO = "needs-info"
 READY_FOR_HUMAN = "ready-for-human"

@@ -27,7 +27,7 @@ FINDING = {
 CONTROLLER = {"kind": "controller", "name": "controller", "role": "operator"}
 
 REPRODUCE = EXAMPLES / "reproduce"
-RELEASE = "bug", "ready-for-agent"
+RELEASE = "bug", "ready-for-factory"
 
 type Record = dict[str, Any]
 type Export = Callable[[], list[Record]]
@@ -183,7 +183,7 @@ def test_a_record_holds_the_text_of_an_issue_as_it_was_released(
     )
     assert item["commit"] == github.main
     assert record["pullRequest"] is None
-    assert record["release"]["labels"] == ["bug", "ready-for-agent"]
+    assert record["release"]["labels"] == ["bug", "ready-for-factory"]
     assert record["abortReason"] is None
     # The checks alone are a run too, but no attempt at the work.
     baseline, work = record["runs"]

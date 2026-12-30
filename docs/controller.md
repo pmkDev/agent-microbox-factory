@@ -48,7 +48,7 @@ When GitHub or AMP does not answer, is overloaded or, in AMP's case, was killed,
 
 ## Reproducing a bug
 
-An issue with `bug` and `ready-for-agent` gets a test that provably fails because of the bug, or a question ([ADR-0003](adr/0003-proof-of-a-bug-fix.md)). It works on the newest commit of the default branch, in at least two runs:
+An issue with `bug` and `ready-for-factory` gets a test that provably fails because of the bug, or a question ([ADR-0003](adr/0003-proof-of-a-bug-fix.md)). It works on the newest commit of the default branch, in at least two runs:
 
 1. **The baseline:** the checks in the repository's `.amp.toml`, before anything is changed. AMP's agent `scripted` triggers them, so no model is asked. All have to pass. AMP cuts long output; should its answer still be over 10 MiB, the controller cannot read it and the work ends here, too. The result is kept for the commit and serves every issue there. When it stops the work, a later release lets them run again.
 2. **The reproduction:** the worker gets the issue's title, its text and the comments of people with write access, as they were when the work began. It writes one test and says what came of it in a [file](#the-reproduction-file). AMP runs the checks again, with its patch.
@@ -70,7 +70,7 @@ The controller itself judges the proof, by what its own git makes of the patch. 
 | `ready-for-human` | Everything else: the pull request is ready to be merged, or a draft needs a person, the bug is reproduced and the blueprint has no fix for it, a fix touches a file that it must not, a check is red already, the repository has no checks, the patch touches other files, a check did not come to an end, or the run failed. | A report, with the test and the end of what the checks printed. |
 | none of them | A person merged the pull request before the work on it was over. | That the factory does nothing more. |
 
-**To let the factory work on it again,** say in a comment or in the issue's text what is new, and set `ready-for-agent` again. The comments of people without write access are not read, so repeat what matters in them. A release while the work is going on is taken up after it.
+**To let the factory work on it again,** say in a comment or in the issue's text what is new, and set `ready-for-factory` again. The comments of people without write access are not read, so repeat what matters in them. A release while the work is going on is taken up after it.
 
 That a test fails for the reported reason stays a judgement: read it. The controller goes by what a check prints, and a program can print anything: a test that prints another one's name can deceive it. In doubt it says that nothing is proven.
 
@@ -193,7 +193,9 @@ The foreman writes one file, `.factory/step.json`, and the controller discards t
 
 ## Release
 
-The label is the release: it says that the work may cost money. The controller asks GitHub who set each label that a trigger needs, and what right that account has now.
+The label is the release: it says that the work may cost money. An issue is released by `ready-for-factory`, together with the label that says which factory, such as `bug`. `ready-for-agent` starts no work on an issue: it hands the issue to a Claude session. The factory leaves that label alone, so do not set both.
+
+The controller asks GitHub who set each label that a trigger needs, and what right that account has now.
 
 | | Starts | Otherwise |
 |---|---|---|

@@ -24,7 +24,7 @@ from fake_github import FakeGitHub, Item, Request
 
 FOREVER = 1_000_000
 FACTORY = EXAMPLES / "reproduce"
-RELEASE = "bug", "ready-for-agent"
+RELEASE = "bug", "ready-for-factory"
 
 
 @pytest.fixture(autouse=True)
@@ -260,7 +260,7 @@ def test_a_red_baseline_is_kept_until_somebody_releases_the_issue_again(
     state.write_text(old)
     amp.results = {}
     github.unlabel(first, "ready-for-human")
-    github.label(first, "ready-for-agent")
+    github.label(first, "ready-for-factory")
     with start(FACTORY) as controller:
         controller.wait_until(lambda: len(first.said()) == 2)
     assert "The bug is reproduced" in first.said()[1]
@@ -290,7 +290,7 @@ def test_a_bug_that_the_agent_cannot_reproduce_leads_to_its_question(
     assert "could not be reproduced" in said
     assert "Called price() and got 1." in said
     assert "```text\n@everyone, which <b>shop</b>?\n```" in said
-    assert "`ready-for-agent`" in said
+    assert "`ready-for-factory`" in said
 
 
 @pytest.mark.parametrize(
@@ -639,7 +639,7 @@ def test_an_answer_and_a_new_release_bring_another_attempt(
         controller.wait_until(lambda: "needs-info" in issue.labels)
         amp.agent = attempts()
         github.comment(issue, "I expected 2.", by="colleague")
-        github.label(issue, "ready-for-agent")
+        github.label(issue, "ready-for-factory")
         controller.wait_until(lambda: "ready-for-human" in issue.labels)
         looks_again(github, controller)
     assert issue.labels == ["bug", "ready-for-human"]
@@ -655,7 +655,7 @@ def test_a_release_while_it_is_worked_on_is_the_next_work(
     with start(FACTORY) as controller:
         controller.wait_until(lambda: "in-progress" in issue.labels and amp.runs)
         github.edit(issue, text="It is 1, and should be 2.")
-        github.label(issue, "ready-for-agent")
+        github.label(issue, "ready-for-factory")
         looks_again(github, controller)
         assert len(amp.runs) == 1
         amp.still_running = 0
@@ -701,7 +701,7 @@ def test_an_issue_between_two_runs_keeps_its_place(
         end_runs(amp)
         controller.wait_until(lambda: "AMP answered 503" in controller.output())
         looks_again(github, controller)
-        assert second.labels == ["bug", "ready-for-agent"]
+        assert second.labels == ["bug", "ready-for-factory"]
         amp.refusal, amp.still_running = None, 0
         controller.wait_until(lambda: has_ended(first) and has_ended(second))
 
@@ -748,9 +748,9 @@ def test_a_release_while_the_first_label_cannot_be_changed_is_the_one_that_holds
     issue = github.open_issue(*RELEASE, text="It is 1.")
     with start(FACTORY) as controller:
         controller.wait_until(lambda: "GitHub answered 502" in controller.output())
-        github.unlabel(issue, "ready-for-agent")
+        github.unlabel(issue, "ready-for-factory")
         github.edit(issue, text="It is 1, and should be 2.")
-        github.label(issue, "ready-for-agent")
+        github.label(issue, "ready-for-factory")
         github.trouble = lambda _: None
         controller.wait_until(lambda: has_ended(issue))
         looks_again(github, controller)
@@ -840,9 +840,9 @@ def test_a_state_from_before_this_stage_is_still_read(
         ),
         (
             "automations/issue-released/automation.md",
-            "ready-for-agent",
+            "ready-for-factory",
             "go",
-            "must hold ready-for-agent",
+            "must hold ready-for-factory",
         ),
     ],
 )

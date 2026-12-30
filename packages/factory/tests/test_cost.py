@@ -19,7 +19,7 @@ from fake_amp import FakeAmp
 from fake_github import FakeGitHub
 from interface_client import Interface
 
-RELEASE = "bug", "ready-for-agent"
+RELEASE = "bug", "ready-for-factory"
 FOUND_NOTHING = attempts({}, test=None)
 
 

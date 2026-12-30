@@ -29,7 +29,7 @@ from fake_amp import FakeAmp
 from fake_github import APP, FakeGitHub, Item, Pull, Request
 
 FACTORY = EXAMPLES / "fix"
-RELEASE = "bug", "ready-for-agent"
+RELEASE = "bug", "ready-for-factory"
 GIVE_UP = {"decision": "give_up"}
 SECRET = "ghp_" + "dummysecret0000dummysecret0000"
 

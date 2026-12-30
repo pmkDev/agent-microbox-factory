@@ -27,7 +27,7 @@ What a directory may hold is in [docs/factory-format.md](docs/factory-format.md)
 
 ## The bugfix factory
 
-[`factories/bugfix/`](factories/bugfix) works on issues of agent-microbox-platform that somebody with write access gave the labels `bug` and `ready-for-agent`: first a test that fails, then the fix, then up to two rounds of rework after the review. It is started together with the review factory:
+[`factories/bugfix/`](factories/bugfix) works on issues of agent-microbox-platform that somebody with write access gave the labels `bug` and `ready-for-factory`: first a test that fails, then the fix, then up to two rounds of rework after the review. It is started together with the review factory:
 
 ```sh
 factory run factories/bugfix factories/review …
