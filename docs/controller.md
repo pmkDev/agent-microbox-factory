@@ -4,7 +4,7 @@ The controller is the program that carries out a factory: it finds work on GitHu
 
 **A review is a text by an agent, not a check.** Nothing that the author of the pull request wrote runs while it is made ([below](#what-an-author-can-do)), but what the author wrote is what the agent reads, and it can be talked into missing something.
 
-**So far it can carry out three kinds of factories, for trying them out:** one that reviews pull requests, and one that [reproduces a bug](#reproducing-a-bug) with a test and, if its blueprint says so, [fixes it](#fixing-a-bug) and [reworks the fix after its review](#rework-after-a-review). These two are in [`factories/`](../factories). The third [writes the tests for a feature](#writing-the-tests-for-a-feature) before there is one, and is not shipped yet.
+**So far it can carry out three kinds of factories, for trying them out:** one that reviews pull requests, and one that [reproduces a bug](#reproducing-a-bug) with a test and, if its blueprint says so, [fixes it](#fixing-a-bug) and [reworks the fix after its review](#rework-after-a-review). These two are in [`factories/`](../factories). The third [writes the tests for a feature](#writing-the-tests-for-a-feature) before there is one, has them [reviewed](#reviewing-the-tests-of-a-feature), and is not shipped yet.
 
 ## What it does
 
@@ -106,11 +106,23 @@ After the [baseline](#reproducing-a-bug), the worker gets the issue and the numb
 - Outside the test paths the patch only adds lines. So it can add a shell, for example a function without the behaviour, and cannot change what is there.
 - The patch touches no protected file and adds nothing that looks like a credential.
 
-A patch that touches a protected file, or does more than add lines to the tests that are there, goes to a person at once. When the worker says that a criterion cannot be tested, the ticket gets `needs-info` with its question at once: only a person can change a criterion, and an edit needs a new release. Everything else that proves nothing goes to the [foreman](#the-foreman), as for a bug. When it is proven, the ticket gets `ready-for-human` with a report: each criterion with its tests, the patch and what the checks printed.
+A patch that touches a protected file, or does more than add lines to the tests that are there, goes to a person at once. When the worker says that a criterion cannot be tested, the ticket gets `needs-info` with its question at once: only a person can change a criterion, and an edit needs a new release. Everything else that proves nothing goes to the [foreman](#the-foreman), as for a bug. When it is proven, the tests are [reviewed](#reviewing-the-tests-of-a-feature) if the blueprint has a stage for that. At the end the ticket gets `ready-for-human` with a report: each criterion with its tests, the patch and what the checks printed.
 
 **What the proof does not show:** the controller knows a test by its name only. A name that two tests share, that of a class around them, or one that stands in the message of another test that fails can deceive it. Lines that are only added can still weaken a test that was there, for example with a mark that skips it, and no program notices that. Read the tests.
 
 **An issue with both `bug` and `enhancement`** starts nothing in any factory, and a comment says so once. When one of the two is removed, the release holds and the work starts.
+
+## Reviewing the tests of a feature
+
+A stage with the proof `agreed` comes after one with `specified`. Another worker compares the tests with the ticket, while they can still be changed:
+
+1. **The reviewer only reads** ([ADR-0006](adr/0006-a-reviewer-only-reads.md)). It gets the files with the tests on top, without what configures a run in AMP, and can start no program. Its task has the issue, the criteria with their states and tests, and the patch.
+2. **It is asked** whether each test shows its criterion, whether a wrong feature would pass it, whether a shell is more than a shell, and whether a change to a test that was there follows from a criterion and leaves it its force.
+3. **Its findings decide,** in the [same file](#the-findings-file) as those of a pull request. Without any that must be fixed, the tests are agreed. The foreman is not asked, and nothing that an issue says leaves the review out.
+4. **A finding that must be fixed starts a correction:** a new run of the worker who wrote the tests. It starts from the tests that were reviewed, with the findings in its task, and may change what the earlier run added. Both together are judged by [all the rules](#writing-the-tests-for-a-feature) as one patch for the start commit. Then comes the next review.
+5. **After two corrections** with something still to be fixed the ticket gets `ready-for-human` with the open findings. A factory can set another number (`correctionRounds`); 0 hands the first findings to a person.
+
+A review without a findings file that can be read is none, and a correction that proves nothing changes nothing about the tests before it. In both cases the [foreman](#the-foreman) can ask for another attempt.
 
 ## Fixing a bug
 
@@ -205,7 +217,7 @@ flowchart TD
 - **It works in a box** as the reviewer does: it can read the files of the commit, start no program, and reach neither GitHub nor AMP. AMP runs no checks after it.
 - **Its task for the next run** is added to what the worker is told at that stage and replaces none of it. The run begins with the same files as the first one at that stage and has to prove the same.
 - **Its runs count** for the [limit of a work item](#limits). It is asked, also for the second time, only when two runs are left: its own and the one it can choose. Otherwise the work ends.
-- **It is not asked** where there is one way on, after a review (the findings decide), after a run of its own (nobody judges their own work, so a factory with one worker has no choice to make), when a patch touches a protected file or a fix a test, when another model or the mock model answered, and when the operator stopped the run. The work ends then.
+- **It is not asked** where there is one way on, after a review of a draft or of tests (the findings decide), after a run of its own (nobody judges their own work, so a factory with one worker has no choice to make), when a patch touches a protected file or a fix a test, when another model or the mock model answered, and when the operator stopped the run. The work ends then.
 
 **When the work ends, people get** the last result, or the last proven one if a later stage proved nothing more, and the comment names its run. Below a test without a proven fix they get the last fix that was tried. When the two are long, or that one holds something that looks like a credential, they get only why it failed.
 
@@ -276,10 +288,11 @@ What remains is the text: a title, a patch, a file or an issue can try to talk t
 | Runs for one work item, without the baseline | 10 | `runsPerWorkItem` | `--max-runs-per-work-item` |
 | [Cost](#cost) of one work item, in US dollars | none | `dollarsPerWorkItem` | `--max-dollars-per-work-item` |
 | Runs in AMP at once, over all factories | 3 | | `--max-amp-runs` |
+| [Corrections](#reviewing-the-tests-of-a-feature) after a review of the tests | 2 | `correctionRounds` | |
 | [Rounds of rework](#rework-after-a-review) after a review | 2 | `reworkRounds` | |
 | Hours that a draft waits for its review | 24 | | `--max-review-hours` |
 
-- **The lower one of the two holds.** The operator's options have the same defaults, so a factory's file alone can lower a limit but not raise it. The rounds of rework are the exception: the runs and dollars of the work item bound them.
+- **The lower one of the two holds.** The operator's options have the same defaults, so a factory's file alone can lower a limit but not raise it. Corrections and rounds of rework are the exception: the runs and dollars of the work item bound them.
 - **What is over a limit waits,** the oldest release first. The log says why, and nothing is said on GitHub. Only a work item whose own runs, dollars, rounds or hours are used up ends, with a review or comment that says so.
 - **A run counts** from its start, also when AMP did not answer and does not know it later. A start that AMP refuses does not count.
 - **The baseline** counts as a run in AMP, but not as one of the work item: it costs no model call.

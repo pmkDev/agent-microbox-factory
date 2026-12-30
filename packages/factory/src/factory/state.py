@@ -14,7 +14,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import IO, Any
 
-from factory.criteria import Criterion
+from factory.criteria import Criterion, CriterionState
 from factory.findings import file_of
 from factory.foreman import Way, allowed_ways
 from factory.patch import matching
@@ -67,6 +67,11 @@ class StageWork:
         return self.proof == "fixed"
 
     @property
+    def is_test_review(self) -> bool:
+        """Its worker judges what another one wrote, and changes nothing."""
+        return self.proof == "agreed"
+
+    @property
     def is_review(self) -> bool:
         """No run of this factory: the controller waits for a review of the draft."""
         return self.proof == "reviewed"
@@ -107,6 +112,22 @@ class ProvenPatch:
     patch: str
     # Of the test in it.
     test_name: str = ""
+    # Of a feature, where each criterion stands with these tests.
+    criteria: list[CriterionState] = field(default_factory=list[CriterionState])
+
+    @classmethod
+    def read(cls, kept: dict[str, Any]) -> "ProvenPatch":
+        states = [
+            CriterionState(
+                Criterion(**one["criterion"]),
+                one["state"],
+                tuple((name, fails) for name, fails in one["tests"]),
+            )
+            for one in kept.get("criteria", [])
+        ]
+        fields = dict(kept)
+        fields["criteria"] = states
+        return cls(**fields)
 
 
 @dataclass
@@ -143,8 +164,10 @@ class Assignment:
     pushed_reworks: int = 0
     # The commit on GitHub that the branch is about to be moved to.
     next_commit: str | None = None
-    # How often a review sent the work back, and what the last one said must be fixed.
+    # How often a review of the draft sent the work back, how often one of the tests did, and what
+    # the last one said must be fixed.
     rework_rounds: int = 0
+    correction_rounds: int = 0
     findings: list[str] = field(default_factory=list[str])
 
     @property
@@ -154,18 +177,35 @@ class Assignment:
 
     @property
     def findings_for_rework(self) -> list[str]:
-        """Those that a rework can do something about: it may change no test."""
+        """Those that the worker who gets them can act on: a rework may change no test."""
+        if self.fix is None:
+            return self.findings
         return [one for one in self.findings if not matching([file_of(one)], self.test_paths)]
 
     def patches_before(self, stage: str) -> list[str]:
         """What a run at this stage finds changed in its files. The foreman gets all that is proven
-        to read, a fix is built on it, and another test is written without it."""
-        if stage == BASELINE or (stage != FOREMAN and not self.stages[stage].is_fix):
+        to read, a fix is built on it, and another test is written without it. The tests of a
+        feature are what their review reads, and what a correction starts from."""
+        builds_on = stage == FOREMAN or (
+            stage != BASELINE
+            and (
+                self.stages[stage].is_fix
+                or self.stages[stage].is_test_review
+                or self.is_correction(stage)
+            )
+        )
+        if not builds_on:
             return []
         return [proven.patch for proven in self.proven_patches]
 
+    def is_correction(self, stage: str) -> bool:
+        """Whether a run at this stage goes on from tests that a review found wanting."""
+        return self.stages[stage].proof == "specified" and self.correction_rounds > 0
+
     def prove(self, proven: ProvenPatch) -> None:
-        """The run at the stage in work has proven what it had to."""
+        """The run at the stage in work has proven what it had to. A review proves no patch."""
+        if self.stages[self.stage].is_test_review:
+            return
         if not self.stages[self.stage].is_fix:
             self.test = proven
         elif self.fix is None:
@@ -181,8 +221,13 @@ class Assignment:
 
     @property
     def shown(self) -> StageResult | None:
-        """The result that people get: the last one, but none makes an earlier proof undone."""
-        proven = [result for result in self.results if result.proven]
+        """The result that people get: the last one, but none makes an earlier proof undone. What a
+        review of the tests says is shown next to them."""
+        proven = [
+            result
+            for result in self.results
+            if result.proven and not self.stages[result.stage].is_test_review
+        ]
         return (proven or self.results or [None])[-1]
 
     def go_to(self, stage: str, note: str = "") -> None:
@@ -202,8 +247,8 @@ class Assignment:
         fields["criteria"] = [Criterion(**one) for one in kept.get("criteria", [])]
         fields["results"] = [StageResult(**result) for result in kept["results"]]
         for name in ("test", "fix"):  # they came later, and an older state has none
-            fields[name] = ProvenPatch(**kept[name]) if kept.get(name) else None
-        fields["reworks"] = [ProvenPatch(**rework) for rework in kept.get("reworks", [])]
+            fields[name] = ProvenPatch.read(kept[name]) if kept.get(name) else None
+        fields["reworks"] = [ProvenPatch.read(rework) for rework in kept.get("reworks", [])]
         fields["stages"] = {
             name: StageWork(ways=[Way(**way) for way in work.pop("ways")], **work)
             for name, work in kept["stages"].items()

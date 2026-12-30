@@ -258,6 +258,11 @@ def _states(entries: Sequence[_Entry], criteria: Sequence[Criterion]) -> tuple[C
 
 
 def _shown(states: Sequence[CriterionState]) -> str:
+    return f"**The acceptance criteria**\n\n{as_text(in_words(states))}"
+
+
+def in_words(states: Sequence[CriterionState]) -> str:
+    """Each criterion with its state and its tests."""
     lines = list[str]()
     for one in states:
         number, text = one.criterion.number, one.criterion.text
@@ -267,7 +272,7 @@ def _shown(states: Sequence[CriterionState]) -> str:
             f"   {name}{' (holds already)' if is_mixed and not fails else ''}"
             for name, fails in one.tests
         ]
-    return f"**The acceptance criteria**\n\n{as_text('\n'.join(lines))}"
+    return "\n".join(lines)
 
 
 def _unproven(reason: str, *parts: str) -> Outcome:

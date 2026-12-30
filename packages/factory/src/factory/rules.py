@@ -85,6 +85,7 @@ def _blueprint(parts: Parts) -> Iterator[Problem]:
         proofs = {name: stage[EXTENSION]["proof"] for name, stage in stages.items()}
         yield from _order(ways, proofs)
         yield from _reviews(parts, ways, proofs)
+        yield from _test_reviews(stages, ways, proofs)
         if {"reproduced", "specified"} <= set(proofs.values()):
             reason = (
                 "the proofs 'reproduced' and 'specified' do not go together: a factory works on "
@@ -114,7 +115,7 @@ def _order(ways: Mapping[str, Mapping[str, str]], proofs: Mapping[str, str]) -> 
         yield Problem(FACTORY_FILE, "blueprint", "end cannot be reached from start")
         return
     # What has to be proven before, for each proof that builds on another one.
-    before = {"fixed": "reproduced", "reviewed": "fixed"}
+    before = {"fixed": "reproduced", "reviewed": "fixed", "agreed": "specified"}
     without = {
         proof: _reachable(ways, without={name for name, one in proofs.items() if one == needed})
         for proof, needed in before.items()
@@ -149,6 +150,26 @@ def _reviews(
             if any(proofs.get(target) != "reviewed" for target in ways[rework].values()):
                 reason = "what is reworked after a review needs another one"
                 yield Problem(FACTORY_FILE, f"blueprint.stages.{rework}.to", reason)
+
+
+def _test_reviews(
+    stages: Mapping[str, Any], ways: Mapping[str, Mapping[str, str]], proofs: Mapping[str, str]
+) -> Iterator[Problem]:
+    """A stage whose worker judges the tests of another one. Its findings decide the way on."""
+    authors = {stages[name]["worker"] for name, proof in proofs.items() if proof == "specified"}
+    for name in (name for name, proof in proofs.items() if proof == "agreed"):
+        place, worker = f"blueprint.stages.{name}", stages[name]["worker"]
+        targets = list(ways[name].values())
+        corrections = [target for target in targets if proofs.get(target) == "specified"]
+        if len(targets) != 2 or "end" not in targets or len(corrections) != 1:
+            reason = (
+                "a stage with the proof 'agreed' must lead to end and to one stage with the proof "
+                "'specified', and to nothing else"
+            )
+            yield Problem(FACTORY_FILE, f"{place}.to", reason)
+        if worker in authors:
+            reason = f"must be another worker than the one whose tests it judges, {worker!r}"
+            yield Problem(FACTORY_FILE, f"{place}.worker", reason)
 
 
 def _reachable(

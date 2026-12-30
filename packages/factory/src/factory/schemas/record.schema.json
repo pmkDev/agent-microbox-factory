@@ -115,6 +115,7 @@
               "workItemsPerDay",
               "runsPerWorkItem",
               "dollarsPerWorkItem",
+              "correctionRounds",
               "reworkRounds",
               "ampRuns"
             ]
@@ -156,6 +157,27 @@
                 "name": { "type": "string" },
                 "failsNow": { "type": "boolean", "description": "Whether it fails without the feature." }
               }
+            }
+          }
+        }
+      }
+    },
+    "testReviews": {
+      "description": "Each comparison of a feature's tests with its criteria that came to a result. Only a feature factory has them.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["run", "at", "actor", "findings"],
+        "properties": {
+          "run": { "type": "string" },
+          "at": { "$ref": "#/$defs/time" },
+          "actor": { "$ref": "#/$defs/actor" },
+          "findings": {
+            "type": "object",
+            "required": ["mustFix", "optional"],
+            "properties": {
+              "mustFix": { "type": "integer", "minimum": 0 },
+              "optional": { "type": "integer", "minimum": 0 }
             }
           }
         }

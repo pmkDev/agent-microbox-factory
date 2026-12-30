@@ -17,6 +17,8 @@ class Limits:
     dollars: float | None = None
     # How often findings go back to a worker. Only a factory says that, not the operator.
     rework_rounds: int = 2
+    # The same for the findings of a test review.
+    correction_rounds: int = 2
 
     @classmethod
     def of(cls, limits: dict[str, Any]) -> "Limits":
@@ -27,6 +29,7 @@ class Limits:
             runs=int(limits.get("runsPerWorkItem", cls.runs)),
             dollars=limits.get("dollarsPerWorkItem", cls.dollars),
             rework_rounds=int(limits.get("reworkRounds", cls.rework_rounds)),
+            correction_rounds=int(limits.get("correctionRounds", cls.correction_rounds)),
         )
 
     def within(self, operators: "Limits") -> "Limits":
@@ -39,6 +42,7 @@ class Limits:
                 (one for one in (self.dollars, operators.dollars) if one is not None), default=None
             ),
             rework_rounds=self.rework_rounds,
+            correction_rounds=self.correction_rounds,
         )
 
     def why_no_more(self, cost: Cost | None) -> str | None:

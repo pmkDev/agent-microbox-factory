@@ -202,6 +202,19 @@ class Records:
         with self._change(item) as record:
             record["criteria"] = entries
 
+    def tests_reviewed(self, item: WorkItem, run_id: str, must_fix: int, optional: int) -> None:
+        """Another worker compared the tests for a ticket with its criteria."""
+        entry = {
+            "run": run_id,
+            "at": now(),
+            "actor": _CONTROLLER,
+            "findings": {"mustFix": must_fix, "optional": optional},
+        }
+        with self._change(item) as record:
+            # For a crash see `judged`.
+            others = [r for r in record.get("testReviews", []) if r["run"] != run_id]
+            record["testReviews"] = [*others, entry]
+
     def judged(
         self, item: WorkItem, assignment: Assignment, proof: Proof, commit: str = ""
     ) -> None:

@@ -31,6 +31,12 @@
               "type": "number",
               "exclusiveMinimum": 0
             },
+            "correctionRounds": {
+              "description": "How often findings of a test review go back to the worker who wrote the tests. Needs a stage with the proof agreed.",
+              "type": "integer",
+              "minimum": 0,
+              "default": 2
+            },
             "reworkRounds": {
               "description": "How often findings that must be fixed go back to a worker. Needs a stage with the proof reviewed.",
               "type": "integer",
@@ -57,7 +63,7 @@
       "properties": {
         "proof": {
           "description": "What the controller has to find proven before the stage counts as done.",
-          "enum": ["reproduced", "fixed", "specified", "reviewed", "none"]
+          "enum": ["reproduced", "fixed", "specified", "agreed", "reviewed", "none"]
         }
       }
     },
