@@ -167,6 +167,24 @@ def specifies(
     return agent
 
 
+# The feature, which makes the tests pass.
+BUILT = {"discount.py": "def discounted(price: int) -> int:\n    return price * 9 // 10\n"}
+
+
+def builds(files: dict[str, str] | None = None) -> Agent:
+    """An agent that finds the tests and leaves these files, the feature by default."""
+
+    def agent(folder: Path, _task: str) -> None:
+        assert (folder / "discount.py").read_text() == SHELL
+        answer = {"schemaVersion": 1, "explanation": "A tenth less."}
+        texts = {**(BUILT if files is None else files), ".factory/build.json": json.dumps(answer)}
+        for name, text in texts.items():
+            (folder / name).parent.mkdir(parents=True, exist_ok=True)
+            (folder / name).write_text(text)
+
+    return agent
+
+
 def looks_again(github: FakeGitHub, controller: ControllerProgram, times: int = 3) -> None:
     """Waits until the controller has looked for work this often, from now on."""
 

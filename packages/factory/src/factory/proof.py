@@ -19,7 +19,7 @@ REPRODUCTION_FILE = ".factory/reproduction.json"
 _SCHEMA = "reproduction.schema.json"
 _ANSWER = (REPRODUCTION_FILE, '"tried"')
 FIX_FILE = ".factory/fix.json"
-_FIX_SCHEMA = "fix.schema.json"
+BUILD_FILE = ".factory/build.json"
 # AMP runs the checks on a patch only, so the baseline needs one. No check should mind this file.
 _BASELINE_FILE = ".factory/baseline"
 BASELINE_TASK = f"mkdir -p .factory && echo 'Only the checks matter.' > {_BASELINE_FILE}\n"
@@ -94,7 +94,7 @@ class Outcome:
     # of the test in it. A byte that is not UTF-8 is there as Python's `surrogateescape` has it.
     patch: str = ""
     test_name: str = ""
-    # The work ends with a proven fix, for which a draft can be opened.
+    # The work ends with a proven fix or feature, for which a draft can be opened.
     is_fixed: bool = False
     # Nothing that another run could change: a person has to take over.
     is_final: bool = False
@@ -107,13 +107,50 @@ class Outcome:
     must_fix: int | None = None
     optional: int | None = None
 
+    @property
+    def is_proven(self) -> bool:
+        return self.proof is not None and self.proof.holds
+
+
+@dataclass(frozen=True)
+class Solution:
+    """What makes the tests pass that were written before it."""
+
+    name: str
+    # Where the agent says something about it, and by which schema.
+    file: str
+    schema: str
+    # What is said once it is proven.
+    proven: str
+
+
+FIX = Solution(
+    "fix",
+    FIX_FILE,
+    "fix.schema.json",
+    "The bug is fixed: every check passes, also what failed with the test alone, and the fix "
+    "touches no test and no protected file. Whether it is a good fix is for people to judge.",
+)
+BUILD = Solution(
+    "feature",
+    BUILD_FILE,
+    "build.schema.json",
+    "The feature is built: every check passes, also what failed with the tests alone, and the "
+    "feature touches no test and no protected file. Whether it is a good one is for people to "
+    "judge.",
+)
+
 
 def reproduction_schema() -> str:
     return schema_text(_SCHEMA)
 
 
 def fix_schema() -> str:
-    return schema_text(_FIX_SCHEMA)
+    return schema_text(FIX.schema)
+
+
+def build_schema() -> str:
+    return schema_text(BUILD.schema)
 
 
 def has_ended(check: Check) -> bool:
@@ -218,61 +255,59 @@ def judge_reproduction(
     )
 
 
-def judge_fix(
+def judge_solution(
+    kind: Solution,
     patch: bytes,
     checks: Sequence[Check],
     outputs: Mapping[str, str],
     test_paths: Iterable[str],
     protected_paths: Iterable[str],
 ) -> Outcome:
-    """What the run of a worker proves that was to fix the bug. It started from the old commit plus
-    the test that fails because of the bug."""
+    """What the run of a worker proves that was to fix the bug, or to build the feature. It started
+    from the old commit plus the tests that fail without that."""
+    what = kind.name
     try:
         everything = read_patch(patch.decode(errors="surrogateescape"))
     except UnreadablePatchError as error:
-        return _not_fixed("The patch of the run cannot be read.", as_text(str(error)))
-    changes = [change for change in everything if change.paths != frozenset({FIX_FILE})]
-    said = f"**What the agent says about it**\n\n{_explanation(patch)}"
+        return _unsolved(what, "The patch of the run cannot be read.", as_text(str(error)))
+    changes = [change for change in everything if change.paths != frozenset({kind.file})]
+    said = f"**What the agent says about it**\n\n{_explanation(kind, patch)}"
 
     paths = {path for change in changes for path in change.paths}
     forbidden = [*ALWAYS_PROTECTED, *protected_paths]
-    for patterns, what in ((test_paths, "tests"), (forbidden, "protected files")):
+    for patterns, files in ((test_paths, "tests"), (forbidden, "protected files")):
         if touched := matching(paths, patterns):
-            outcome = _not_fixed(f"The fix touches {what}.", shown_paths(touched), said)
+            outcome = _unsolved(what, f"The {what} touches {files}.", shown_paths(touched), said)
             return replace(outcome, is_final=True)
     if own := sorted(path for path in paths if path.split("/")[0] == ".factory"):
-        reason = "The fix touches .factory/, which is for the answers of agents only."
-        return _not_fixed(reason, shown_paths(own), said)
+        reason = f"The {what} touches .factory/, which is for the answers of agents only."
+        return _unsolved(what, reason, shown_paths(own), said)
     if not changes:
-        return _not_fixed("The run changed nothing.", said)
+        return _unsolved(what, "The run changed nothing.", said)
     if adds_credential(changes):
-        return _not_fixed(CREDENTIAL_ADDED, said)
+        return _unsolved(what, CREDENTIAL_ADDED, said)
     shown = f"**The patch**\n\n{shown_patch(changes)}"
     if not checks:
-        return _not_fixed("AMP ran no checks on the patch.", said, shown)
+        return _unsolved(what, "AMP ran no checks on the patch.", said, shown)
     if wrong := [check for check in checks if check.result != "passed"]:
         results = shown_checks(checks, wrong, outputs)
-        return _not_fixed("Not every check passes with the fix.", results, said, shown)
+        return _unsolved(what, f"Not every check passes with the {what}.", results, said, shown)
     # Without the patch: whoever reads this has it next to it, in the pull request.
-    fixed = (
-        "The bug is fixed: every check passes, also what failed with the test alone, and the fix "
-        "touches no test and no protected file. Whether it is a good fix is for people to judge."
-    )
-    text = "\n\n".join([fixed, said, shown_checks(checks, [], outputs)])
+    text = "\n\n".join([kind.proven, said, shown_checks(checks, [], outputs)])
     return Outcome(text, proof=Proof(True), patch=joined(changes))
 
 
-def _explanation(patch: bytes) -> str:
-    """The proof does not need it. So a fix without one counts all the same."""
+def _explanation(kind: Solution, patch: bytes) -> str:
+    """The proof does not need it. So a patch without one counts all the same."""
     try:
-        answer = read_answer(patch.decode(errors="replace"), FIX_FILE, _FIX_SCHEMA)
+        answer = read_answer(patch.decode(errors="replace"), kind.file, kind.schema)
     except NoAnswerError as error:
         return f"Nothing that can be used:\n\n{as_text(without_credentials(str(error)))}"
     return as_text(without_credentials(answer["explanation"]))
 
 
-def _not_fixed(reason: str, *parts: str) -> Outcome:
-    text = "\n\n".join(["The fix is not proven.", reason, *parts])
+def _unsolved(what: str, reason: str, *parts: str) -> Outcome:
+    text = "\n\n".join([f"The {what} is not proven.", reason, *parts])
     return Outcome(text, aborted=reason, proof=Proof(False, reason))
 
 

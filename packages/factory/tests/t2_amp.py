@@ -337,6 +337,77 @@ exit 0
 """
 
 
+SPECIFY = """\
+set -eu
+mkdir -p tests .factory
+printf '%s\n' '# test_sold_shows_how_many' 'test "$(sh shop.sh sold)" = 0' > tests/sold.sh
+printf '%s\n' '# test_without_sold_it_says_open' 'test "$(sh shop.sh)" = open' > tests/open.sh
+echo '# sold is not there yet' >> shop.sh
+cat > .factory/specification.json <<END
+{"schemaVersion": 1, "changedTests": [], "summary": "sold is a shell.", "criteria": [
+  {"criterion": 1, "question": null,
+    "tests": [{"name": "test_sold_shows_how_many", "failsNow": true}]},
+  {"criterion": 2, "question": null,
+    "tests": [{"name": "test_without_sold_it_says_open", "failsNow": false}]}]}
+END
+exit 0
+"""
+BUILD = f"""\
+set -eu
+if test -e tests/sold.sh; then
+  mkdir -p .factory
+  echo 'if test "${{1:-}}" = sold; then echo 0; else echo open; fi' > shop.sh
+  echo '{{"schemaVersion": 1, "explanation": "It counts."}}' > .factory/build.json
+  exit 0
+fi
+{SPECIFY}"""
+# It has the tests to read, and nothing that would have AMP install or run something.
+AGREE = """\
+set -eu
+test -e tests/sold.sh
+test ! -e .amp.toml
+mkdir -p .factory
+echo '{"schemaVersion": 1, "findings": []}' > .factory/findings.json
+exit 0
+"""
+STORE = {
+    ".amp.toml": """\
+[checks]
+tests = '''
+failed=0
+for t in tests/*.sh; do sh "$t" || { echo "FAILED: $(head -n 1 "$t")"; failed=1; }; done
+exit "$failed"
+'''
+""",
+    "shop.sh": "echo open\n",
+    "tests/old.sh": "test -e shop.sh\n",
+}
+
+
+def test_a_ticket_becomes_a_draft_in_boxes(
+    github: FakeGitHub, key_file: Path, tmp_path: Path
+) -> None:
+    factory = shutil.copytree(EXAMPLES / "build", tmp_path / "factory")
+    for name, script in (("implementer", BUILD), ("reviewer", AGREE)):
+        text = worker("scripted", "none", script).replace("foreman", "implement", 1)
+        (factory / "workers" / name / "worker.md").write_text(text)
+    github.push_main(STORE)
+    criteria = "- [ ] sold shows how many\n- [ ] Without it the shop is open\n- [ ] Clear (by hand)"
+    text = f"## Acceptance criteria\n\n{criteria}\n"
+    issue = github.open_issue("enhancement", "ready-for-factory", text=text)
+    work_until(lambda: "ready-for-human" in issue.labels, factory, github, key_file, tmp_path)
+    (comment,) = issue.said()
+    assert "The feature is built in the draft #2" in comment, comment
+    pull = github.pulls[2]
+    assert pull.draft
+    assert pull.closes == [1]
+    states = [line.split(" | ")[2] for line in pull.text.splitlines() if line.startswith("| ")][1:]
+    assert states == ["proven", "held before", "by hand"]
+    changed = ("log", "--reverse", "--format=", "--name-only", f"{github.main}..{pull.head}")
+    first = ["shop.sh", "tests/open.sh", "tests/sold.sh"]
+    assert github.show(*changed).split() == [*first, "shop.sh"]
+
+
 def test_a_bug_is_fixed_in_boxes_and_the_foreman_chooses_the_way(
     github: FakeGitHub, key_file: Path, tmp_path: Path
 ) -> None:

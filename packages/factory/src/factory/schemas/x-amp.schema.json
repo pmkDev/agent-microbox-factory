@@ -63,7 +63,7 @@
       "properties": {
         "proof": {
           "description": "What the controller has to find proven before the stage counts as done.",
-          "enum": ["reproduced", "fixed", "specified", "agreed", "reviewed", "none"]
+          "enum": ["reproduced", "fixed", "specified", "agreed", "built", "reviewed", "none"]
         }
       }
     },

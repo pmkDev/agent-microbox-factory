@@ -52,6 +52,7 @@ def _registry() -> Registry[Any]:
     documents = [
         *(file for file in published.iterdir() if file.name.endswith(".json")),
         schemas / "x-amp.schema.json",
+        schemas / "build.schema.json",
         schemas / "findings.schema.json",
         schemas / "fix.schema.json",
         schemas / "trial.schema.json",

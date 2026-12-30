@@ -65,8 +65,9 @@ class StageWork:
     skill_files: str = ""
 
     @property
-    def is_fix(self) -> bool:
-        return self.proof == "fixed"
+    def is_solution(self) -> bool:
+        """Its worker makes the tests pass that were proven before: a fix, or a feature."""
+        return self.proof in ("fixed", "built")
 
     @property
     def is_test_review(self) -> bool:
@@ -163,7 +164,7 @@ class Assignment:
     is_asked: bool = False
     refusal: str = ""
     # The test that fails because of the bug, and then the fix on top of it. For a feature, the
-    # tests of its criteria.
+    # tests of its criteria, and then the feature.
     test: ProvenPatch | None = None
     fix: ProvenPatch | None = None
     # Each builds on the one before. The draft has this many of them.
@@ -196,7 +197,7 @@ class Assignment:
         builds_on = stage == FOREMAN or (
             stage != BASELINE
             and (
-                self.stages[stage].is_fix
+                self.stages[stage].is_solution
                 or self.stages[stage].is_test_review
                 or self.is_correction(stage)
             )
@@ -221,7 +222,7 @@ class Assignment:
         """The run at the stage in work has proven what it had to. A review proves no patch."""
         if self.stages[self.stage].is_test_review:
             return
-        if not self.stages[self.stage].is_fix:
+        if not self.stages[self.stage].is_solution:
             self.test = proven
         elif self.fix is None:
             self.fix = proven

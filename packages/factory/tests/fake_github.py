@@ -464,7 +464,10 @@ class FakeGitHub:
             author=dict(APP),
             branch=asked["head"],
             draft=asked["draft"],
-            closes=[int(n) for n in re.findall(r"^Fixes #(\d+)$", asked["body"], re.MULTILINE)],
+            closes=[
+                int(n)
+                for n in re.findall(r"^(?:Fixes|Closes) #(\d+)$", asked["body"], re.MULTILINE)
+            ],
             text=asked["body"],
             opened_at=self.now(),
         )

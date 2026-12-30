@@ -22,8 +22,9 @@ Terms from AMP (run, run interface, run log, factory state, check, agent definit
 | **Specification** | The patch of the run that writes the tests for a feature: tests, and shells where they are needed. | spec (the document under `docs/spec/`) |
 | **Test review** | The comparison of a specification with the acceptance criteria by another worker, before anything is built. | review (that of a pull request) |
 | **Correction** | A new specification after a test review with must-fix findings. | rework (that of a fix) |
+| **Proven, held before** | The state of a criterion once the feature is built: one of its tests failed before, or none did. All checks pass with the feature. | done, tested |
 | **Shell** | Code outside the test paths that only makes a test run: a function, type or option without behaviour. | stub, mock |
-| **Rework** | A new fix after a review with must-fix findings. | retry (the same stage again after it failed) |
+| **Rework** | A change to the fix or the feature after a review of its draft with must-fix findings. | retry (the same stage again after it failed) |
 | **Evidence record** | The file that ties together all that happened to one work item ([docs/evidence-record.md](docs/evidence-record.md)). | audit log |
 | **Trial set** | Pull requests with planted bugs, as folders in `trials/`, by which a review factory is measured ([trials/review/README.md](trials/review/README.md)). | benchmark (the Open Factory Spec's own format, refused so far) |
 | **Target repository** | A repository that a factory works on, named in its `factory.yaml`. | |

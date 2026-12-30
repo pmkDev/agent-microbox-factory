@@ -1,6 +1,6 @@
 # agent-microbox-factory
 
-Turns released GitHub issues into reviewed pull requests with a proof. You set a label on a bug report. One agent writes a test that fails because of the bug, another run fixes the bug without touching that test, and a reviewer reads the result with fresh eyes. You get a pull request to read and merge, or a comment that says why the work stopped and what there is so far.
+Turns released GitHub issues into reviewed pull requests with a proof. You set a label on a bug report. One agent writes a test that fails because of the bug, another run fixes the bug without touching that test, and a reviewer reads the result with fresh eyes. A ticket for a feature goes the same way: its acceptance criteria become tests first. You get a pull request to read and merge, or a comment that says why the work stopped and what there is so far.
 
 Every agent works in a microVM of [agent-microbox](https://github.com/pmkDev/agent-microbox), started by [AMP](https://github.com/pmkDev/agent-microbox-platform). A small program, the controller, is the only part with rights on GitHub. **It never merges.**
 
@@ -21,9 +21,9 @@ flowchart LR
 
 December 2026: in development, tried out by its maintainer on AMP's own repository.
 
-- **Works today:** a [review factory](factories/review) and a [bugfix factory](factories/bugfix), [limits](docs/controller.md#limits) for runs and cost, an [evidence record](docs/evidence-record.md) of each work item, and a [page](docs/page.md) that shows it all.
-- **Tried with real Claude** (Opus 5.5 and Sonnet 5.5; the factories have since moved to 5.6): the review factory found all nine bugs planted in its [trial set](trials/review/README.md). Together the two fixed and reviewed [one real bug](https://github.com/pmkDev/agent-microbox-platform/issues/187) in 61 minutes and for $0.66, by AMP's estimate, and the fix is merged ([pull request](https://github.com/pmkDev/agent-microbox-platform/pull/231)). [The acceptance run](docs/acceptance.md) says what did not work and how to repeat it.
-- **Not shown yet:** a rework on the real GitHub, a pull request from a fork, a hard bug, and a run with the 5.6 models. One run is a sample, no rate.
+- **Works today:** a [review factory](factories/review), a [bugfix factory](factories/bugfix) and a [feature factory](factories/feature), [limits](docs/controller.md#limits) for runs and cost, an [evidence record](docs/evidence-record.md) of each work item, and a [page](docs/page.md) that shows it all.
+- **Tried with real Claude** (Opus 5.5 and Sonnet 5.5; the factories have since moved to 5.6): the review factory found all nine bugs planted in its [trial set](trials/review/README.md). Together the review and the bugfix factory fixed and reviewed [one real bug](https://github.com/pmkDev/agent-microbox-platform/issues/187) in 61 minutes and for $0.66, by AMP's estimate, and the fix is merged ([pull request](https://github.com/pmkDev/agent-microbox-platform/pull/231)). [The acceptance run](docs/acceptance.md) says what did not work and how to repeat it.
+- **Not shown yet:** the feature factory with a real model, a rework on the real GitHub, a pull request from a fork, a hard bug, and a run with the 5.6 models. One run is a sample, no rate.
 
 ![The page after the acceptance run: work items of both factories, with their runs, times and costs](docs/images/acceptance-page.png)
 
@@ -39,13 +39,13 @@ cd agent-microbox-factory
 ```
 
 1. **AMP:** install it, switch it to [real Claude](https://github.com/pmkDev/agent-microbox-platform/blob/main/docs/real-claude.md), and make it [reachable](https://github.com/pmkDev/agent-microbox-platform/blob/main/docs/run-interface.md#reaching-it) on this machine. While the mock model answers, the factory waits.
-2. **The target repository:** the bugfix factory needs an [`.amp.toml`](https://github.com/pmkDev/agent-microbox-platform/blob/main/docs/repository-config.md) there with the checks that a fix has to pass.
+2. **The target repository:** the bugfix and the feature factory need an [`.amp.toml`](https://github.com/pmkDev/agent-microbox-platform/blob/main/docs/repository-config.md) there with the checks that a fix or a feature has to pass.
 3. **The GitHub App:** [create it, apply the rules and install it](docs/github-app.md). The factory works as this private App of yours. The rules keep it from merging and from everyone else's branches. Adapt the rule files first ([what to change](docs/github-app.md#apply-the-rules)): they name the maintainer's account, and Renovate, which you may not use.
-4. **The factories:** the two in [`factories/`](factories) name the maintainer's repositories. Copy them, and change `repositories` and, for bug fixes, `testPaths` and `protectedPaths` in `factory.yaml` ([format](docs/factory-format.md)). Read the prompts in `workers/` and `stages/` too: those of the bugfix factory describe AMP's repository. Then [check them](#check-a-factory-directory).
-5. **The controller:** [build it, create the labels and start it](docs/controller.md#running-it) with both factories. Set a limit, for example `--max-dollars-per-work-item 5`. If you want the page of step 6, do [step 1 of its guide](docs/page.md#starting-it) first: it makes a folder and adds two lines to this command.
+4. **The factories:** the three in [`factories/`](factories) name the maintainer's repositories. Copy them, and change `repositories` and, for bugs and features, `testPaths` and `protectedPaths` in `factory.yaml` ([format](docs/factory-format.md)). Read the prompts in `workers/` and `stages/` too: those of the bugfix and the feature factory describe AMP's repository. Then [check them](#check-a-factory-directory).
+5. **The controller:** [build it, create the labels and start it](docs/controller.md#running-it) with the factories that you want. Set a limit, for example `--max-dollars-per-work-item 5`; it holds for each work item of every factory. The feature factory needs `--max-runs-per-work-item 30`. It brings a limit of $10 for a ticket itself, and the lower one holds. If you want the page of step 6, do [step 1 of its guide](docs/page.md#starting-it) first: it makes a folder and adds two lines to this command.
 6. **The page,** if you want it: [start it](docs/page.md#starting-it) and open <http://127.0.0.1:8090>.
 
-Then set `bug` and `ready-for-factory` on an issue. The first of these commands ends all work and keeps it stopped, also after a restart. The second lets work start again ([restart and stop](docs/controller.md#restart-and-stop)):
+Then set `bug` and `ready-for-factory` on an issue, or `enhancement` and `ready-for-factory` on a ticket that lists its [acceptance criteria](docs/controller.md#writing-the-tests-for-a-feature). The first of these commands ends all work and keeps it stopped, also after a restart. The second lets work start again ([restart and stop](docs/controller.md#restart-and-stop)):
 
 ```sh
 docker exec factory factory stop
@@ -69,23 +69,24 @@ packages/factory/tests/examples/bugfix: accepted
 
 What a directory may hold is in [docs/factory-format.md](docs/factory-format.md).
 
-## The two factories
+## The factories
 
-| | [Review factory](factories/review) | [Bugfix factory](factories/bugfix) |
-|---|---|---|
-| **Works on** | pull requests | issues |
-| **Starts** | with the label `ready-for-review`; on the factory's own drafts by itself | with the labels `bug` and `ready-for-factory` |
-| **Result** | its findings as a comment, never an approval | a draft pull request with the test and the fix, which becomes ready once a review finds nothing that must be fixed |
-| **Model** | Opus 5.6 | Opus 5.6 chooses the next step, Sonnet 5.6 writes test and fix |
+| | [Review factory](factories/review) | [Bugfix factory](factories/bugfix) | [Feature factory](factories/feature) |
+|---|---|---|---|
+| **Works on** | pull requests | issues about a bug | tickets with acceptance criteria |
+| **Starts** | with the label `ready-for-review`; on the factory's own drafts by itself | with the labels `bug` and `ready-for-factory` | with the labels `enhancement` and `ready-for-factory` |
+| **Result** | its findings as a comment, never an approval | a draft pull request with the test and the fix, which becomes ready once a review finds nothing that must be fixed | the same with the tests for the criteria and the feature; it says of each criterion whether it is proven, held before or is left to a person |
+| **Model** | Opus 5.6 | Opus 5.6 chooses the next step, Sonnet 5.6 writes test and fix | Opus 5.6 chooses the next step and reviews the tests before the feature is built, Sonnet 5.6 writes tests and feature |
 
 - **A label starts work only when somebody with write access set it.** It allows the cost, too.
-- **The bugfix factory needs a review factory** for the same repository, started together with it.
-- **The controller judges the proof, not an agent:** the test has to fail before the fix, the fix may touch neither a test nor a protected file, and every check has to pass afterwards ([how](docs/controller.md#reproducing-a-bug)).
+- **The bugfix and the feature factory need a review factory** for the same repository, started together with it.
+- **The controller judges the proof, not an agent:** a test has to fail before the fix or the feature, which may touch neither a test nor a protected file, and every check has to pass afterwards ([how](docs/controller.md#reproducing-a-bug)).
 
 ## Limits
 
 - **A review is a text by an agent, not a check.** What the author of a pull request wrote can talk it into missing something. It only reads: nothing of the pull request runs while it is made ([what an author can do](docs/controller.md#what-an-author-can-do)).
 - **A proof shows that a test failed and now passes,** not that it fails for the reported reason. Read the test and the fix before you merge.
+- **A feature can pass every test and still do something else besides.** The proof is about the criteria that have a test.
 - **A check that fails by chance ends the work** on an issue, because the checks have to pass before anything is changed.
 - **The App can rewrite releases on GitHub.** [No rule there covers that](docs/github-app.md#the-rule-for-tags).
 

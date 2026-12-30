@@ -16,8 +16,8 @@ from typing import NoReturn
 
 from factory.amp import KILLED, Amp, Run, UnansweredStartError
 from factory.answer import NoAnswerError
-from factory.criteria import before_any_run, criteria_in
-from factory.draft import commits_of, text_of
+from factory.criteria import before_any_run, criteria_in, with_feature
+from factory.draft import commits_of, feature_text, text_of
 from factory.findings import (
     as_text,
     holds_credential,
@@ -52,12 +52,14 @@ from factory.limits import Allowed, Limits
 from factory.plan import RULES_FILES, SCRIPTED, Plan, Trigger, Work, next_run, stage_task
 from factory.proof import (
     BASELINE_TASK,
+    BUILD,
+    FIX,
     Outcome,
     Proof,
     broken_baseline,
     has_ended,
-    judge_fix,
     judge_reproduction,
+    judge_solution,
 )
 from factory.record import Outputs, Records
 from factory.release import NoRelease, release_of, release_of_draft
@@ -323,10 +325,11 @@ class Controller:
         )
 
     def _is_other_release_in_work(self, item: WorkItem) -> bool:
-        """An issue is worked on once at a time. Its new release waits until the work has ended."""
+        """An issue is worked on once at a time, by whichever factory. Its new release waits until
+        the work has ended."""
         return item.kind == "issue" and any(
-            (other.factory, other.kind, other.repository, other.number)
-            == (item.factory, item.kind, item.repository, item.number)
+            (other.kind, other.repository, other.number)
+            == (item.kind, item.repository, item.number)
             and other.in_work
             for other in self._state.items.values()
         )
@@ -818,7 +821,8 @@ class Controller:
             self._records.judged(item, item.assignment, outcome.proof)
         if outcome.criteria:
             self._records.criteria(item, outcome.criteria)
-            self._records.changed_tests(item, outcome.changed_tests)
+            if item.assignment.stages[stage].proof == "specified":
+                self._records.changed_tests(item, outcome.changed_tests)
         if outcome.must_fix is not None:
             optional = outcome.optional or 0
             self._records.tests_reviewed(item, run_id, outcome.must_fix, optional)
@@ -850,14 +854,20 @@ class Controller:
             gone = _nothing(item, "The patch of the run cannot be judged.", str(error))
             return replace(gone, is_final=True)
         work, ran = assignment.stages[assignment.stage], (patch, run.checks, printed)
-        is_fix, paths = work.is_fix, (assignment.test_paths, assignment.protected_paths)
+        paths = assignment.test_paths, assignment.protected_paths
         if work.proof == "specified":
             outcome = judge_specification(*ran, assignment.criteria, *paths)
+        elif work.proof == "built":
+            built = with_feature(assignment.test.criteria if assignment.test else ())
+            outcome = judge_solution(BUILD, *ran, *paths)
+            outcome = replace(outcome, criteria=built if outcome.is_proven else ())
+        elif work.is_solution:
+            outcome = judge_solution(FIX, *ran, *paths)
         else:
-            outcome = (judge_fix if is_fix else judge_reproduction)(*ran, *paths)
+            outcome = judge_reproduction(*ran, *paths)
         baseline = self._state.baseline(item)
         # What it builds on.
-        builds_on = is_fix or assignment.is_correction(assignment.stage)
+        builds_on = work.is_solution or assignment.is_correction(assignment.stage)
         before = [proven.run_id for proven in assignment.proven_patches] if builds_on else []
         runs = _known(baseline.run_id if baseline else None, *before, run_id)
         return replace(
@@ -904,7 +914,7 @@ class Controller:
     ) -> Outcome | None:
         """The end of the work after a run at a stage, or None when it goes on."""
         stage = assignment.stage
-        proven = outcome.proof is not None and outcome.proof.holds
+        proven = outcome.is_proven
         assignment.results.append(
             StageResult(
                 stage=stage,
@@ -953,8 +963,13 @@ class Controller:
         """What must be fixed goes back to the worker who wrote the tests, as often as the factory
         allows. Nobody is asked about that."""
         assignment.findings = findings
+        ways, work = assignment.stages[assignment.stage].ways, assignment.stages
         if not findings:
-            return _ended(assignment)
+            built = [w.stage for w in ways if w.stage != END and work[w.stage].is_solution]
+            if not built:
+                return _ended(assignment)
+            assignment.go_to(built[0])
+            return None
         allowed, found = self._limits_of(item).correction_rounds, _count(len(findings))
         if assignment.correction_rounds >= allowed:
             if allowed:
@@ -962,9 +977,8 @@ class Controller:
             what = f"The test review found {found}, and the factory allows no more corrections."
             return _instead(assignment, READY_FOR_HUMAN, what)
         assignment.correction_rounds += 1
-        ways = assignment.stages[assignment.stage].ways
-        proof_of = {name: work.proof for name, work in assignment.stages.items()}
-        assignment.go_to(next(w.stage for w in ways if proof_of.get(w.stage) == "specified"))
+        specify = (w.stage for w in ways if w.stage != END and work[w.stage].proof == "specified")
+        assignment.go_to(next(specify))
         self._say(f"{item}: {found} in the tests, correction {assignment.correction_rounds}")
         return None
 
@@ -1082,21 +1096,26 @@ class Controller:
             optional=len(findings) - must_fix,
         )
 
-    # --- The draft of a fix ---------------------------------------------------------------------
+    # --- The draft of a fix or a feature --------------------------------------------------------
 
     def _draft(self, item: WorkItem, assignment: Assignment) -> None:
-        """Opens the draft for a proven fix, and makes the result say so; or why there is none.
-        Raises the error of a service that may answer later."""
+        """Opens the draft for a proven fix or feature, and makes the result say so; or why there
+        is none. Raises the error of a service that may answer later."""
         failed = self._try_draft(item, assignment, item.result or "")
         if failed is not None:
             fitting = _fit_to_post(item, failed)
             self._records.result(item, fitting)
             item.result = fitting.text
         else:
+            draft = f"in the draft #{item.draft}"
+            done = (
+                f"The feature is built {draft}: new tests fail without it"
+                if assignment.criteria
+                else f"The bug is fixed {draft}: a new test fails without the fix"
+            )
             item.result = (
-                f"The bug is fixed in the draft #{item.draft}: a new test fails without the fix, "
-                "and with it every check passes. The proof is there. Whether it is merged is for "
-                "people to decide."
+                f"{done}, and with it every check passes. The proof is there. Whether it is merged "
+                "is for people to decide."
             )
         item.needs_draft = False
         self._keep(item)
@@ -1105,19 +1124,20 @@ class Controller:
         """Opens the draft, or says why there is none. `result` is what came of the fix."""
         test, fix = assignment.test, assignment.fix
         if test is None or fix is None:
-            raise AssertionError("only a proven fix gets a draft")
+            raise AssertionError("only what is proven gets a draft")
+        what, tests = ("feature", "tests") if assignment.criteria else ("fix", "test")
         # This answer tells when the issue is gone.
         self._github.labels_of(item.repository, item.number)
         try:
-            number = self._open_draft(item, test, fix, result)
+            number = self._open_draft(item, assignment, test, fix, result)
         except (_NoDraftError, UnusablePatchError, OtherFilesError, RefusedRequestError) as error:
             if isinstance(error, RefusedRequestError) and _may_pass(error):
                 raise
-            reason = f"There is a fix, but no pull request was opened: {error}."
+            reason = f"There is a {what}, but no pull request was opened: {error}."
             self._say(f"{item}: no draft: {error}")
             where = (
-                f"AMP has the test as the patch of the run `{test.run_id}` and the fix, which "
-                f"builds on it, as that of the run `{fix.run_id}`."
+                f"AMP has the {tests} as the patch of the run `{test.run_id}` and the {what}, "
+                f"which builds on it, as that of the run `{fix.run_id}`."
             )
             text = f"No pull request was opened.\n\n{as_text(str(error))}\n\n{where}"
             return Outcome(f"{text}\n\n{result}", aborted=reason)
@@ -1127,11 +1147,18 @@ class Controller:
         self._keep(item)
         return None
 
-    def _open_draft(self, item: WorkItem, test: ProvenPatch, fix: ProvenPatch, result: str) -> int:
+    def _open_draft(
+        self,
+        item: WorkItem,
+        assignment: Assignment,
+        test: ProvenPatch,
+        fix: ProvenPatch,
+        result: str,
+    ) -> int:
         """The number of the draft. What an earlier try left on GitHub is
         used, so that there are never two."""
-        where = item.repository
-        branch = _branch_of(item)
+        where, branch = item.repository, _branch_of(item)
+        solved = "Build the feature" if assignment.criteria else "Fix the bug"
         # First, because it is there whatever has happened since.
         opened = self._github.own_pull(where, branch)
         if opened is not None:
@@ -1148,9 +1175,13 @@ class Controller:
         test_files, fix_files = made.commits
         there = self._github.branch(where, branch)
         if there is None:
-            first = f"Add a test that fails because of issue {item.number}"
+            first = (
+                f"Add the tests for the feature of issue {item.number}"
+                if assignment.criteria
+                else f"Add a test that fails because of issue {item.number}"
+            )
             commit = self._github.commit(where, item.commit, made.start, first, test_files)
-            second = f"Fix the bug of issue {item.number}"
+            second = f"{solved} of issue {item.number}"
             commit = self._github.commit(where, commit, test_files.tree, second, fix_files)
             self._github.create_branch(where, branch, commit)
         else:
@@ -1162,10 +1193,14 @@ class Controller:
         self._keep(item)
         baseline = self._state.baseline(item)
         checked = baseline.run_id if baseline else None
-        text = text_of(item.number, item.commit, checked, test, fix, result)
+        text = (
+            feature_text(item.number, item.commit, checked, assignment, test, fix, result)
+            if assignment.criteria
+            else text_of(item.number, item.commit, checked, test, fix, result)
+        )
         # Not the issue's own title. Anybody may have written that, and with a squash it becomes a
         # commit message on the default branch, where "closes #7" counts.
-        title = f"Fix the bug of issue #{item.number}"
+        title = f"{solved} of issue #{item.number}"
         # Once more: making the commits took a while.
         self._refuse_when_changed(item)
         return self._github.open_draft(where, branch, title, text)
@@ -1231,7 +1266,10 @@ class Controller:
         commit, files = there
         if commit == item.draft_commit:
             if assignment.next_commit is None:
-                what = f"Rework the fix of issue {item.number}, round {assignment.rework_rounds}"
+                thing = "feature" if assignment.criteria else "fix"
+                what = (
+                    f"Rework the {thing} of issue {item.number}, round {assignment.rework_rounds}"
+                )
                 made_commit = self._github.commit(where, commit, before.tree, what, after)
                 # Written down first. GitHub may show the branch as it was for a while after it was
                 # moved, and moving it to the same commit again changes nothing.
@@ -1263,7 +1301,8 @@ class Controller:
             return
         text = (
             f"{mark}\n## Rework by the factory\n\nCommit {commit} answers the review of "
-            f"{item.draft_commit}. It has the same proof as the fix, by the run "
+            f"{item.draft_commit}. It has the same proof as the "
+            f"{'feature' if assignment.criteria else 'fix'}, by the run "
             f"`{rework.run_id}`."
         )
         if in_tests := len(assignment.findings) - len(assignment.findings_for_rework):
@@ -1497,8 +1536,13 @@ def _without_heading(review: str) -> str:
 def _ready(item: WorkItem, assignment: Assignment, number: int) -> Outcome:
     rounds = assignment.rework_rounds
     after = f", after {rounds} round{'s' * (rounds > 1)} of rework," if rounds else ""
+    shown = (
+        "New tests fail without the feature"
+        if assignment.criteria
+        else "A new test fails without the fix"
+    )
     return Outcome(
-        f"The pull request #{number} is ready. A new test fails without the fix, with it every "
+        f"The pull request #{number} is ready. {shown}, with it every "
         f"check passes, and{after} the review of {item.draft_commit} found nothing that must be "
         "fixed. The proof and the review are there. Whether it is merged is for people to decide."
     )
@@ -1583,9 +1627,9 @@ def _ended(assignment: Assignment, *more: str, aborted: str = "") -> Outcome:
     elif result is not last:
         what = "That was proven at an earlier stage. The last run proved nothing more:"
         parts += [what, _quoted(f"{last.stage}: {last.aborted}")]
-        is_fix = assignment.stages[last.stage].is_fix
+        is_solution = assignment.stages[last.stage].is_solution
         fits = len(result.text) + len(last.text) < _LONGEST_REVIEW // 2
-        if is_fix and last.judged and fits and not holds_credential(last.text):
+        if is_solution and last.judged and fits and not holds_credential(last.text):
             parts += [last.text]
         if assignment.findings and assignment.fix is None:
             open_ones = "\n\n".join(map(as_text, assignment.findings))

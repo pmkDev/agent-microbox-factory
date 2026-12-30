@@ -407,7 +407,7 @@ def refusal(start: Start, factory: Path, *changes: tuple[str, str]) -> str:
         ),
         (
             [("        - stage: specify\n          when: Something must be fixed.\n", "")],
-            "must lead to end and to one stage with the proof 'specified', and to nothing else",
+            "must lead to one stage with the proof 'specified' and to end or one with the proof",
         ),
         (
             [

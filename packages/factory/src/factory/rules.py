@@ -11,6 +11,8 @@ from factory.skills import Skill, as_text, packed, skills_of, unpacking
 from factory.subset import EXTENSION
 
 FACTORY_FILE = "factory.yaml"
+# The proofs of what makes the tests pass that were proven before it.
+SOLUTIONS = "fixed", "built"
 # AMP refuses a longer task (its run interface, "Starting a run").
 _LONGEST_TASK = 64 * 1024
 # Of these, what the controller says itself, about the proof of a stage for example.
@@ -96,7 +98,7 @@ def _blueprint(parts: Parts) -> Iterator[Problem]:
             )
             yield Problem(FACTORY_FILE, "blueprint.stages", reason)
 
-    needing = ("reproduced", "fixed", "specified")
+    needing = ("reproduced", "fixed", "specified", "built")
     proven = [name for name, stage in stages.items() if stage[EXTENSION]["proof"] in needing]
     if proven and "testPaths" not in parts.factory.get(EXTENSION, {}):
         *others, last = proven
@@ -118,9 +120,14 @@ def _order(ways: Mapping[str, Mapping[str, str]], proofs: Mapping[str, str]) -> 
         yield Problem(FACTORY_FILE, "blueprint", "end cannot be reached from start")
         return
     # What has to be proven before, for each proof that builds on another one.
-    before = {"fixed": "reproduced", "reviewed": "fixed", "agreed": "specified"}
+    before = {
+        "fixed": ("reproduced",),
+        "reviewed": SOLUTIONS,
+        "agreed": ("specified",),
+        "built": ("agreed",),
+    }
     without = {
-        proof: _reachable(ways, without={name for name, one in proofs.items() if one == needed})
+        proof: _reachable(ways, without={name for name, one in proofs.items() if one in needed})
         for proof, needed in before.items()
     }
     for name, proof in proofs.items():
@@ -128,7 +135,8 @@ def _order(ways: Mapping[str, Mapping[str, str]], proofs: Mapping[str, str]) -> 
             reason = "cannot be reached from start"
             yield Problem(FACTORY_FILE, f"blueprint.stages.{name}", reason)
         elif name in without.get(proof, ()):
-            reason = f"{proof!r} needs a stage with the proof {before[proof]!r} on every way to it"
+            needed = " or ".join(map(repr, before[proof]))
+            reason = f"{proof!r} needs a stage with the proof {needed} on every way to it"
             yield Problem(FACTORY_FILE, f"blueprint.stages.{name}.{EXTENSION}.proof", reason)
 
 
@@ -142,11 +150,11 @@ def _reviews(
         place = f"blueprint.stages.{name}"
         yield from _must_be_foreman(parts, FACTORY_FILE, f"{place}.worker", stages[name]["worker"])
         targets = list(ways[name].values())
-        reworks = [target for target in targets if proofs.get(target) == "fixed"]
+        reworks = [target for target in targets if proofs.get(target) in SOLUTIONS]
         if len(targets) != 2 or "end" not in targets or len(reworks) != 1:
             reason = (
                 "a stage with the proof 'reviewed' must lead to end and to one stage with the "
-                "proof 'fixed', and to nothing else"
+                "proof 'fixed' or 'built', and to nothing else"
             )
             yield Problem(FACTORY_FILE, f"{place}.to", reason)
         for rework in reworks:
@@ -163,14 +171,17 @@ def _test_reviews(
     for name in (name for name, proof in proofs.items() if proof == "agreed"):
         place, worker = f"blueprint.stages.{name}", stages[name]["worker"]
         targets = list(ways[name].values())
-        corrections = [target for target in targets if proofs.get(target) == "specified"]
-        if len(targets) != 2 or "end" not in targets or len(corrections) != 1:
+        # `end` has no proof.
+        if sorted(proofs.get(target, "end") for target in targets) not in (
+            ["end", "specified"],
+            ["built", "specified"],
+        ):
             reason = (
-                "a stage with the proof 'agreed' must lead to end and to one stage with the proof "
-                "'specified', and to nothing else"
+                "a stage with the proof 'agreed' must lead to one stage with the proof "
+                "'specified' and to end or one with the proof 'built', and to nothing else"
             )
             yield Problem(FACTORY_FILE, f"{place}.to", reason)
-        for correction in corrections:
+        for correction in (target for target in targets if proofs.get(target) == "specified"):
             if any(proofs.get(target) != "agreed" for target in ways[correction].values()):
                 reason = "tests that are corrected after a review need another one"
                 yield Problem(FACTORY_FILE, f"blueprint.stages.{correction}.to", reason)
