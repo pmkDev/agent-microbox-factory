@@ -7,7 +7,7 @@ would be released unseen.
 """
 
 import re
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -36,6 +36,9 @@ _PLAIN_HTML = re.compile(
 )
 _TAG_BEGINS = re.compile(r"<[a-z/!?]", re.IGNORECASE)
 _LINE_BEGINS_WITH_TAG = re.compile(r"\n[ \t]*+<[a-z/!?]", re.IGNORECASE)
+_ADDRESS_AT_CODE = re.compile(r"(?:://|www\.)[^\s\0]*+\0", re.IGNORECASE)
+# The backslash belongs to the address for GitHub, so what follows is a tag.
+_ADDRESS_AT_ESCAPE = re.compile(r"(?:://|www\.)[^\s<]*+(?<=\\)<", re.IGNORECASE)
 _CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
 # At the beginning of a line, whatever it is in.
 _WRITTEN_BOX = re.compile(r"[ \t>]*+(?:(?:[-*+]|\d{1,9}[.)])[ \t]++)++\[[ xX]\](?![^ \t])")
@@ -89,15 +92,20 @@ def criteria_in(text: str) -> list[Criterion]:
     if _may_hide(text, tokens) or "X" in seen.get("references", {}):
         return []
     found, open_items, is_under = list[_Item](), list[_Item](), False
-    lines, section, begins = _without_code(text, tokens), list[str](), 0
+    lines, section, boxes, begins = _without_code(text, tokens), dict[int, str](), set[int](), 0
+
+    def ends(line: int) -> None:
+        if is_under:
+            section.update((n, lines[n]) for n in range(begins, min(line, len(lines))))
+
     for number, token in enumerate(tokens):
-        begin = token.map[0] if token.map else 0
+        begin, end = token.map or (0, 0)
         match token.type:
             case "heading_open" if not open_items:
-                section += lines[begins:begin] if is_under else []
+                ends(end)  # with this heading, which may be none for GitHub
                 is_under, begins = _is_title(tokens[number + 1]), begin
             case "html_block" if _HTML_HEADING.search(_HTML_COMMENT.sub("", token.content)):
-                section += lines[begins:begin] if is_under else []
+                ends(end)
                 is_under = False
             case "list_item_open":
                 open_items.append(_Item())
@@ -108,13 +116,14 @@ def criteria_in(text: str) -> list[Criterion]:
                 if not item.parts and (box := _BOX.match(shown)):
                     item.has_box, shown = True, shown[box.end() :]
                     found.append(item)
+                    boxes.add(begin)
                 item.parts.append(shown)
                 if not item.has_box:
                     _add_to_criterion(open_items, shown)
             case _:
                 pass
-    section += lines[begins:] if is_under else []
-    if not _is_plain(section, len(found)):
+    ends(len(lines))
+    if not _is_plain(section, boxes):
         return []
     return [
         Criterion(number, " ".join(" ".join(item.parts).split()), by_hand=_is_by_hand(item))
@@ -132,27 +141,29 @@ def _without_code(text: str, tokens: Sequence[Token]) -> list[str]:
     return lines
 
 
-def _is_plain(section: Sequence[str], found: int) -> bool:
-    """Whether the list has only what every parser of Markdown reads in the same way. `found` is
-    how many boxes this one has read."""
-    text = "\n".join(section)
+def _is_plain(section: Mapping[int, str], boxes: set[int]) -> bool:
+    """Whether the list has only what every parser of Markdown reads in the same way. `boxes` are
+    the lines in which this one has read a box."""
+    text = "\n".join(section.values())
     return (
-        sum(_WRITTEN_BOX.match(line) is not None for line in section) == found
+        {number for number, line in section.items() if _WRITTEN_BOX.match(line)} == boxes
         # The definition of a link or a footnote is not shown, nor is what an image is called.
         and "]:" not in text
+        and "][" not in text
         and "![" not in text
         # A link can have a title.
         and text.count("](") == len(_PLAIN_LINK.findall(text))
         # GitHub leaves out the cells of a table that have no heading. This parser reads no table.
         and not any(
-            "-" in line and set(":|") & set(line) and not line.strip(" \t>:|-") for line in section
+            "-" in line and set(":|") & set(line) and not line.strip(" \t>:|-")
+            for line in section.values()
         )
     )
 
 
 def _may_hide(text: str, tokens: Sequence[Token]) -> bool:
     """Whether something anywhere in the text may make GitHub leave out what comes after it."""
-    if _CONTROL.search(text):
+    if _CONTROL.search(text) or _ADDRESS_AT_ESCAPE.search(text):
         return True
     for token in tokens:
         if token.level >= _DEEPEST - 2:
@@ -165,10 +176,14 @@ def _may_hide(text: str, tokens: Sequence[Token]) -> bool:
         children = token.children or []
         if any(map(_is_strange, children)):
             return True
-        # After a backtick without its pair GitHub's parser can read `<a>` as a tag, not as code.
+        # After a backtick without its pair, or one that GitHub takes into the address before it,
+        # its parser can read `<a>` as a tag, not as code.
         code = [child.content for child in children if child.type == "code_inline"]
-        if any(map(_TAG_BEGINS.search, code)) and any(
-            child.type == "text" and "`" in child.content for child in children
+        around = "".join(
+            "\0" if child.type == "code_inline" else child.content for child in children
+        )
+        if any(map(_TAG_BEGINS.search, code)) and (
+            "`" in around or _ADDRESS_AT_CODE.search(around)
         ):
             return True
     # GitHub shows a footnote, [^name]: text, only when something refers to it.

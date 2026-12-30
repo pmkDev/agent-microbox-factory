@@ -153,6 +153,14 @@ def test_a_table_before_the_heading_changes_nothing() -> None:
         "- [ ] \n  - Two",
         "- [ ] <br>\n\n  Two",
         "10.\n    \n    - [ ] Two",
+        "- > - [ ] Three\n\n10.\n    \n    - [ ] Two",
+        "- \\[ ] Three\n- [ ] <br>\n\n  Two",
+        # Here GitHub sees no heading.
+        "[a]: u(\n---\n\n- [ ] Two",
+        "- [ ] Two http://a`<!--` b\n`-->`",
+        """- [ ] Two www.a.b\\<a href="b'>c">""",
+        "| a\n| -\nb\n---\n\n- [ ] Two",
+        "- [ ] Two [a][hidden]\n\n## Notes\n\n[hidden]: javascript:x",
     ],
 )
 def test_nothing_counts_when_the_list_can_be_read_in_two_ways(more: str) -> None:
