@@ -25,8 +25,9 @@ The schema, with every field, is [`record.schema.json`](../packages/factory/src/
 | Question | Fields |
 |---|---|
 | What was it about? | `factory`, `workItem`: an issue with its title and text as they were released, or a pull request at one commit with the title that its reviewer got |
+| By which factory? | `fingerprint`: the state of [its files](factory-format.md#fingerprint) whose instructions the work got. It is missing until the work begins and in a record from before this field |
 | Who allowed it, and when? | `release`, by a label or, for a draft that the factory opened itself, by its App without one; `approvalsRequired` is always 1 so far |
-| What was done? | `runs`, each with its stage, worker, agent definition, commit, times, status and error |
+| What was done? | `runs`, each with its stage, worker, agent definition, commit, times, status and error, and `controllerVersion`, the [controller](controller.md#which-version-did-it) that started it. A run from before this field has none |
 | With what? | `factoryState` of a run: versions, image, models and more, [as AMP says it](https://github.com/pmkDev/agent-microbox-platform/blob/main/docs/run-interface.md#factory-state) |
 | What came of it? | In a run: the `patch` as SHA-256 and size, or why they are unknown; the results of the repository's own `checks`, and `usage`, the tokens and their cost [as AMP counts them](https://github.com/pmkDev/agent-microbox-platform/blob/main/docs/run-interface.md#usage) |
 | Was it proven? | `proofs`: whether the proof that a stage requires holds, why not, the commit that was judged and the ids of the runs it rests on. For a fix or a rework that is the commit that all runs started from, and the runs are also those of all that it builds on. For a [review of the draft](controller.md#rework-after-a-review) the commit is the draft's, and there is no run: it is in the record of that review. There is none when the work ended before anything could be judged, for example because the run failed |
@@ -46,6 +47,18 @@ The schema, with every field, is [`record.schema.json`](../packages/factory/src/
 - **`startCommit` of a run** is the commit that AMP got. It differs from `commit` when a pull request holds an `.amp.toml` or a `.microbox.toml`: its reviewer gets a commit without them ([ADR-0006](adr/0006-a-reviewer-only-reads.md)). The same holds for a run of the foreman on an issue, and for a review of the tests. A run that fixes a bug, one that reviews or corrects the tests of a feature, and the foreman after a test is proven get a commit that has the tests as well. That commit is made anew for each run and is not on GitHub; its message names the original.
 - **A baseline serves every issue on a commit.** So a proof can name a run that is in the record of another work item, the one it ran for.
 - **Times** are UTC. Those of the release, the merge and other people's reviews are GitHub's, the rest are the controller's.
+
+## Finding the work of one version
+
+When a state of a factory turns out to be bad, its [fingerprint](factory-format.md#fingerprint) finds every work item that it took part in. `factory check` prints it for a directory, and each result on GitHub names it. In the exported records:
+
+```sh
+grep --files-with-matches '"fingerprint": "<fingerprint>"' records/*.json
+```
+
+`"controllerVersion": "0.1.0 (commit <commit>)"` finds in the same way the runs that one controller started. Records without these fields are found by neither: `grep --files-without-match '"fingerprint":' records/*.json` lists them, and those of work that never began.
+
+When the start of a review came to nothing and the factory changed before the next one, the record names the later state.
 
 ## What it does not hold
 

@@ -26,6 +26,7 @@ from factory.plan import Plan
 from factory.record import SCHEMA_VERSION
 from factory.service import RefusedRequestError, ServiceError
 from factory.state import StateError, StopMark, now
+from factory.version import controller_version
 
 INTERFACE_VERSION = 1
 # Of the work items that have ended or never began, the newest. All that are in work are shown.
@@ -169,6 +170,8 @@ def _factory(plan: Plan, allowed: Allowed) -> Json:
     limits = plan.limits.within(allowed.limits)
     return {
         "name": plan.name,
+        "fingerprint": plan.fingerprint,
+        "controllerVersion": controller_version(),
         "repositories": list(plan.repositories),
         "limits": {
             "workItemsAtOnce": limits.at_once,
@@ -190,6 +193,8 @@ def _in_short(name: str, record: Json, github_url: str) -> Json:
     return {
         "id": name,
         "factory": record["factory"],
+        # Older records have none, nor a version for each run.
+        "fingerprint": record.get("fingerprint"),
         "kind": what["kind"],
         "repository": what["repository"],
         "number": what["number"],
@@ -221,6 +226,7 @@ def _run(run: Json) -> Json:
     fields = "id", "stage", "worker", "agent", "model", "startedAt", "endedAt", "status", "error"
     return {
         **_only(run, *fields),
+        "controllerVersion": run.get("controllerVersion"),
         "cost": _cost([run]),
         "checks": [_only(check, "name", "result", "durationMs") for check in run["checks"]],
     }

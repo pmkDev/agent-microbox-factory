@@ -23,6 +23,7 @@ from factory.rules import FACTORY_FILE
 from factory.service import ServiceError
 from factory.state import State, StateError, StopMark
 from factory.trial import Trial, TrialError, Verdict, read_cases, summary
+from factory.version import controller_version
 
 # In the state directory.
 _RECORDS = "records"
@@ -32,6 +33,7 @@ _DETAILS = {"grafana": "http://localhost:3001", "langfuse": "http://localhost:30
 
 def main(arguments: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="factory")
+    parser.add_argument("--version", action="version", version=f"%(prog)s {controller_version()}")
     commands = parser.add_subparsers(dest="command", required=True)
     formatter = argparse.ArgumentDefaultsHelpFormatter
     check = commands.add_parser(
@@ -370,6 +372,7 @@ def _summary(factory: Factory) -> list[str]:
     stages = ", ".join(f"{stage.name} (proof: {stage.proof})" for stage in factory.stages)
     return [
         f"name: {factory.name}",
+        f"fingerprint: {factory.fingerprint}",
         f"repositories: {', '.join(factory.repositories)}",
         f"foreman: {factory.foreman}",
         f"workers: {', '.join(factory.workers)}",

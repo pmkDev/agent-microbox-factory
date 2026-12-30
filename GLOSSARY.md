@@ -5,6 +5,7 @@ Terms from AMP (run, run interface, run log, factory state, check, agent definit
 | Term | Meaning | Avoid |
 |---|---|---|
 | **Factory** | A directory in the Open Factory Spec format that turns one kind of work item into one kind of result ([docs/factory-format.md](docs/factory-format.md)). | pipeline, workflow |
+| **Fingerprint** | SHA-256 over all files of a factory directory: their paths, their contents and whether they can be executed ([docs/factory-format.md](docs/factory-format.md#fingerprint)). The same fingerprint always means the same factory. | version, hash |
 | **Work item** | What a factory works on: an issue for a factory that fixes bugs or builds features, a pull request at one commit for the review factory. | job, task (the text a run gets) |
 | **Controller** | The program that carries out what the factories describe. The only part with rights. | orchestrator |
 | **Foreman** | The agent that chooses the next step. Its proposal is input to the controller, never a command. | orchestrator, manager |

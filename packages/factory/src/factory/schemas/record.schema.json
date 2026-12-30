@@ -25,6 +25,11 @@
   "properties": {
     "schemaVersion": { "const": 1 },
     "factory": { "type": "string", "description": "The name in its factory.yaml." },
+    "fingerprint": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "description": "Of the factory's files whose instructions the work got (docs/factory-format.md). Missing until the work begins, and in older records."
+    },
     "workItem": {
       "type": "object",
       "required": ["kind", "repository", "number", "commit", "title", "text"],
@@ -372,6 +377,10 @@
         "stage": { "type": ["string", "null"] },
         "worker": { "type": ["string", "null"] },
         "agent": { "type": ["string", "null"], "description": "AMP's agent definition." },
+        "controllerVersion": {
+          "type": "string",
+          "description": "Of the controller that started it: its package and the commit its image was built from, or that this is unknown. Older records have none."
+        },
         "model": {
           "type": ["string", "null"],
           "description": "The one that had to answer. Null for an agent without a model."

@@ -78,6 +78,7 @@ from factory.state import (
     now,
     today,
 )
+from factory.version import controller_version
 
 # GitHub takes 65,536 characters.
 _LONGEST_REVIEW = 60_000
@@ -390,6 +391,7 @@ class Controller:
             self._wait(item, wait)
             return
         self._waiting.pop(item.key, None)
+        item.fingerprint = plan.fingerprint
         if item.kind == "issue":
             self._assign(candidate)
             return
@@ -417,6 +419,7 @@ class Controller:
         if outcome is None:
             return False
         item.commit = item.commit or self._github.newest_commit(item.repository)
+        item.fingerprint = candidate.plan.fingerprint
         self._records.criteria(item, before_any_run(criteria))
         self._say(f"{item}: no run: {outcome.aborted}")
         self._finish(item, outcome)
@@ -667,6 +670,7 @@ class Controller:
             agent=work.agent,
             start_commit=bundle.commit,
             started_at=now(),
+            controller_version=controller_version(),
         )
         item.day, item.model = item.day or today(), work.model or item.model
         item.attempts.append(attempt)
@@ -1198,6 +1202,7 @@ class Controller:
             if assignment.criteria
             else text_of(item.number, item.commit, checked, test, fix, result)
         )
+        text += f"\n{_made_by(item)}\n"
         # Not the issue's own title. Anybody may have written that, and with a squash it becomes a
         # commit message on the default branch, where "closes #7" counts.
         title = f"{solved} of issue #{item.number}"
@@ -1314,7 +1319,8 @@ class Controller:
         result = assignment.shown.text if assignment.shown else ""
         if len(result) < _LONGEST_REVIEW and not holds_credential(result):
             text += f"\n\n{result}"
-        self._github.post_comment("pull", item.repository, number, f"{text}\n")
+        text += f"\n\n{_made_by(item)}\n"
+        self._github.post_comment("pull", item.repository, number, text)
 
     def _read_review(
         self, item: WorkItem, assignment: Assignment, number: int, pull: PullState
@@ -1459,7 +1465,8 @@ class Controller:
         # Without any run it is the controller's own question.
         by = " Written by an agent: advice, not an approval." if item.attempts else ""
         text = (
-            f"{_mark(item.key)}\n## {what}\n\n{item.result}\n\n_Commit {item.commit}{run}.{by}_\n"
+            f"{_mark(item.key)}\n## {what}\n\n{item.result}\n\n_Commit {item.commit}{run}.{by}_\n\n"
+            f"{_made_by(item)}\n"
         )
         if item.kind == "issue":
             text += _HOW_TO_GO_ON
@@ -1514,6 +1521,12 @@ def stop_runs(state: State, amp: Amp, say: Callable[[str], None]) -> bool:
 def _mark(key: str) -> str:
     """The first line of what the factory says about this. GitHub does not show it."""
     return f"<!-- agent-microbox-factory {_hash(key)} -->"
+
+
+def _made_by(item: WorkItem) -> str:
+    """Which state of the factory did it, and which controller says so."""
+    known = f"`{item.fingerprint}`" if item.fingerprint else "with an unknown fingerprint"
+    return f"_Factory {known}, controller {controller_version()}._"
 
 
 def _hash(key: str) -> str:

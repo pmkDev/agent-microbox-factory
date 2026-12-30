@@ -42,6 +42,9 @@ def test_a_review_is_shown_from_its_run_to_its_result(
         (done,) = interface.items()
 
     assert (overview["interfaceVersion"], overview["stopped"]) == (1, False)
+    (factory,) = overview["factories"]
+    # What these two say: test_fingerprint.py.
+    assert (len(factory.pop("fingerprint")), bool(factory.pop("controllerVersion"))) == (64, True)
     assert overview["factories"] == [
         {
             "name": "Example review factory",

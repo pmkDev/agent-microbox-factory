@@ -354,6 +354,8 @@ class Records:
         if item is not None and item.commit:
             # An issue gets its commit when its first run is started.
             record["workItem"]["commit"] = item.commit
+        if item is not None and item.fingerprint:
+            record["fingerprint"] = item.fingerprint
         yield record
         _sum_up(record)
         write_json(file, _clean(record))
@@ -463,6 +465,7 @@ def _run(record: Record, item: WorkItem, attempt: Attempt) -> dict[str, Any]:
         if run["repositoryId"] == attempt.repository_id:
             run["id"] = attempt.run_id
             return run
+    version = attempt.controller_version
     record["runs"].append(
         {
             "id": attempt.run_id,
@@ -475,6 +478,7 @@ def _run(record: Record, item: WorkItem, attempt: Attempt) -> dict[str, Any]:
             "commit": item.commit,
             "startCommit": attempt.start_commit,
             "startedAt": attempt.started_at,
+            **({"controllerVersion": version} if version else {}),
             "endedAt": None,
             "status": None,
             "error": None,

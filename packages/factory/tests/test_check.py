@@ -56,8 +56,10 @@ def test_a_valid_directory_is_accepted(example: str) -> None:
 
 
 def test_an_accepted_directory_is_summed_up() -> None:
-    assert check(EXAMPLES / "bugfix").stdout.splitlines()[1:] == [
-        "  name: Example bugfix factory",
+    first, name, fingerprint, *others = check(EXAMPLES / "bugfix").stdout.splitlines()
+    assert (first, name) == (f"{EXAMPLES / 'bugfix'}: accepted", "  name: Example bugfix factory")
+    assert fingerprint.startswith("  fingerprint: ")
+    assert others == [
         "  repositories: acme/shop",
         "  foreman: foreman",
         "  workers: foreman, implementer",
