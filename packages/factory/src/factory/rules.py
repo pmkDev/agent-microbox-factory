@@ -7,6 +7,7 @@ from typing import Any
 
 from factory.documents import DocumentError
 from factory.problem import Problem
+from factory.skills import Skill, as_text, packed, skills_of, unpacking
 from factory.subset import EXTENSION
 
 FACTORY_FILE = "factory.yaml"
@@ -32,7 +33,7 @@ class Parts:
     factory: dict[str, Any]
     workers: Mapping[str, Text]
     automations: Mapping[str, Text]
-    skills: Mapping[str, Text]
+    skills: Mapping[str, Skill]
     # Every other file: its text, or why it cannot be read.
     others: Mapping[str, str | DocumentError]
 
@@ -213,15 +214,13 @@ def _automations(parts: Parts) -> Iterator[Problem]:
 
 def _skills(parts: Parts) -> Iterator[Problem]:
     for skill in parts.skills.values():
-        directory = _skill_name(skill)
-        if skill.head["name"] != directory:
-            reason = f"must be the name of its directory, {directory!r}"
+        if skill.head["name"] != skill.name:
+            reason = f"must be the name of its directory, {skill.name!r}"
             yield Problem(skill.file, "name", reason)
 
 
 def _task_lengths(parts: Parts) -> Iterator[Problem]:
     """What the controller puts into a task from these files, at its longest."""
-    shared = {_skill_name(s): s for s in parts.skills.values() if s.file.startswith("skills/")}
     prompt_files = _prompt_files(parts)
     prompts: dict[str, list[str]] = {name: [""] for name in parts.workers}
     for name, stage in parts.factory["blueprint"]["stages"].items():
@@ -230,31 +229,27 @@ def _task_lengths(parts: Parts) -> Iterator[Problem]:
             prompts.setdefault(stage["worker"], []).append(prompt)
     start = max((_size(automation.body) for automation in parts.automations.values()), default=0)
     for name, worker in parts.workers.items():
-        own = {
-            _skill_name(s): s
-            for s in parts.skills.values()
-            if s.file.startswith(f"workers/{name}/")
-        }
+        skills = skills_of(name, parts.skills)
+        files = _size(unpacking(packed(skills)))
         length = (
             _size(worker.body)
-            + sum(_size(skill.body) for skill in (shared | own).values())
+            + sum(map(_size, as_text(skills)))
+            + files
             + max(map(_size, prompts[name]))
             + start
         )
         if length >= _LONGEST_TASK:
+            packed_files = f", {files} of them the packed files of its skills" if files else ""
             reason = (
                 "its prompt, its skills and the longest prompts of its stages and of the "
                 f"automations take {length} of the {_LONGEST_TASK} bytes that AMP takes as a task"
+                f"{packed_files}"
             )
             yield Problem(worker.file, "", reason)
 
 
 def _size(text: str) -> int:
     return len(text.encode())
-
-
-def _skill_name(skill: Text) -> str:
-    return PurePosixPath(skill.file).parent.name
 
 
 def _foremen(parts: Parts) -> list[str]:

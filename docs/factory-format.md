@@ -28,14 +28,25 @@ README.md                                  # optional, for people; ignored
 workers/<name>/worker.md                   # exactly one worker is the foreman
 workers/<name>/skills/<skill>/SKILL.md     # only for this worker; wins over a shared skill of the same name
 skills/<skill>/SKILL.md                    # for all workers
+(workers/<name>/)skills/<skill>/<file>     # what else the skill needs, in as many directories as it likes
 automations/<name>/automation.md           # what starts the blueprint
 stages/<name>.md                           # prompts that the blueprint refers to; another place is allowed too, at most 10 directories deep
 ```
 
-- Any other file is refused, and so is a worker that is neither the foreman nor in a stage. A skill is its one `SKILL.md`: the controller puts it into the task text, so further files could not reach the agent.
+- Any other file is refused, and so is a worker that is neither the foreman nor in a stage. Next to a `SKILL.md` any regular file is accepted, of up to 1 MiB; see [Skills](#skills).
 - Symbolic links in the directory are refused and not followed.
 - YAML is read strictly: a key that is there twice, a key that is not text (write `"on"`, not `on`), aliases (`*name`), tags (`!!name`) and numbers that are not finite (`.nan`, `.inf`) are errors. A file may have 1 MiB and nest 50 levels.
-- For each worker its prompt, its skills, the longest prompt of its stages and the longest prompt of an automation must stay below 64 KiB together, which is what AMP takes as a task. The issue or pull request comes on top, so stay well below.
+- For each worker its prompt, its skills with their further files in packed form, the longest prompt of its stages and the longest prompt of an automation must stay below 64 KiB together, which is what AMP takes as a task. The issue or pull request comes on top, so stay well below.
+
+## Skills
+
+The text of every skill of a worker stands in its tasks, after the worker's prompt. Before the first one the controller puts a fixed text, because most skills are written for a conversation: nobody answers, so the agent decides itself, and a question that only a person can answer belongs into the file with its answer; other skills cannot be called; and the factory's own instructions come before those of a skill.
+
+**Further files,** such as notes and scripts, are packed into the task, which is a shell command. It unpacks them before the agent starts, with their contents and whether they can be executed, and ends the run when that fails. In the box they are in `/tmp/factory-skills/<skill>/`, and the text of the skill is preceded by the name of that folder. That is outside of the target repository's files, so they are in no patch, no draft and no check.
+
+- A worker's own skill replaces a shared one of the same name with all its files.
+- The files are there for every worker. A reviewer and the foreman have no tool that starts a program, so for them a script is a text.
+- An issue in work keeps the skills and files that it began with.
 
 ## Supported and refused
 
@@ -48,7 +59,7 @@ stages/<name>.md                           # prompts that the blueprint refers t
 | `blueprint` | supported, and required; one level of stages, each with `worker`, `prompt` and `to`, and optionally `displayName`, `description`, `inputs`, `outputs` |
 | Worker | `description`, `workerRole`, `model`, prompt |
 | Automation | `displayName`, `enabled`, `triggers`, prompt; `worker` only if it names the foreman |
-| Skill | `name` (the name of its directory), `description`, `license`, `metadata`, text |
+| Skill | `name` (the name of its directory), `description`, `license`, `metadata`, text, [further files](#skills). Every other field is refused by its name, for example `allowed-tools` and `disable-model-invocation` |
 | `extends` and what belongs to it (`params`, `staffing`, `workers`, `gateOverrides`), `imports/`, `routers/`, `model: router:…`, a directory of a worker, automation or skill that begins with `@`, a stage's `worker: <alias>/<name>` | refused: a factory is one directory |
 | `runners/`, `runner` | refused: AMP and the target repository's `.amp.toml` decide this |
 | `scorers/`, `benchmarks/`, `scorerDefaults` | refused for now, planned later |

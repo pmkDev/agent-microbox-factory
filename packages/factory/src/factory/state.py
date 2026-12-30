@@ -61,6 +61,8 @@ class StageWork:
     # What has to hold before the ways on are open.
     proof: str
     ways: list[Way]
+    # The further files of its worker's skills, `packed`. An older state has none.
+    skill_files: str = ""
 
     @property
     def is_fix(self) -> bool:
@@ -78,6 +80,8 @@ class Foreman:
     agent: str
     model: str
     prompt: str
+    # As in `StageWork`.
+    skill_files: str = ""
 
 
 @dataclass(frozen=True)

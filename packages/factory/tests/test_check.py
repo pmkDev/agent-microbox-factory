@@ -295,8 +295,8 @@ def test_an_extension_inside_x_amp_or_a_filter_is_refused(bugfix: Path) -> None:
     [
         "notes.txt",
         "workers/implementer/notes.md",
-        "workers/implementer/skills/small-changes/scripts/run.sh",
         "skills/loose.md",
+        "skills/no-skill/notes.md",
         "automations/issue-released/more.md",
         "stages/forgotten.md",
     ],
@@ -305,6 +305,32 @@ def test_a_file_that_nothing_uses_is_refused(bugfix: Path, file: str) -> None:
     (bugfix / file).parent.mkdir(parents=True, exist_ok=True)
     (bugfix / file).write_text("text\n")
     assert refusal(bugfix) == [f"{file}: nothing in the factory uses this file"]
+
+
+def test_a_skill_may_have_any_further_files(bugfix: Path) -> None:
+    skill = bugfix / "workers/implementer/skills/small-changes"
+    for name, content in {
+        "notes.md": b"text\n",
+        "scripts/run.sh": b"#!/bin/sh\n",
+        "scripts/data/table.bin": b"\0\xff",
+        "empty": b"",
+        "example/SKILL.md": b"No frontmatter: it is not the skill's own.\n",
+    }.items():
+        (skill / name).parent.mkdir(parents=True, exist_ok=True)
+        (skill / name).write_bytes(content)
+    assert check(bugfix).returncode == 0
+    (skill / "scripts/linked.sh").symlink_to("run.sh")
+    assert refusal(bugfix) == [
+        "workers/implementer/skills/small-changes/scripts/linked.sh: "
+        "symbolic links are not followed"
+    ]
+
+
+@pytest.mark.parametrize("key", ["disable-model-invocation", "allowed-tools", "compatibility"])
+def test_a_field_that_a_skill_cannot_have_is_refused_by_name(bugfix: Path, key: str) -> None:
+    skill = "workers/implementer/skills/small-changes/SKILL.md"
+    edit(bugfix / skill, "name: small", f"{key}: anything\nname: small")
+    assert refusal(bugfix) == [f"{skill}: {key}: unknown key"]
 
 
 def test_a_readme_for_people_is_allowed(bugfix: Path) -> None:
@@ -507,6 +533,24 @@ def test_a_task_that_amp_could_not_take_is_refused(bugfix: Path) -> None:
     (reason,) = refusal(bugfix)
     assert reason.startswith("workers/implementer/worker.md: its prompt, its skills and")
     assert "of the 65536 bytes" in reason
+
+
+def test_further_files_that_do_not_fit_into_a_task_are_refused(bugfix: Path) -> None:
+    """They count as they are packed. Random bytes do not get smaller, repeated ones do."""
+    data = bugfix / "workers/implementer/skills/small-changes/data"
+    data.write_bytes(b"a" * 200 * 1024)
+    assert check(bugfix).returncode == 0
+    data.write_bytes(os.urandom(50 * 1024))
+    (reason,) = refusal(bugfix)
+    assert reason.startswith("workers/implementer/worker.md: its prompt, its skills and")
+    assert reason.endswith("of them the packed files of its skills")
+
+
+def test_a_further_file_that_is_too_large_is_not_read(bugfix: Path) -> None:
+    file = "workers/implementer/skills/small-changes/data"
+    with (bugfix / file).open("wb") as data:
+        data.truncate(1 << 40)
+    assert refusal(bugfix) == [f"{file}: is larger than 1048576 bytes"]
 
 
 def test_a_worker_s_own_skill_replaces_the_shared_one_of_the_same_name(bugfix: Path) -> None:
