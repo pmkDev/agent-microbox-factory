@@ -55,7 +55,7 @@ def test_what_is_hidden_or_only_quoted_is_no_criterion(hidden: str) -> None:
     assert texts(issue) == ["One", "Two"]
 
 
-@pytest.mark.parametrize("code", ["`<!--`", r"\<!--", "`` ` ``", "~~~"])
+@pytest.mark.parametrize("code", ["`<!--`", r"\<!--", "&lt;name>", "1 < 2", "`` ` ``", "~~~"])
 def test_what_only_looks_like_markup_hides_nothing(code: str) -> None:
     issue = f"## Acceptance criteria\n\n- [ ] Strips {code} from it\n- [ ] Two\n"
     first, second = texts(issue)
@@ -104,6 +104,7 @@ def test_the_mark_in_the_middle_is_text() -> None:
         "<!-->\n\n{hidden}",
         "<template>\n\n{hidden}\n\n</template>",
         "<ruby><rp>\n\n{hidden}\n\n</rp></ruby>",
+        '<a href="a">\n<a href="\n\n{hidden}',
         # A placeholder is not shown either.
         "Prints <name>\n\n{hidden}",
     ],
@@ -113,10 +114,20 @@ def test_nothing_counts_when_html_may_hide_a_part(html: str) -> None:
     assert texts(f"## Acceptance criteria\n\n- [ ] One\n\n{hidden}\n\n- [ ] Two\n") == []
 
 
-@pytest.mark.parametrize("before", ["", "> ", "- "])
+@pytest.mark.parametrize("before", ["", "> ", "- ", "- [ ] ", "Text\r"])
 def test_nothing_counts_when_there_is_a_footnote(before: str) -> None:
     footnote = f"{before}[^x]: a\n    - [ ] Hidden"
     assert texts(f"## Acceptance criteria\n\n- [ ] One\n{footnote}\n") == []
+
+
+def test_a_cell_that_a_table_does_not_show_is_not_read() -> None:
+    table = "  | a |\n  |---|\n  | b | (by hand)\n"
+    (criterion,) = criteria_in(f"## Acceptance criteria\n\n- [ ] One\n\n{table}")
+    assert (criterion.text, criterion.by_hand) == ("One a b", False)
+
+
+def test_nothing_counts_when_a_box_is_the_name_of_a_link() -> None:
+    assert texts("## Acceptance criteria\n\n- [ ] One\n- [x] Two\n\n[x]: /u\n") == []
 
 
 def test_nothing_counts_when_a_part_is_nested_too_deep() -> None:

@@ -9,6 +9,7 @@ would be released unseen.
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from typing import Any
 
 from markdown_it import MarkdownIt
 from markdown_it.token import Token
@@ -33,8 +34,8 @@ _PLAIN_HTML = re.compile(
     rf"(?:\s++(?:{_PLAIN_ATTRIBUTES})(?:=(?:\"[^\"<>]*+\"|'[^'<>]*+'|[\w.%\#-]++))?)*+\s*+/?>",
     re.DOTALL | re.IGNORECASE,
 )
-# GitHub shows a footnote only when something refers to it.
-_FOOTNOTE = re.compile(r"(?:[ \t>]|[-*+][ \t]|\d{1,9}[.)][ \t])*+\[\^[^\]]+\]:")
+_TAG_BEGINS = re.compile(r"<[a-z/!?]", re.IGNORECASE)
+_WRITTEN_AS_TEXT = re.compile(r"\\<|&lt;|&#0*60;|&#x0*3c;", re.IGNORECASE)
 # What is nested deeper than this is left out by the parser.
 _DEEPEST = 100
 
@@ -77,8 +78,14 @@ def criteria_in(text: str) -> list[Criterion]:
     Whether a box is ticked says nothing: anybody who writes the text can do that. None, when
     GitHub may hide a part of the text."""
     found, open_items, is_under = list[_Item](), list[_Item](), False
-    tokens = MarkdownIt("commonmark", {"maxNesting": _DEEPEST}).parse(text)
-    if _may_hide(text, tokens):
+    text = text.replace("\r\n", "\n").replace("\r", "\n")  # as Markdown ends a line
+    parser, seen = (
+        MarkdownIt("commonmark", {"maxNesting": _DEEPEST}).enable("table"),
+        dict[str, Any](),
+    )
+    tokens = parser.parse(text, seen)
+    # A link with the name x makes another thing of a box that is ticked.
+    if _may_hide(text, tokens) or "X" in seen.get("references", {}):
         return []
     for number, token in enumerate(tokens):
         match token.type:
@@ -115,15 +122,21 @@ def _may_hide(text: str, tokens: Sequence[Token]) -> bool:
             return True
         if token.type == "html_block" and "<" in _PLAIN_HTML.sub("", token.content):
             return True
+        children = token.children or []
         if any(
             child.type == "html_inline" and not _PLAIN_HTML.fullmatch(child.content)
-            for child in token.children or []
+            for child in children
         ):
+            return True
+        # A tag that never ends is text for this parser. GitHub's may begin a block of HTML there.
+        begun = sum(len(_TAG_BEGINS.findall(c.content)) for c in children if c.type == "text")
+        if begun > len(_WRITTEN_AS_TEXT.findall(token.content)):
             return True
         if token.type in ("fence", "code_block") and token.map:
             begin, end = token.map
             lines[begin:end] = [""] * (end - begin)
-    return any(_FOOTNOTE.match(line) for line in lines)
+    # GitHub shows a footnote, [^name]: text, only when something refers to it.
+    return any("]:" in line.partition("[^")[2] for line in lines)
 
 
 def _add_to_criterion(open_items: Sequence[_Item], shown: str) -> None:
