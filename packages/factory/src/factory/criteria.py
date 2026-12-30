@@ -35,7 +35,7 @@ _PLAIN_HTML = re.compile(
     re.DOTALL | re.IGNORECASE,
 )
 _TAG_BEGINS = re.compile(r"<[a-z/!?]", re.IGNORECASE)
-_WRITTEN_AS_TEXT = re.compile(r"\\<|&lt;|&#0*60;|&#x0*3c;", re.IGNORECASE)
+_LINE_BEGINS_WITH_TAG = re.compile(r"\n[ \t]*+<[a-z/!?]", re.IGNORECASE)
 # What is nested deeper than this is left out by the parser.
 _DEEPEST = 100
 
@@ -79,10 +79,8 @@ def criteria_in(text: str) -> list[Criterion]:
     GitHub may hide a part of the text."""
     found, open_items, is_under = list[_Item](), list[_Item](), False
     text = text.replace("\r\n", "\n").replace("\r", "\n")  # as Markdown ends a line
-    parser, seen = (
-        MarkdownIt("commonmark", {"maxNesting": _DEEPEST}).enable("table"),
-        dict[str, Any](),
-    )
+    parser = MarkdownIt("commonmark", {"maxNesting": _DEEPEST}).disable("text_join")
+    seen = dict[str, Any]()
     tokens = parser.parse(text, seen)
     # A link with the name x makes another thing of a box that is ticked.
     if _may_hide(text, tokens) or "X" in seen.get("references", {}):
@@ -90,8 +88,7 @@ def criteria_in(text: str) -> list[Criterion]:
     for number, token in enumerate(tokens):
         match token.type:
             case "heading_open" if not open_items:
-                title = _shown(tokens[number + 1]).strip().rstrip(":")
-                is_under = title.casefold() == _TITLE
+                is_under = _is_title(tokens[number + 1])
             case "html_block" if _HTML_HEADING.search(_HTML_COMMENT.sub("", token.content)):
                 is_under = False
             case "list_item_open":
@@ -117,26 +114,51 @@ def criteria_in(text: str) -> list[Criterion]:
 def _may_hide(text: str, tokens: Sequence[Token]) -> bool:
     """Whether GitHub may leave out a part of the text that the parser gives."""
     lines = text.split("\n")
+    begins = len(lines)
     for token in tokens:
         if token.level >= _DEEPEST - 2:
             return True
         if token.type == "html_block" and "<" in _PLAIN_HTML.sub("", token.content):
             return True
         children = token.children or []
-        if any(
-            child.type == "html_inline" and not _PLAIN_HTML.fullmatch(child.content)
-            for child in children
+        if any(map(_is_strange, children)):
+            return True
+        # After a backtick without its pair GitHub's parser can read `<a>` as a tag, not as code.
+        code = [child.content for child in children if child.type == "code_inline"]
+        if any(map(_TAG_BEGINS.search, code)) and any(
+            child.type == "text" and "`" in child.content for child in children
         ):
             return True
-        # A tag that never ends is text for this parser. GitHub's may begin a block of HTML there.
-        begun = sum(len(_TAG_BEGINS.findall(c.content)) for c in children if c.type == "text")
-        if begun > len(_WRITTEN_AS_TEXT.findall(token.content)):
+        # At the beginning of a line a tag may begin a block, in which nothing is Markdown.
+        if token.type == "inline" and _LINE_BEGINS_WITH_TAG.search(token.content):
             return True
+        box = _BOX.match(token.content)
+        # Behind a box GitHub takes [name]: address as the definition of a link, and shows nothing.
+        if box and token.content[box.end()] == "[" and "]:" in token.content:
+            return True
+        if token.type == "inline" and _is_title(token) and token.map:
+            begins = min(begins, token.map[0])
         if token.type in ("fence", "code_block") and token.map:
             begin, end = token.map
             lines[begin:end] = [""] * (end - begin)
-    # GitHub shows a footnote, [^name]: text, only when something refers to it.
-    return any("]:" in line.partition("[^")[2] for line in lines)
+    # GitHub shows a footnote, [^name]: text, only when something refers to it. Of a table it leaves
+    # out the cells that have no heading, and this parser reads none.
+    return any("]:" in line.partition("[^")[2] for line in lines) or any(
+        "-" in line and set(":|") & set(line) and not line.strip(" \t>:|-")
+        for line in lines[begins:]
+    )
+
+
+def _is_strange(child: Token) -> bool:
+    """Whether a part of a paragraph has HTML that GitHub may take for more than it is here."""
+    if child.type == "html_inline":
+        return not _PLAIN_HTML.fullmatch(child.content)
+    # A tag that never ends. What was written to be shown, as in \\< or &lt;, has another type.
+    return child.type == "text" and _TAG_BEGINS.search(child.content) is not None
+
+
+def _is_title(inline: Token) -> bool:
+    return _shown(inline).strip().rstrip(":").casefold() == _TITLE
 
 
 def _add_to_criterion(open_items: Sequence[_Item], shown: str) -> None:

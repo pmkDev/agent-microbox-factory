@@ -105,6 +105,10 @@ def test_the_mark_in_the_middle_is_text() -> None:
         "<template>\n\n{hidden}\n\n</template>",
         "<ruby><rp>\n\n{hidden}\n\n</rp></ruby>",
         '<a href="a">\n<a href="\n\n{hidden}',
+        "`&lt;` <a title='\n\n{hidden}\n\n'>",
+        "- a\n<b>\n`<!--`\n\n{hidden}\n\n`-->`",
+        "- a `\n<b>\n<!-- `\n\n{hidden}",
+        "`` `a` `<!--`\n\n{hidden}",
         # A placeholder is not shown either.
         "Prints <name>\n\n{hidden}",
     ],
@@ -120,14 +124,30 @@ def test_nothing_counts_when_there_is_a_footnote(before: str) -> None:
     assert texts(f"## Acceptance criteria\n\n- [ ] One\n{footnote}\n") == []
 
 
-def test_a_cell_that_a_table_does_not_show_is_not_read() -> None:
-    table = "  | a |\n  |---|\n  | b | (by hand)\n"
-    (criterion,) = criteria_in(f"## Acceptance criteria\n\n- [ ] One\n\n{table}")
-    assert (criterion.text, criterion.by_hand) == ("One a b", False)
+@pytest.mark.parametrize(
+    "table",
+    [
+        "\n  | a |\n  |---|\n  | b | (by hand)",
+        "\n  a\n  ---|\n  b | (by hand)",
+        "\n  a\n  :-:\n  b | (by hand)",
+        "1. [ ] Two |\n  |---|",
+    ],
+)
+def test_nothing_counts_when_there_is_a_table_below_the_heading(table: str) -> None:
+    assert texts(f"## Acceptance criteria\n\n- [ ] One\n{table}\n") == []
+
+
+def test_a_table_before_the_heading_changes_nothing() -> None:
+    table = "| a |\n|---|\n| b |"
+    assert texts(f"{table}\n\n## Acceptance criteria\n\n- [ ] One\n") == ["One"]
 
 
 def test_nothing_counts_when_a_box_is_the_name_of_a_link() -> None:
     assert texts("## Acceptance criteria\n\n- [ ] One\n- [x] Two\n\n[x]: /u\n") == []
+
+
+def test_nothing_counts_when_a_criterion_defines_a_link() -> None:
+    assert texts("## Acceptance criteria\n\n- [ ] One\n- [ ] [a]: /u\n  (by hand)\n") == []
 
 
 def test_nothing_counts_when_a_part_is_nested_too_deep() -> None:
