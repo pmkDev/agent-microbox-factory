@@ -182,12 +182,24 @@ def _may_hide(text: str, tokens: Sequence[Token]) -> bool:
         around = "".join(
             "\0" if child.type == "code_inline" else child.content for child in children
         )
+        # In a table, a cell ends in the middle of the code.
         if any(map(_TAG_BEGINS.search, code)) and (
-            "`" in around or _ADDRESS_AT_CODE.search(around)
+            "`" in around or _ADDRESS_AT_CODE.search(around) or any("|" in one for one in code)
         ):
             return True
-    # GitHub shows a footnote, [^name]: text, only when something refers to it.
-    return any("]:" in line.partition("[^")[2] for line in _without_code(text, tokens))
+    # GitHub shows a footnote, [^name]: text, only when something refers to it, and cuts a name that
+    # does not end in its line.
+    lines = _without_code(text, tokens)
+    if any("]" not in end or "]:" in end for line in lines for end in line.split("[^")[1:]):
+        return True
+    # A block of code without an end has another one for GitHub when a list is around it.
+    return any(token.type == "fence" and not _is_closed(token, text) for token in tokens)
+
+
+def _is_closed(fence: Token, text: str) -> bool:
+    begin, end = fence.map or (0, 0)
+    last = text.split("\n")[end - 1]
+    return end - begin > 1 and last.strip(" \t>").startswith(fence.markup)
 
 
 def _is_strange(child: Token) -> bool:

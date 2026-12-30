@@ -158,6 +158,9 @@ def test_a_table_before_the_heading_changes_nothing() -> None:
         # Here GitHub sees no heading.
         "[a]: u(\n---\n\n- [ ] Two",
         "- [ ] Two http://a`<!--` b\n`-->`",
+        "1.\n   \n   ```\n- [ ] Two",
+        "- [ ] [^\n  Drop the tables]",
+        "## Notes\n\n| a | b |\n|---|---|\n| `x | <template> ` |",
         """- [ ] Two www.a.b\\<a href="b'>c">""",
         "| a\n| -\nb\n---\n\n- [ ] Two",
         "- [ ] Two [a][hidden]\n\n## Notes\n\n[hidden]: javascript:x",
