@@ -113,6 +113,10 @@ class Plan:
     def awaits_review(self) -> bool:
         return any(stage.proof == "reviewed" for stage in self.stages)
 
+    @property
+    def has_test_review(self) -> bool:
+        return any(stage.proof == "agreed" for stage in self.stages)
+
     def trigger_for(self, item: Listed) -> Trigger | None:
         """The automation that this issue or pull request starts. A label comes before the way
         that needs none, so that a person can ask for another review of a draft."""

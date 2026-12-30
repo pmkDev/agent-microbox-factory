@@ -149,7 +149,7 @@ review:
     proof: reviewed
 ```
 
-**A stage with the proof `agreed`** comes after one with `specified` on every way. Its `worker` is not the one that wrote the tests. Its `to` names `end` and that stage. The findings decide which of the two is next, so the `when` are for people who read the file:
+**A stage with the proof `agreed`** comes after one with `specified` on every way. Its `worker` is not the one that wrote the tests. Its `to` names `end` and one stage with `specified`, which leads back to a test review. The findings decide which of the two is next, so the `when` are for people who read the file:
 
 ```yaml
 agree:

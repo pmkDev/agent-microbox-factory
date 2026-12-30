@@ -167,6 +167,10 @@ def _test_reviews(
                 "'specified', and to nothing else"
             )
             yield Problem(FACTORY_FILE, f"{place}.to", reason)
+        for correction in corrections:
+            if any(proofs.get(target) != "agreed" for target in ways[correction].values()):
+                reason = "tests that are corrected after a review need another one"
+                yield Problem(FACTORY_FILE, f"blueprint.stages.{correction}.to", reason)
         if worker in authors:
             reason = f"must be another worker than the one whose tests it judges, {worker!r}"
             yield Problem(FACTORY_FILE, f"{place}.worker", reason)

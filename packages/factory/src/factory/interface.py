@@ -175,7 +175,8 @@ def _factory(plan: Plan, allowed: Allowed) -> Json:
             "workItemsPerDay": limits.per_day,
             "runsPerWorkItem": limits.runs,
             "dollarsPerWorkItem": limits.dollars,
-            # None for a factory that waits for no review.
+            # None for a factory that waits for no such review.
+            "correctionRounds": limits.correction_rounds if plan.has_test_review else None,
             "reworkRounds": limits.rework_rounds if plan.awaits_review else None,
         },
     }

@@ -13,12 +13,14 @@ from factories import (
     FEATURE_TESTS,
     SHELL,
     SHOP,
+    STAYS,
     TICKET,
     Start,
     in_turn,
     leaves,
     looks_again,
     nothing,
+    says,
     specifies,
 )
 from fake_amp import FakeAmp
@@ -292,6 +294,38 @@ def test_a_review_that_fails_leaves_the_tests_for_a_person(
     assert "found nothing that must be fixed" not in said
 
 
+def test_a_question_in_a_correction_reaches_the_ticket(
+    github: FakeGitHub, amp: FakeAmp, start: Start
+) -> None:
+    asks = specifies({}, says(1, question="Is 9 or 8 right?"), STAYS)
+    amp.agent = in_turn(specifies(), WEAK, asks)
+    said = said_about(github, start, "needs-info")
+    assert "Is 9 or 8 right?" in said
+    assert "Any lower price would do." not in said
+    assert "The tests so far, which the review found wanting" in said
+
+
+def test_findings_about_corrected_tests_are_no_longer_open(
+    github: FakeGitHub, amp: FakeAmp, start: Start
+) -> None:
+    end = {"decision": "end", "reason": "No review came."}
+    amp.agent = in_turn(specifies(), WEAK, specifies(BETTER), nothing, end)
+    said = said_about(github, start, "ready-for-human")
+    assert "discounted(20), 18" in said
+    assert "Any lower price would do." not in said
+
+
+def test_when_no_run_is_left_the_ticket_says_that_nobody_reviewed_the_tests(
+    github: FakeGitHub, amp: FakeAmp, start: Start, tmp_path: Path
+) -> None:
+    factory = with_rounds(tmp_path, 2)
+    file = factory / "factory.yaml"
+    file.write_text(file.read_text().replace("{correctionRounds: 2}", "{runsPerWorkItem: 2}"))
+    amp.agent = in_turn(specifies())
+    said = said_about(github, start, "ready-for-human", factory)
+    assert "Another worker was to compare these tests with the ticket. That did not happen." in said
+
+
 def test_findings_that_cannot_be_shown_do_not_hide_the_tests(
     github: FakeGitHub, amp: FakeAmp, start: Start, tmp_path: Path
 ) -> None:
@@ -332,6 +366,17 @@ def refusal(start: Start, factory: Path, *changes: tuple[str, str]) -> str:
         (
             [("        - stage: specify\n          when: Something must be fixed.\n", "")],
             "must lead to end and to one stage with the proof 'specified', and to nothing else",
+        ),
+        (
+            [
+                ("- stage: specify\n", "- stage: again\n"),
+                (
+                    "    agree:\n",
+                    "    again:\n      worker: implementer\n      prompt: Correct them.\n"
+                    "      to: end\n      x-amp:\n        proof: specified\n    agree:\n",
+                ),
+            ],
+            "blueprint.stages.again.to: tests that are corrected after a review need another one",
         ),
     ],
 )

@@ -856,7 +856,8 @@ class Controller:
             outcome = (judge_fix if is_fix else judge_reproduction)(*ran, *paths)
         baseline = self._state.baseline(item)
         # What it builds on.
-        before = [proven.run_id for proven in assignment.proven_patches] if is_fix else []
+        builds_on = is_fix or assignment.is_correction(assignment.stage)
+        before = [proven.run_id for proven in assignment.proven_patches] if builds_on else []
         runs = _known(baseline.run_id if baseline else None, *before, run_id)
         return replace(
             outcome,
@@ -919,8 +920,13 @@ class Controller:
             assignment.prove(
                 ProvenPatch(run_id, outcome.patch, outcome.test_name, list(outcome.criteria))
             )
+            if assignment.stages[stage].proof == "specified":
+                assignment.findings = []  # they were about the tests before these
         if assignment.stages[stage].is_test_review and outcome.must_fix is not None:
-            return self._after_test_review(item, assignment, must_fix_in(outcome.text) or [])
+            findings = must_fix_in(outcome.text) or []
+            if outcome.must_fix and not findings:  # never agreed because they got lost
+                findings = [f"{_count(outcome.must_fix)}, which cannot be read from the review."]
+            return self._after_test_review(item, assignment, findings)
         ways = assignment.allowed_ways
         if proven and len(ways) == 1 and ways[0].stage != END:
             assignment.go_to(ways[0].stage)
@@ -1548,6 +1554,16 @@ def _nothing(item: WorkItem, what: str, reason: str) -> Outcome:
 def _ended(assignment: Assignment, *more: str, aborted: str = "") -> Outcome:
     """The work ends with what its runs came to. `aborted` says why there."""
     last, result = assignment.results[-1], assignment.shown or assignment.results[-1]
+    if last is not result and last.label == NEEDS_INFO and assignment.is_correction(last.stage):
+        # Only a person can answer, and another correction would lack the answer as well.
+        earlier = _unless_unfit(
+            "**The tests so far, which the review found wanting**", result.text, len(last.text)
+        )
+        return Outcome(
+            "\n\n".join([last.text, *more, earlier]),
+            NEEDS_INFO,
+            aborted=f"{last.aborted} {aborted}".strip(),
+        )
     parts = [result.text]
     if last.judged and assignment.stages[last.stage].is_test_review:
         parts += [_test_review(assignment, last, len(result.text))]
@@ -1561,6 +1577,8 @@ def _ended(assignment: Assignment, *more: str, aborted: str = "") -> Outcome:
         if assignment.findings and assignment.fix is None:
             open_ones = "\n\n".join(map(as_text, assignment.findings))
             parts += [_unless_unfit("**What must be fixed**", open_ones, len(result.text))]
+    elif assignment.stages[last.stage].proof == "specified" and assignment.awaits_test_review:
+        parts += ["Another worker was to compare these tests with the ticket. That did not happen."]
     return Outcome(
         "\n\n".join([*parts, *more]),
         result.label,

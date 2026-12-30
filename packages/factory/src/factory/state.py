@@ -198,6 +198,14 @@ class Assignment:
             return []
         return [proven.patch for proven in self.proven_patches]
 
+    @property
+    def awaits_test_review(self) -> bool:
+        """Whether the tests that the last run has proven are still to be reviewed."""
+        ways = self.stages[self.results[-1].stage].ways
+        return self.results[-1].proven and any(
+            way.stage in self.stages and self.stages[way.stage].is_test_review for way in ways
+        )
+
     def is_correction(self, stage: str) -> bool:
         """Whether a run at this stage goes on from tests that a review found wanting."""
         return self.stages[stage].proof == "specified" and self.correction_rounds > 0
