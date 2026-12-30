@@ -144,13 +144,18 @@ LOWERS = says(1, ("test_discount_lowers_the_price", True))
 STAYS = says(2, ("test_price_stays_without_discount", False))
 
 
-def specifies(files: dict[str, str] | None = None, *criteria: dict[str, Any]) -> Agent:
+def specifies(
+    files: dict[str, str] | None = None,
+    *criteria: dict[str, Any],
+    changed: tuple[tuple[str, int], ...] = (),
+) -> Agent:
     """An agent that leaves these files and says this about the criteria, by default all right."""
 
     def agent(folder: Path, _task: str) -> None:
         answer = {
             "schemaVersion": 1,
             "criteria": criteria or (LOWERS, STAYS),
+            "changedTests": [{"file": file, "criterion": number} for file, number in changed],
             "summary": "discount.py is a shell.",
         }
         texts = {**(FEATURE_FILES if files is None else files)}

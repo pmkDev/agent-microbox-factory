@@ -818,6 +818,7 @@ class Controller:
             self._records.judged(item, item.assignment, outcome.proof)
         if outcome.criteria:
             self._records.criteria(item, outcome.criteria)
+            self._records.changed_tests(item, outcome.changed_tests)
         if outcome.must_fix is not None:
             optional = outcome.optional or 0
             self._records.tests_reviewed(item, run_id, outcome.must_fix, optional)
@@ -918,7 +919,13 @@ class Controller:
         )
         if proven:
             assignment.prove(
-                ProvenPatch(run_id, outcome.patch, outcome.test_name, list(outcome.criteria))
+                ProvenPatch(
+                    run_id,
+                    outcome.patch,
+                    outcome.test_name,
+                    list(outcome.criteria),
+                    list(outcome.changed_tests),
+                )
             )
             if assignment.stages[stage].proof == "specified":
                 assignment.findings = []  # they were about the tests before these

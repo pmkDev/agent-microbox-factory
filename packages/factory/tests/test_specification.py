@@ -105,6 +105,8 @@ def test_a_released_ticket_gets_tests_that_fail_without_the_feature(
     ]
     (proof,) = kept["proofs"]
     assert (proof["proof"], proof["holds"], len(proof["runs"])) == ("specified", True, 2)
+    assert kept["changedTests"] == []
+    assert "Tests that were there" not in said
 
 
 def test_the_task_has_the_criteria_and_what_counts(
@@ -356,17 +358,6 @@ def test_a_protected_file_goes_to_a_person_at_once(
 ) -> None:
     amp.agent = in_turn(specifies({**FEATURE_FILES, "pyproject.toml": "x\n"}))
     assert "protected files" in said_about(github, start, "ready-for-human")
-    assert len(amp.runs) == 2
-
-
-def test_a_changed_test_goes_to_a_person_at_once(
-    github: FakeGitHub, amp: FakeAmp, start: Start
-) -> None:
-    files = {**FEATURE_FILES, "tests/test_shop.py": "import unittest\n"}
-    amp.agent = in_turn(specifies(files))
-    said = said_about(github, start, "ready-for-human")
-    assert "does more than add lines to the tests" in said
-    assert "```text\ntests/test_shop.py\n```" in said
     assert len(amp.runs) == 2
 
 

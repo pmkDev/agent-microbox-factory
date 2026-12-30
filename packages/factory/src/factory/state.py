@@ -114,6 +114,8 @@ class ProvenPatch:
     test_name: str = ""
     # Of a feature, where each criterion stands with these tests.
     criteria: list[CriterionState] = field(default_factory=list[CriterionState])
+    # Of a feature, the files with tests that were there and are changed (`Outcome.changed_tests`).
+    changed_tests: list[tuple[str, int]] = field(default_factory=list[tuple[str, int]])
 
     @classmethod
     def read(cls, kept: dict[str, Any]) -> "ProvenPatch":
@@ -127,6 +129,7 @@ class ProvenPatch:
         ]
         fields = dict(kept)
         fields["criteria"] = states
+        fields["changed_tests"] = [(file, one) for file, one in kept.get("changed_tests", [])]
         return cls(**fields)
 
 

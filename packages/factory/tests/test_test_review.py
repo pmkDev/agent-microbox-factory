@@ -93,6 +93,17 @@ def with_rounds(folder: Path, rounds: int) -> Path:
 # --- Tests that another worker agrees to ------------------------------------------------------
 
 
+def test_the_reviewer_gets_the_changed_tests_with_their_criterion(
+    github: FakeGitHub, amp: FakeAmp, start: Start
+) -> None:
+    text = SHOP["tests/test_shop.py"].replace("pass", "self.assertTrue(True)")
+    files = {**FEATURE_FILES, "tests/test_shop.py": text}
+    amp.agent = in_turn(specifies(files, changed=(("tests/test_shop.py", 2),)), AGREES)
+    said = said_about(github, start, "ready-for-human")
+    assert "tests/test_shop.py\n   for 2. Without one the price stays" in amp.tasks()[1]
+    assert "tests/test_shop.py\n   for 2. Without one the price stays" in said
+
+
 def test_tests_without_a_finding_that_must_be_fixed_are_agreed(
     github: FakeGitHub, amp: FakeAmp, start: Start, state_dir: Path
 ) -> None:
@@ -187,6 +198,23 @@ def test_a_finding_that_must_be_fixed_leads_to_a_correction_and_another_review(
         ("specified", True),
         ("agreed", True),
     ]
+
+
+def test_a_correction_answers_for_the_tests_that_the_run_before_changed(
+    github: FakeGitHub, amp: FakeAmp, start: Start, state_dir: Path
+) -> None:
+    text = SHOP["tests/test_shop.py"].replace("pass", "self.assertTrue(True)")
+    files = {**FEATURE_FILES, "tests/test_shop.py": text}
+    changed = (("tests/test_shop.py", 2),)
+    # The correction itself leaves the changed file alone.
+    amp.agent = in_turn(
+        specifies(files, changed=changed), WEAK, specifies(BETTER, changed=changed), AGREES
+    )
+    said_about(github, start, "ready-for-human")
+    task = amp.tasks()[2]
+    assert "`changedTests` every file that either of you changed" in task
+    assert "tests/test_shop.py\n   for 2. Without one the price stays" in task
+    assert record(state_dir)["changedTests"] == [{"file": "tests/test_shop.py", "criterion": 2}]
 
 
 def test_a_correction_may_take_away_what_the_run_before_added(

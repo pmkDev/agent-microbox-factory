@@ -9,6 +9,7 @@ from typing import Any
 from factory.amp import Check
 from factory.answer import NoAnswerError, read_answer, schema_text
 from factory.criteria import Criterion, CriterionState
+from factory.definitions import lost_tests
 from factory.findings import as_text
 from factory.labels import NEEDS_INFO
 from factory.patch import Change, UnreadablePatchError, matching, read_patch
@@ -30,7 +31,7 @@ from factory.proof import (
 
 SPECIFICATION_FILE = ".factory/specification.json"
 _SCHEMA = "specification.schema.json"
-_ANSWER = (SPECIFICATION_FILE, '"failsNow"')
+_ANSWER = (SPECIFICATION_FILE, '"failsNow"', '"changedTests"')
 _IN_WORDS = {
     "failing": "fails without the feature",
     "holding": "holds already",
@@ -103,9 +104,11 @@ def judge_specification(
     if refused := _wrong_files(changes, test_paths, protected_paths):
         return replace(refused, text=f"{refused.text}\n\n{said}")
     entries = [_entry(entry) for entry in answer["criteria"]]
-    if wrong := list(_not_fitting(entries, criteria)):
+    changed = sorted({(one["file"], int(one["criterion"])) for one in answer["changedTests"]})
+    wrong = [*_not_fitting(entries, criteria), *_wrong_changes(changed, changes, criteria)]
+    if wrong:
         reason = "What the run says does not fit the criteria."
-        return _unproven(reason, as_text("\n".join(wrong)), said)
+        return _unproven(reason, shown_paths(wrong), said)
     if asked := [entry for entry in entries if entry.question is not None]:
         return _question(asked, criteria, said)
 
@@ -136,11 +139,13 @@ def judge_specification(
         "The tests for this ticket are written, and they fail where they have to: the feature is "
         "not there yet. Whether each test shows its criterion is for people to judge."
     )
+    what_changed = [_shown_changes(changed, criteria)] if changed else []
     return Outcome(
-        "\n\n".join([proven, _shown(states), said, shown, results]),
+        "\n\n".join([proven, _shown(states), *what_changed, said, shown, results]),
         proof=Proof(True),
         patch=joined(changes),
         criteria=states,
+        changed_tests=tuple(changed),
     )
 
 
@@ -159,14 +164,34 @@ def _wrong_files(
     if own := sorted(path for path in paths if path.split("/")[0] == ".factory"):
         reason = "The patch touches .factory/, which is for the answers of agents only."
         return _unproven(reason, shown_paths(own))
+    tests = [change for change in changes if matching(change.paths, test_paths)]
+    if gone := sorted(path for c in tests if not c.is_about_lines for path in c.paths):
+        reason = (
+            "The patch deletes or renames a file with tests, or does something else to it than "
+            "change its lines."
+        )
+        return _for_a_person(reason, gone)
+    if lost := sorted(f"{next(iter(c.paths))}: {name}" for c in tests for name in lost_tests(c)):
+        return _for_a_person("The patch takes a test away from a file.", lost)
     more = {path for change in changes if not change.only_adds for path in change.paths}
-    in_tests = matching(more, test_paths)
-    if elsewhere := sorted(more - set(in_tests)):
+    if elsewhere := sorted(more - set(matching(more, test_paths))):
         reason = "The patch does more than add lines outside of the tests."
         return _unproven(reason, shown_paths(elsewhere))
-    if in_tests:
-        return _for_a_person("The patch does more than add lines to the tests.", in_tests)
     return None
+
+
+def _wrong_changes(
+    named: Sequence[tuple[str, int]], changes: Sequence[Change], criteria: Sequence[Criterion]
+) -> Iterator[str]:
+    """`named` are the files that the agent says it changed, each with a criterion. What is not
+    only added to is a file with tests here."""
+    changed = {path for change in changes if not change.only_adds for path in change.paths}
+    for file in sorted(changed - {file for file, _ in named}):
+        yield f"{file}: lines of it are changed or removed, and no criterion is named for it"
+    for file in sorted({file for file, _ in named} - changed):
+        yield f"{file}: is said to be changed, and none of its lines is"
+    for number in sorted({number for _, number in named} - {one.number for one in criteria}):
+        yield f"{number}: there is no such criterion"
 
 
 def _not_fitting(entries: Sequence[_Entry], criteria: Sequence[Criterion]) -> Iterator[str]:
@@ -273,6 +298,19 @@ def in_words(states: Sequence[CriterionState]) -> str:
             for name, fails in one.tests
         ]
     return "\n".join(lines)
+
+
+def changes_in_words(changed: Sequence[tuple[str, int]], criteria: Sequence[Criterion]) -> str:
+    """Each file with tests that were there and are changed, with its criterion."""
+    texts = {one.number: one.text for one in criteria}
+    return "\n".join(f"{file}\n   for {number}. {texts[number]}" for file, number in changed)
+
+
+def _shown_changes(changed: Sequence[tuple[str, int]], criteria: Sequence[Criterion]) -> str:
+    return (
+        "**Tests that were there and are changed**\n\nRead whether the criterion asks for it.\n\n"
+        f"{as_text(changes_in_words(changed, criteria))}"
+    )
 
 
 def _unproven(reason: str, *parts: str) -> Outcome:
