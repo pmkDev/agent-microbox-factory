@@ -146,7 +146,7 @@ def test_the_reviewer_gets_what_the_controller_gives_and_not_the_answers(
     [
         ({"status": "failed", "error": "out of money"}, "the run ended as failed: out of money"),
         ({"agent": lambda _folder, _task: None}, "the run changed no file"),  # pyright: ignore
-        ({"models": {"value": ["claude-haiku-5-5"]}}, "answered instead of claude-opus-5-5"),
+        ({"models": {"value": ["claude-haiku-5-5"]}}, "answered instead of claude-opus-5-6"),
         ({"refusal": (422, "invalid_request")}, "refused by the test"),
     ],
     ids=["a failed run", "no findings", "another model", "a refused start"],

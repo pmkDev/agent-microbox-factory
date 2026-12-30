@@ -26,8 +26,8 @@ from fake_github import git
 Agent = Callable[[Path, str], None]
 # The agent definitions, and the models that answer them.
 _MODELS = {
-    "claude-judging": ["claude-opus-5-5"],
-    "claude-implementing": ["claude-sonnet-5-5"],
+    "claude-judging": ["claude-opus-5-6"],
+    "claude-implementing": ["claude-sonnet-5-6"],
     "scripted": list[str](),
 }
 _FIELDS = {"agent", "repository_id", "base_commit", "task"}

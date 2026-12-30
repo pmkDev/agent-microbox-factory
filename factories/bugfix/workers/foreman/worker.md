@@ -1,7 +1,7 @@
 ---
 description: Decides how to go on when a run has proven nothing.
 workerRole: foreman
-model: claude-opus-5-5
+model: claude-opus-5-6
 x-amp:
   agent: claude-judging
 ---

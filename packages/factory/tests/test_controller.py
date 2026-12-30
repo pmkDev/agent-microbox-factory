@@ -406,10 +406,10 @@ def test_a_run_that_did_not_succeed_is_no_review_and_is_not_repeated(
 @pytest.mark.parametrize(
     ("answered", "shown"),
     [
-        (["claude-opus-5-5-20261001"], "Model: claude-opus-5-5-20261001."),
+        (["claude-opus-5-6-20261001"], "Model: claude-opus-5-6-20261001."),
         ([], "Model: none."),
         (None, "AMP does not know which model answered."),
-        (["claude-opus-5-5", "claude-haiku-5-5"], "claude-haiku-5-5 answered instead of"),
+        (["claude-opus-5-6", "claude-haiku-5-5"], "claude-haiku-5-5 answered instead of"),
     ],
 )
 def test_the_answers_come_from_the_model_that_the_factory_names(

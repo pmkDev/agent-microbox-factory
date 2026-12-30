@@ -1,7 +1,7 @@
 ---
 description: Judges a change it did not write.
 workerRole: foreman
-model: claude-opus-5-5
+model: claude-opus-5-6
 x-amp:
   agent: claude-judging
 ---

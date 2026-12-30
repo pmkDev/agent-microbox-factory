@@ -152,7 +152,7 @@ x-amp:
   agent: claude-judging
 ```
 
-Required. The name of the AMP [agent definition](https://github.com/pmkDev/agent-microbox-platform/blob/main/GLOSSARY.md) the worker runs as. Whether AMP has one of this name shows only when a run starts.
+Required. The name of the AMP [agent definition](https://github.com/pmkDev/agent-microbox-platform/blob/main/GLOSSARY.md) the worker runs as. Whether AMP has one of this name shows only when a run starts. The definition fixes the model that works, so the worker's `model` has to name the same one: when another model answers, the controller [does not use the result](controller.md).
 
 A run of AMP is a shell command. For `scripted`, AMP's definition without a model, that is the text of the prompts, so the worker's prompt begins with the script and ends it with `exit 0`. For every other definition the controller starts Claude Code with the text as its prompt.
 
