@@ -92,7 +92,7 @@ What a directory may hold is in [docs/factory-format.md](docs/factory-format.md)
 
 ## Documentation
 
-[Acceptance run](docs/acceptance.md) · [Controller](docs/controller.md) · [Factory format](docs/factory-format.md) · [GitHub App](docs/github-app.md) · [Page](docs/page.md) · [Evidence record](docs/evidence-record.md) · [Trial set](trials/review/README.md) · [Specs](docs/spec/) · [Decisions](docs/adr/) · [Glossary](GLOSSARY.md)
+[Acceptance run](docs/acceptance.md) · [Trial of APM](docs/apm-trial.md) · [Controller](docs/controller.md) · [Factory format](docs/factory-format.md) · [GitHub App](docs/github-app.md) · [Page](docs/page.md) · [Evidence record](docs/evidence-record.md) · [Trial set](trials/review/README.md) · [Specs](docs/spec/) · [Decisions](docs/adr/) · [Glossary](GLOSSARY.md)
 
 ## Contributing
 
