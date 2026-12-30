@@ -39,6 +39,10 @@ _LINE_BEGINS_WITH_TAG = re.compile(r"\n[ \t]*+<[a-z/!?]", re.IGNORECASE)
 _ADDRESS_AT_CODE = re.compile(r"(?:://|www\.)[^\s\0]*+\0", re.IGNORECASE)
 # The backslash belongs to the address for GitHub, so what follows is a tag.
 _ADDRESS_AT_ESCAPE = re.compile(r"(?:://|www\.)[^\s<]*+(?<=\\)<", re.IGNORECASE)
+# For GitHub what comes after the blank line can still be in the item.
+_EMPTY_ITEM = re.compile(
+    r"^[ \t>]*+(?:(?:[-*+]|\d{1,9}[.)])[ \t]++)*(?:[-*+]|\d{1,9}[.)])[ \t]*\n[ \t>]*$", re.MULTILINE
+)
 _CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
 # At the beginning of a line, whatever it is in.
 _WRITTEN_BOX = re.compile(r"[ \t>]*+(?:(?:[-*+]|\d{1,9}[.)])[ \t]++)++\[[ xX]\](?![^ \t])")
@@ -163,7 +167,7 @@ def _is_plain(section: Mapping[int, str], boxes: set[int]) -> bool:
 
 def _may_hide(text: str, tokens: Sequence[Token]) -> bool:
     """Whether something anywhere in the text may make GitHub leave out what comes after it."""
-    if _CONTROL.search(text) or _ADDRESS_AT_ESCAPE.search(text):
+    if any(it.search(text) for it in (_CONTROL, _ADDRESS_AT_ESCAPE, _EMPTY_ITEM)):
         return True
     for token in tokens:
         if token.level >= _DEEPEST - 2:
@@ -192,14 +196,15 @@ def _may_hide(text: str, tokens: Sequence[Token]) -> bool:
     lines = _without_code(text, tokens)
     if any("]" not in end or "]:" in end for line in lines for end in line.split("[^")[1:]):
         return True
-    # A block of code without an end has another one for GitHub when a list is around it.
+    # Whether a block of code without an end was meant to go on to here is not certain.
     return any(token.type == "fence" and not _is_closed(token, text) for token in tokens)
 
 
 def _is_closed(fence: Token, text: str) -> bool:
     begin, end = fence.map or (0, 0)
     last = text.split("\n")[end - 1]
-    return end - begin > 1 and last.strip(" \t>").startswith(fence.markup)
+    marks = last.strip(" \t>")
+    return end - begin > 1 and marks.startswith(fence.markup) and not marks.strip(fence.markup)
 
 
 def _is_strange(child: Token) -> bool:
