@@ -210,6 +210,7 @@ def _in_short(name: str, record: Json, github_url: str) -> Json:
         "abortReason": record["abortReason"],
         "limitsHit": [_only(hit, "limit", "allowed", "at") for hit in record["limitsHit"]],
         "findings": findings[-1] if findings else None,
+        "testReviews": [r["findings"] for r in record.get("testReviews", [])],
         "proofs": [_only(p, "stage", "proof", "holds", "reason") for p in record["proofs"]],
         "mergedAt": pull["merge"]["at"] if pull and pull["merge"] else None,
         "runs": [_run(run) for run in runs],
