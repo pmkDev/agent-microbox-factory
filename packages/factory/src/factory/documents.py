@@ -85,15 +85,20 @@ class _StrictLoader(yaml.SafeLoader):
 _StrictLoader.add_constructor("tag:yaml.org,2002:float", _StrictLoader.construct_yaml_float)
 
 
-def read_text(file: Path) -> str:
+def read_bytes(file: Path) -> bytes:
     try:
         if file.stat().st_size > _LARGEST_FILE:
             raise DocumentError(f"is larger than {_LARGEST_FILE} bytes")
-        text = file.read_bytes().decode("utf-8")
-    except UnicodeDecodeError as error:
-        raise DocumentError("not UTF-8 text") from error
+        return file.read_bytes()
     except OSError as error:
         raise DocumentError(f"cannot be read: {error.strerror}") from error
+
+
+def read_text(file: Path) -> str:
+    try:
+        text = read_bytes(file).decode("utf-8")
+    except UnicodeDecodeError as error:
+        raise DocumentError("not UTF-8 text") from error
     return text.replace("\r\n", "\n").replace("\r", "\n")
 
 

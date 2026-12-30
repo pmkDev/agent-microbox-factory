@@ -34,6 +34,8 @@ from factory.proof import (
     reproduction_schema,
 )
 from factory.rules import FACTORY_FILE, SOLUTIONS, Parts
+from factory.skills import as_text as skills_as_text
+from factory.skills import packed, skills_of, unpacking
 from factory.specification import (
     SPECIFICATION_FILE,
     in_words,
@@ -92,6 +94,8 @@ class Stage:
     proof: str
     # Where the blueprint leads from here, once the stage is proven.
     ways: tuple[Way, ...]
+    # The further files of those skills, `packed`.
+    skill_files: str
 
 
 @dataclass(frozen=True)
@@ -171,6 +175,7 @@ class Plan:
             *([] if issues else ["The pull request names no issue that it solves."]),
             f"The title: {pull.title}\n\nThe patch:\n\n{patch}",
             tools=READING_TOOLS,
+            skill_files=first.skill_files,
         )
         return Work(first.name, first.worker, first.agent, first.model, task) if task else None
 
@@ -208,6 +213,7 @@ class Plan:
                     prompt="\n\n".join([stage.instructions, prompt, about, *rules[stage.proof]]),
                     proof=stage.proof,
                     ways=list(stage.ways),
+                    skill_files=stage.skill_files,
                 )
                 for stage in self.stages
             },
@@ -427,7 +433,7 @@ def stage_task(assignment: Assignment, stage: str, note: str = "") -> str | None
     )
     parts = [*before, *([wanted] if note else []), assignment.issue]
     tools = READING_TOOLS if work.is_test_review else ()
-    return as_task(work.agent, work.prompt, *parts, tools=tools)
+    return as_task(work.agent, work.prompt, *parts, skill_files=work.skill_files, tools=tools)
 
 
 def _readable(patch: str) -> str:
@@ -492,6 +498,7 @@ def foreman_task(assignment: Assignment) -> str | None:
             assignment.issue,
             *results[left_out:],
             tools=READING_TOOLS,
+            skill_files=foreman.skill_files,
         )
         if task is not None:
             return task
@@ -506,9 +513,10 @@ def _shown_result(number: int, result: StageResult) -> str:
     )
 
 
-def as_task(agent: str, *parts: str, tools: tuple[str, ...] = ()) -> str | None:
+def as_task(agent: str, *parts: str, skill_files: str, tools: tuple[str, ...] = ()) -> str | None:
+    """The command for a run of this agent, or None when AMP would not take it."""
     text = "\n\n".join(parts).replace("\0", "\ufffd")
-    task = text if agent == SCRIPTED else _claude(text, tools)
+    task = unpacking(skill_files) + (text if agent == SCRIPTED else _claude(text, tools))
     return task if len(task.encode()) <= LONGEST_TASK else None
 
 
@@ -545,7 +553,12 @@ def load_plan(root: Path) -> Plan:
         name=parts.factory["name"],
         repositories=tuple(everywhere),
         stages=tuple(_stage(parts, name, blueprint["stages"][name]) for name in names),
-        foreman=Foreman(foreman, *_agent_and_model(parts, foreman), _instructions(parts, foreman)),
+        foreman=Foreman(
+            foreman,
+            *_agent_and_model(parts, foreman),
+            _instructions(parts, foreman),
+            packed(skills_of(foreman, parts.skills)),
+        ),
         triggers=tuple(
             Trigger(
                 kind=_KINDS[trigger["event"]],
@@ -576,6 +589,7 @@ def _stage(parts: Parts, name: str, stage: dict[str, Any]) -> Stage:
         instructions=f"{_instructions(parts, worker)}\n\n{_prompt(parts, stage)}",
         proof=stage[EXTENSION]["proof"],
         ways=_ways(stage["to"]),
+        skill_files=packed(skills_of(worker, parts.skills)),
     )
 
 
@@ -591,7 +605,8 @@ def _agent_and_model(parts: Parts, name: str) -> tuple[str, str]:
 
 
 def _instructions(parts: Parts, worker: str) -> str:
-    return "\n\n".join([parts.workers[worker].body.strip(), *_skills(parts, worker)])
+    skills = skills_as_text(skills_of(worker, parts.skills))
+    return "\n\n".join([parts.workers[worker].body.strip(), *skills])
 
 
 def _not_yet(parts: Parts) -> Iterator[Problem]:
@@ -673,16 +688,6 @@ def _unasked(to: str | list[dict[str, str]], place: str) -> Iterator[Problem]:
 def _labels(trigger: dict[str, Any]) -> frozenset[str]:
     labels = trigger.get("filter", {}).get("labels", {})
     return frozenset(label.lower() for label in labels.get("all", []))
-
-
-def _skills(parts: Parts, worker: str) -> list[str]:
-    """The skills of a worker, its own before a shared one of the same name."""
-    found: dict[str, str] = {}
-    for kind in ("skills/", f"workers/{worker}/skills/"):
-        for skill in parts.skills.values():
-            if skill.file.startswith(kind):
-                found[PurePosixPath(skill.file).parent.name] = skill.body.strip()
-    return [f"Skill {name}:\n\n{text}" for name, text in sorted(found.items())]
 
 
 def _prompt(parts: Parts, stage: dict[str, Any]) -> str:

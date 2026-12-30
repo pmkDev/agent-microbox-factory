@@ -10,10 +10,17 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from factory.documents import DocumentError, read_markdown, read_text, read_yaml
+from factory.documents import (
+    DocumentError,
+    read_bytes,
+    read_markdown,
+    read_text,
+    read_yaml,
+)
 from factory.problem import Problem, RefusedError
 from factory.rules import FACTORY_FILE, Parts, Text, wrong_between
 from factory.shape import wrong_in_automation, wrong_in_factory, wrong_in_skill, wrong_in_worker
+from factory.skills import SKILL_FILE, Skill, SkillFile
 from factory.subset import DIRECTORIES, EXTENSION, SHARED, Place
 
 _DEEPEST_DIRECTORY = 10
@@ -113,9 +120,36 @@ def _read(root: Path, problems: list[Problem]) -> Parts:
         [f"automations/{n}/automation.md" for n in _names(files, "automations")],
         wrong_in_automation,
     )
-    skills = read_all([file for file in files if _SKILL.fullmatch(file)], wrong_in_skill)
+    skill_texts = read_all([file for file in files if _SKILL.fullmatch(file)], wrong_in_skill)
+
+    def next_to(skill: str) -> tuple[SkillFile, ...]:
+        folder = skill.removesuffix(SKILL_FILE)
+        contents = {
+            file: read(file, read_bytes)
+            for file in files
+            if file.startswith(folder) and file != skill
+        }
+        return tuple(
+            # As git has it, which keeps nothing else of a file's mode.
+            SkillFile(
+                file.removeprefix(folder),
+                content,
+                is_executable=bool((root / file).stat().st_mode & stat.S_IXUSR),
+            )
+            for file, content in contents.items()
+            if content is not None
+        )
+
+    skills = {
+        file: Skill(file, text.head, text.body, next_to(file)) for file, text in skill_texts.items()
+    }
     factory = read(FACTORY_FILE, read_yaml, wrong_in_factory)
     known = {FACTORY_FILE, *workers, *automations, *skills}
+    known |= {
+        f"{file.removesuffix(SKILL_FILE)}{one.path}"
+        for file, skill in skills.items()
+        for one in skill.files
+    }
     return Parts(
         factory=factory or {},
         workers={file.split("/")[1]: text for file, text in workers.items()},

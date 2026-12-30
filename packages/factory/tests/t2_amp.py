@@ -9,17 +9,26 @@ mock model.
 pytest does not collect this file by itself, because of its name.
 """
 
+import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
+import time
 import urllib.request
 from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 from container import container
+from factory.amp import Amp
 from factory.cli import main
+from factory.documents import read_markdown
+from factory.github import Subject
+from factory.handover import bundle_commit, git
+from factory.plan import load_plan
+from factory.skills import FILES_FOLDER
 from fake_github import FakeGitHub
 
 EXAMPLES = Path(__file__).parent / "examples"
@@ -153,6 +162,94 @@ def test_a_pull_request_that_looks_like_a_git_repository_runs_nothing(
         "forge.sh": f"{FORGE}\n",
     }
     assert said in review_by(reviewer, github, key_file, tmp_path, files)
+
+
+# What a skill has next to its SKILL.md: the file, its content, whether it can be executed.
+SKILL_FILES = {
+    "notes.md": (b"Look at the digit 4711.\n", False),
+    "scripts/look.sh": (b"#!/bin/sh\necho looked\n", True),
+    "table.bin": (bytes(range(256)), False),
+}
+# It copies what it finds into the folder whose changes become the patch.
+LOOK = f"""\
+set -eu
+here=$(pwd)
+cd {FILES_FOLDER}
+find . -type f -exec sha256sum {{}} + | sort -k 2 > "$here/seen"
+find . -type f -perm -u+x >> "$here/seen"
+judging/scripts/look.sh >> "$here/seen"
+cd "$here"
+"""
+# The task of a claude- definition calls `claude`. It gets this function, which looks first, and
+# then has the real one work with a model that asks for its tool Read.
+MODEL = (Path(__file__).parent / "box_model.pl").read_text()
+STAND_IN = f"""\
+claude() {{
+cat > /tmp/prompt
+{LOOK}
+cat > /tmp/model.pl <<'MODEL'
+{MODEL}
+MODEL
+perl /tmp/model.pl {FILES_FOLDER}/judging/notes.md /tmp/read &
+trap "kill $!" EXIT
+sleep 2
+NO_PROXY=127.0.0.1 ANTHROPIC_BASE_URL=http://127.0.0.1:4711 command claude "$@" < /tmp/prompt
+grep -o 'Look at the digit 4711' /tmp/read >> seen
+}}
+"""
+
+
+def used_agents() -> list[str]:
+    """The agent definitions of the factories in this repository."""
+    files = (Path(__file__).parents[3] / "factories").glob("*/workers/*/worker.md")
+    return sorted({read_markdown(file)[0]["x-amp"]["agent"] for file in files})
+
+
+@pytest.mark.parametrize("agent", ["scripted", *used_agents()])
+def test_the_files_of_a_skill_are_in_the_box_and_not_in_the_patch(
+    agent: str, tmp_path: Path
+) -> None:
+    factory = shutil.copytree(EXAMPLES / "review", tmp_path / "factory")
+    prompt = f"{LOOK}exit 0\n" if agent == "scripted" else "You review."
+    (factory / "workers/reviewer/worker.md").write_text(worker(agent, "none", prompt))
+    skill = factory / "skills/judging"
+    for name, (content, is_executable) in SKILL_FILES.items():
+        (skill / name).parent.mkdir(parents=True, exist_ok=True)
+        (skill / name).write_bytes(content)
+        (skill / name).chmod(0o755 if is_executable else 0o644)
+    (skill / "SKILL.md").write_text("---\nname: judging\ndescription: A test.\n---\nJudge.\n")
+
+    shop = tmp_path / "shop"
+    shop.mkdir()
+    git(shop, "init", "--quiet")
+    (shop / "price.py").write_text("price = 1\n")
+    git(shop, "add", "--all")
+    git(shop, "commit", "--quiet", "--message", "Start")
+    commit = git(shop, "rev-parse", "HEAD").decode().strip()
+    pull = Subject("pull", "acme/shop", 1, "A title", "", frozenset(), (), "", commit=commit)
+    work = load_plan(factory).review(pull, "Review it.", "", [], "")
+    assert work is not None
+    bundle = bundle_commit(shop.as_uri(), None, commit, tmp_path, configs=False)
+    task = work.task if agent == "scripted" else f"{STAND_IN}{work.task}"
+
+    amp = Amp(AMP_URL)
+    run_id = amp.start(agent, bundle.commit, amp.hand_over(bundle.file), task)
+    end = time.monotonic() + PATIENCE
+    while (run := amp.run(run_id)).status == "running":
+        assert time.monotonic() < end
+        time.sleep(1)
+    assert (run.status, run.error, run.has_patch) == ("succeeded", "", True)
+    patch = amp.patch(run_id).decode()
+    assert re.findall(r"^diff --git (.*)$", patch, re.MULTILINE) == ["a/seen b/seen"]
+    seen = [line.removeprefix("+") for line in patch.split("\n") if re.match(r"\+(?!\+)", line)]
+    digests = {
+        f"{hashlib.sha256(content).hexdigest()}  ./judging/{name}"
+        for name, (content, _) in SKILL_FILES.items()
+    }
+    assert set(seen[:3]) == digests
+    assert seen[3:5] == ["./judging/scripts/look.sh", "looked"]
+    # Read by the tool that a reviewer has, outside of the folder that it works in.
+    assert seen[5:] == ([] if agent == "scripted" else ["Look at the digit 4711"])
 
 
 def test_a_trial_says_what_a_reviewer_in_a_box_found(
