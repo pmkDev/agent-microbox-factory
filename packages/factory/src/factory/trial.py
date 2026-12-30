@@ -157,6 +157,18 @@ def read_cases[C: Case](
     return cases
 
 
+def stages_with_a_trial(plan: Plan) -> tuple[str, ...]:
+    """The stages of this factory that its kind of case goes through, or none when there is no kind
+    of case for it."""
+    if plan.first.proof == "none":
+        return (plan.first.name,)
+    if plan.first.proof == "reproduced":
+        fixes = {stage.name for stage in plan.stages if stage.proof == "fixed"}
+        ways = [way.stage for way in plan.first.ways if way.stage in fixes]
+        return (plan.first.name, ways[0]) if ways else ()
+    return ()
+
+
 # What answered. `unknown` when AMP cannot say it of every run.
 type Model = Literal["real", "mock", "unknown"]
 

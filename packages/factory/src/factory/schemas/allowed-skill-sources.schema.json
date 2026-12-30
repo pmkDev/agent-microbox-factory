@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Allowed sources of foreign skills",
+  "description": "The allowed-skill-sources.yaml next to the factories (docs/versions.md). A version of a factory has foreign skills only from these.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "sources"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "sources": {
+      "description": "Written as in skill-sources.yaml.",
+      "type": "array",
+      "items": {
+        "$ref": "skill-sources.schema.json#/$defs/source/properties/source"
+      }
+    }
+  }
+}
