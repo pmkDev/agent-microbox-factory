@@ -286,7 +286,7 @@ Both with real Claude, on the maintainer's machine.
 
 - That unpacking works in a real box, for each agent definition. So far it was only tried in a local shell. Five of Matt Pocock's skills take 21 KB packed.
 - That the reviewer's tool for reading reaches a directory outside of the workspace.
-- That APM installs from a private marketplace without a prompt, and what it leaves on disk. So far this is known only from its documentation.
+- That APM installs from a private marketplace without a prompt, and what it leaves on disk. It does: [the trial](../apm-trial.md).
 - What a trial costs. A review in the acceptance run cost $0.45, a test and a fix together $0.20. All twelve cases would then be about $5; the limits allow up to $30, and repeated cases come on top.
 - Whether the first set helps at all. If the comparison says no, the skills stay out.
 
